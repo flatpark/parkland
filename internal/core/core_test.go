@@ -428,6 +428,7 @@ apps:
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeDumps(t, f.m, "org.example.Spawned", "org.example.Plain", "system/org.example.Sys", GlobalKey)
 	p := d.Spawn
 	if p == nil {
 		t.Fatal("no spawn panel")
@@ -542,5 +543,31 @@ func TestDump(t *testing.T) {
 	var sb strings.Builder
 	if err := d.Write(&sb); err != nil || !strings.Contains(sb.String(), `"effective"`) {
 		t.Errorf("json: %v", err)
+	}
+}
+
+// writeDumps writes --dump output of the fixture to $FPM_DUMP_DIR, for
+// scripts/smoke-page.mjs (pages the host may not have, such as a spawn
+// panel).
+func writeDumps(t *testing.T, m *Manager, keys ...string) {
+	dir := os.Getenv("FPM_DUMP_DIR")
+	if dir == "" {
+		return
+	}
+	write := func(name, app string) {
+		d, err := m.MakeDump(app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(filepath.Join(dir, name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		d.Write(f)
+	}
+	write("list", "")
+	for _, k := range keys {
+		write(strings.ReplaceAll(k, "/", "_"), k)
 	}
 }

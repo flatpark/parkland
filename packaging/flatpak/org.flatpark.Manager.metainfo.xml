@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.flatpark.Manager</id>
+  <name>FlatPark Manager</name>
+  <name xml:lang="zh-Hans">FlatPark 管家</name>
+  <summary>Permissions of installed Flatpak apps</summary>
+  <summary xml:lang="zh-Hans">管理已安装 Flatpak 应用的权限</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="org.flatpark">
+    <name>FlatPark</name>
+  </developer>
+  <url type="homepage">https://flatpark.org</url>
+  <url type="vcs-browser">https://github.com/flatpark/manager</url>
+  <description>
+    <p>Review and change the permissions of every installed Flatpak app, from any remote: shares, sockets, devices, files, environment, D-Bus names, USB devices and portal permissions. Changes are written to your user override, exactly as flatpak override writes them.</p>
+    <p>For apps that use flatpark-spawn, it shows the level, the command lists and where a command would run.</p>
+    <p>Permissions: it reads the installed apps and writes your user overrides (as Flatseal does), and reads and writes portal permissions. Writing overrides can give any app, this one included, any permission.</p>
+  </description>
+  <launchable type="desktop-id">org.flatpark.Manager.desktop</launchable>
+  <categories>
+    <category>System</category>
+    <category>Settings</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-29"/>
+  </releases>
+</component>

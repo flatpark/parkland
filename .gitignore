@@ -1,3 +1,4 @@
 .pi-task/
 dist/
 .cache/
+.flatpak-builder/

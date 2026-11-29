@@ -1,0 +1,55 @@
+# Local test build: packages dist/org.flatpark.Manager (make gui) as it is.
+# The release build compiles in the GNOME SDK instead.
+id: org.flatpark.Manager
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: org.flatpark.Manager
+# The default profile of DESIGN.md (自身权限): Flatseal's reach, without
+# org.freedesktop.Flatpak. Writing user overrides is itself a way out of the
+# sandbox (the app could grant itself anything), as it is for Flatseal; the
+# management profile of the second version is switched on by the user and
+# written as an override of the app's own.
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # User overrides: read and written.
+  - --filesystem=xdg-data/flatpak/overrides:create
+  # Apps of the user and the system installation: metadata, names, icons.
+  - --filesystem=xdg-data/flatpak/app:ro
+  - --filesystem=/var/lib/flatpak/app:ro
+  # System overrides, shown read-only.
+  - --filesystem=/var/lib/flatpak/overrides:ro
+  # Not --filesystem=xdg-run/.flatpak:ro (DESIGN.md): inside a sandbox that
+  # path is flatpak's symlink to the sandbox's own instance directory, and
+  # bwrap refuses to start the app ("Can't mount on symlink destination").
+  # Other apps' running instances cannot be seen from the default profile.
+  # flatpark-spawn's config.yaml (read only in this version) and the
+  # status files its host side writes. flatpak has no xdg-state location
+  # (1.18.6: "Unknown filesystem location"), so the state directory is
+  # named by its default path; a host with its own XDG_STATE_HOME is not
+  # covered.
+  - --filesystem=xdg-config/flatpark-spawn:create
+  - --filesystem=~/.local/state/flatpark-spawn:ro
+  # Portal permissions (Background, Notifications, Camera, Location...).
+  - --talk-name=org.freedesktop.impl.portal.PermissionStore
+
+modules:
+  - name: manager
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 org.flatpark.Manager /app/bin/org.flatpark.Manager
+      - install -Dm644 org.flatpark.Manager.desktop /app/share/applications/org.flatpark.Manager.desktop
+      - install -Dm644 org.flatpark.Manager.metainfo.xml /app/share/metainfo/org.flatpark.Manager.metainfo.xml
+      - install -Dm644 org.flatpark.Manager.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Manager.svg
+    sources:
+      - type: file
+        path: ../../dist/org.flatpark.Manager
+      - type: file
+        path: org.flatpark.Manager.desktop
+      - type: file
+        path: org.flatpark.Manager.metainfo.xml
+      - type: file
+        path: org.flatpark.Manager.svg
