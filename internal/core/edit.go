@@ -1,0 +1,303 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/flatpark/manager/internal/perms"
+)
+
+// Detail returns the page of an app row (or app id), or of GlobalKey.
+func (m *Manager) Detail(key string) (*Detail, error) {
+	if key == GlobalKey {
+		return m.globalDetail(), nil
+	}
+	a, err := m.find(key)
+	if err != nil {
+		return nil, err
+	}
+	st := m.stack(a)
+	running, _ := m.runningApps()
+	m.mu.Lock()
+	remotes := m.remotes
+	m.mu.Unlock()
+	cfg := m.loadSpawn()
+	row := m.row(a, remotes, running, cfg)
+	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: m.version,
+		OverridePath: m.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
+		Groups: buildGroups(st, m.version, editApp), Effective: string(st.Effective().InfoText())}
+	d.Revision = fingerprint(d.OverridePath)
+	for _, err := range st.Errors() {
+		d.Errors = append(d.Errors, err.Error())
+	}
+	d.SystemOverride = st.Layers[perms.LayerSystemApp].Exists || st.Layers[perms.LayerSystemGlobal].Exists
+	d.Portals = m.portalPanel(a.ID)
+	if a.HasExtension(SpawnExtension) {
+		d.Spawn = m.spawnPanel(a, st, cfg)
+	}
+	m.remember(d)
+	return d, nil
+}
+
+func (m *Manager) globalDetail() *Detail {
+	st := perms.LoadGlobalStack(m.paths)
+	path := m.paths.UserAppOverridePath("")
+	d := &Detail{Key: GlobalKey, Global: true, FlatpakVersion: m.version, OverridePath: path,
+		HasOverride: st.HasUserOverride(), Revision: fingerprint(path),
+		Groups: buildGroups(st, m.version, editGlobal), Effective: string(st.Effective().InfoText())}
+	for _, err := range st.Errors() {
+		d.Errors = append(d.Errors, err.Error())
+	}
+	sys := &SystemGlobal{Path: perms.OverridePaths{UserDir: m.paths.SystemDir}.UserAppOverridePath("")}
+	ss := perms.LoadGlobalStack(perms.OverridePaths{UserDir: m.paths.SystemDir})
+	l := ss.Layers[perms.LayerUserApp]
+	sys.Exists = l.Exists
+	if l.Err != nil {
+		sys.Error = l.Err.Error()
+	}
+	sys.Groups = buildGroups(ss, m.version, readOnly)
+	d.System = sys
+	d.Spawn = m.spawnGlobal()
+	m.remember(d)
+	return d
+}
+
+// Edit is one change from the page.
+type Edit struct {
+	// Op: toggle (On), set (Name to Value: a filesystem mode, a bus
+	// policy), revert (drop the override's entry for Name), revoke (take
+	// a lower layer's grant of Name away), add (Value as typed, with
+	// Policy for bus names and environment variables).
+	Op     string `json:"op"`
+	Entry  string `json:"entry"` // catalogue id
+	Name   string `json:"name,omitempty"`
+	On     bool   `json:"on,omitempty"`
+	Value  string `json:"value,omitempty"`
+	Policy string `json:"policy,omitempty"`
+	// Revision is Detail.Revision of the page the edit was made on.
+	Revision string `json:"revision"`
+}
+
+// ErrConflict means the override changed on disk since the page was
+// read; the edit was not made and the returned page is the disk's.
+var ErrConflict = errors.New("the override was changed outside the manager; reloaded from disk")
+
+// EditError is an edit that could not be made, with the page as it is.
+type EditError struct {
+	Err    error
+	Detail *Detail
+}
+
+func (e *EditError) Error() string { return e.Err.Error() }
+func (e *EditError) Unwrap() error { return e.Err }
+
+// target is the stack and file an edit of key goes to.
+func (m *Manager) target(key string) (*perms.Stack, string, error) {
+	if key == GlobalKey {
+		return perms.LoadGlobalStack(m.paths), m.paths.UserAppOverridePath(""), nil
+	}
+	a, err := m.find(key)
+	if err != nil {
+		return nil, "", err
+	}
+	return m.stack(a), m.paths.UserAppOverridePath(a.ID), nil
+}
+
+// Apply makes one edit, writes the user override at once (as Flatseal
+// does) and returns the page read back from disk, so knock-on changes
+// (x11 and fallback-x11, host:reset) show.
+func (m *Manager) Apply(key string, e Edit) (*Detail, error) {
+	st, path, err := m.target(key)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*Detail, error) {
+		d, derr := m.Detail(key)
+		if derr != nil {
+			return nil, err
+		}
+		return d, &EditError{Err: err, Detail: d}
+	}
+	if fingerprint(path) != e.Revision {
+		return fail(ErrConflict)
+	}
+	ch, err := change(st, e)
+	if err != nil {
+		return fail(err)
+	}
+	plan, err := st.PlanUser(ch)
+	if err != nil {
+		return fail(explain(err))
+	}
+	if !plan.Empty() {
+		data, err := st.ApplyUser(plan)
+		if err != nil {
+			return fail(err)
+		}
+		if err := perms.WriteOverride(path, data); err != nil {
+			return fail(err)
+		}
+	}
+	return m.Detail(key)
+}
+
+// Reset is "restore defaults": the user override is deleted.
+func (m *Manager) Reset(key string) (*Detail, error) {
+	_, path, err := m.target(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := perms.ResetOverride(path); err != nil {
+		return nil, err
+	}
+	return m.Detail(key)
+}
+
+func explain(err error) error {
+	switch {
+	case errors.Is(err, perms.ErrConditional):
+		return fmt.Errorf("conditional permissions are read-only: %w", err)
+	case errors.Is(err, perms.ErrUnreachable):
+		return fmt.Errorf("a user override cannot do this: %w", err)
+	}
+	return err
+}
+
+// change turns an edit into the wanted effective state of one item.
+func change(st *perms.Stack, e Edit) (perms.Change, error) {
+	ce, ok := perms.Lookup(e.Entry)
+	if !ok {
+		return perms.Change{}, fmt.Errorf("unknown entry %q", e.Entry)
+	}
+	base := below(st)
+	switch e.Op {
+	case "toggle":
+		if ce.Type != perms.Toggle {
+			return perms.Change{}, fmt.Errorf("%s is not a switch", e.Entry)
+		}
+		it := perms.Item{Kind: ce.Kind, Name: ce.Name}
+		if ce.Kind != perms.KindFilesystem {
+			return perms.ToggleChange(ce.Kind, ce.Name, e.On), nil
+		}
+		under := base.StateOf(it)
+		if ce.Name == perms.HostReset {
+			if e.On {
+				return perms.Change{Item: it, State: perms.State{Present: true, Value: "none"}}, nil
+			}
+			return perms.Change{Item: it, State: under}, nil
+		}
+		granted := perms.Granted(perms.KindFilesystem, under)
+		switch {
+		case e.On && granted, !e.On && !granted:
+			// What the layers below say already: drop the override's entry.
+			return perms.Change{Item: it, State: under}, nil
+		case e.On:
+			return perms.Change{Item: it, State: perms.State{Present: true, Value: "rw"}}, nil
+		}
+		return perms.Change{Item: it, State: perms.State{Present: true, Value: "none"}}, nil
+	case "revert":
+		it, err := itemOf(ce, e.Name)
+		if err != nil {
+			return perms.Change{}, err
+		}
+		return perms.Change{Item: it, State: base.StateOf(it)}, nil
+	case "revoke":
+		it, err := itemOf(ce, e.Name)
+		if err != nil {
+			return perms.Change{}, err
+		}
+		v := map[perms.ItemKind]string{perms.KindFilesystem: "none", perms.KindEnv: "unset",
+			perms.KindSessionBus: "none", perms.KindSystemBus: "none"}[it.Kind]
+		if v == "" {
+			return perms.Change{}, fmt.Errorf("%s: %w", e.Entry, perms.ErrUnreachable)
+		}
+		return perms.Change{Item: it, State: perms.State{Present: true, Value: v}}, nil
+	case "set":
+		it, err := itemOf(ce, e.Name)
+		if err != nil {
+			return perms.Change{}, err
+		}
+		return perms.Change{Item: it, State: perms.State{Present: true, Value: e.Value}}, nil
+	case "add":
+		return parseAdd(ce, e.Value, e.Policy)
+	}
+	return perms.Change{}, fmt.Errorf("unknown edit %q", e.Op)
+}
+
+func itemOf(ce perms.Entry, name string) (perms.Item, error) {
+	if ce.Type == perms.Toggle {
+		return perms.Item{Kind: ce.Kind, Name: ce.Name}, nil
+	}
+	if name == "" {
+		return perms.Item{}, errors.New("no item named")
+	}
+	return perms.Item{Kind: ce.Kind, Name: name}, nil
+}
+
+// AddFlag is the `flatpak override` flag a typed value of a list entry
+// stands for; flatpak's own parser (perms.ParseFlags) then validates and
+// canonicalises it.
+func AddFlag(entry, value, policy string) (string, error) {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return "", errors.New("empty value")
+	}
+	switch entry {
+	case "filesystem:other":
+		if rest, ok := strings.CutPrefix(v, "!"); ok {
+			return "--nofilesystem=" + rest, nil
+		}
+		return "--filesystem=" + v, nil
+	case "persistent":
+		return "--persist=" + v, nil
+	case "environment":
+		if policy == "unset" {
+			return "--unset-env=" + v, nil
+		}
+		if !strings.Contains(v, "=") {
+			return "", errors.New("write VAR=VALUE")
+		}
+		return "--env=" + value, nil // the value keeps its blanks
+	case "session-bus", "system-bus":
+		prefix := ""
+		if entry == "system-bus" {
+			prefix = "system-"
+		}
+		switch policy {
+		case "", "talk":
+			return "--" + prefix + "talk-name=" + v, nil
+		case "own":
+			return "--" + prefix + "own-name=" + v, nil
+		case "none":
+			return "--" + prefix + "no-talk-name=" + v, nil
+		}
+		return "", fmt.Errorf("unknown policy %q", policy)
+	case "usb:enumerable":
+		return "--usb=" + v, nil
+	case "usb:hidden":
+		return "--nousb=" + v, nil
+	}
+	return "", fmt.Errorf("%s takes no values", entry)
+}
+
+func parseAdd(ce perms.Entry, value, policy string) (perms.Change, error) {
+	flag, err := AddFlag(ce.ID, value, policy)
+	if err != nil {
+		return perms.Change{}, err
+	}
+	c, err := perms.ParseFlags(flag)
+	if err != nil {
+		return perms.Change{}, err
+	}
+	var its []perms.Item
+	for _, it := range c.Items() {
+		if it.Kind == ce.Kind {
+			its = append(its, it)
+		}
+	}
+	if len(its) != 1 {
+		return perms.Change{}, fmt.Errorf("%s: not one %s entry", flag, ce.Kind)
+	}
+	return perms.Change{Item: its[0], State: c.StateOf(its[0])}, nil
+}
