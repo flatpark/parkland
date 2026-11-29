@@ -1,0 +1,58 @@
+# Cuts a GitHub Release when a vX.Y.Z tag is pushed: the window for x86_64
+# and aarch64 (org.flatpark.Manager-x86_64, org.flatpark.Manager-aarch64)
+# and SHA256SUMS, for FlatPark's extra-data to fetch
+# (registry/org.flatpark.Manager, drafted in packaging/flatpark/).
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+concurrency: release
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: org.flatpark.Manager-*
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          # Each artifact is a directory holding dist/org.flatpark.Manager.
+          for arch in x86_64 aarch64; do
+            mv "org.flatpark.Manager-$arch/org.flatpark.Manager" "org.flatpark.Manager.$arch.tmp"
+            rmdir "org.flatpark.Manager-$arch"
+            mv "org.flatpark.Manager.$arch.tmp" "org.flatpark.Manager-$arch"
+          done
+          sha256sum org.flatpark.Manager-x86_64 org.flatpark.Manager-aarch64 > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
+            org.flatpark.Manager-x86_64 org.flatpark.Manager-aarch64 SHA256SUMS
+
+  # Tells FlatPark the release is live, so it pins and publishes the new
+  # version right away (as org.flatpark.Cellar's release does). The release
+  # above is created with GITHUB_TOKEN, which starts no on: release runs.
+  flatpark:
+    needs: release
+    runs-on: ubuntu-latest
+    # A FlatPark hiccup should never fail the release.
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@v1
+        with:
+          app-id: org.flatpark.Manager
+          tag: ${{ github.ref_name }}

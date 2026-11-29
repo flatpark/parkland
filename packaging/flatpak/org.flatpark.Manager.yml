@@ -1,5 +1,8 @@
-# Local test build: packages dist/org.flatpark.Manager (make gui) as it is.
-# The release build compiles in the GNOME SDK instead.
+# Local test build (make flatpak): packages dist/org.flatpark.Manager (make
+# gui) as it is. The published package is FlatPark's
+# registry/org.flatpark.Manager (drafted in packaging/flatpark/), which fetches
+# the release workflow's binary as extra-data; keep the finish-args of the two
+# the same.
 id: org.flatpark.Manager
 runtime: org.gnome.Platform
 runtime-version: '51'

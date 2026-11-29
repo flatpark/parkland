@@ -5,26 +5,20 @@ permissions of any installed app, from any remote, the way Flatseal does,
 and adds the flatpark-spawn panel (FlatPark's grouped optional permissions
 come next). See [DESIGN.md](DESIGN.md) for the plan.
 
-## Build and run
+## Install
 
-The window is Go + Wails v3 (GTK 4, WebKitGTK 6). It is built in a podman
-container, so the host needs no GTK or WebKit development packages, and it
-runs as a Flatpak on `org.gnome.Platform//51`.
+From FlatPark (once it is listed; the package is drafted in
+`packaging/flatpark/org.flatpark.Manager/`):
 
 ```sh
-make test      # core and service tests, no cgo (see Tests)
-make gui       # dist/org.flatpark.Manager, built in podman (make image first
-               # if the image is missing; make gui does it by itself)
-make flatpak   # make gui, then package dist/ as the local Flatpak
-               # org.flatpark.Manager and install it for this user (--reinstall)
-make build     # dist/org.flatpark.Manager-nogui: no window, --dump works
+flatpak install flatpark org.flatpark.Manager
 ```
 
-Needs: Go 1.27, podman, `flatpak` with `org.flatpak.Builder` and
-`org.gnome.Platform//51` + `org.gnome.Sdk//51` (Flathub), and
-`../flatpark-spawn` next to this repository (`go.mod` replaces
-`github.com/flatpark/flatpark-spawn` with it, for the `spawnconf` package;
-the podman build mounts it read-only).
+Or a local build of this checkout, installed for your user (see Build):
+
+```sh
+make flatpak
+```
 
 Start it:
 
@@ -42,6 +36,32 @@ sandbox's permissions), so it checks paths and permissions:
 `.app.effective` is what `flatpak info --show-permissions <app-id>` prints.
 The language follows the system (`LANG`, `LC_MESSAGES`, `LANGUAGE`);
 `FPM_LANG=en` or `zh` overrides it.
+
+## Build
+
+The window is Go + Wails v3 (GTK 4, WebKitGTK 6). It is built in a podman
+container, so the host needs no GTK or WebKit development packages, and it
+runs as a Flatpak on `org.gnome.Platform//51`.
+
+```sh
+make test      # core and service tests, no cgo (see Tests)
+make gui       # dist/org.flatpark.Manager, built in podman (make image first
+               # if the image is missing; make gui does it by itself)
+make gui-host  # the same build without podman, on a machine that has the
+               # GTK 4 / WebKitGTK 6 -dev packages (what the release workflow runs)
+make flatpak   # make gui, then package dist/ as the local Flatpak
+               # org.flatpark.Manager and install it for this user (--reinstall)
+make build     # dist/org.flatpark.Manager-nogui: no window, --dump works
+make shots     # screenshots of the page in .cache/shots/ (see Tests)
+```
+
+Needs: Go 1.27, podman, `flatpak` with `org.flatpak.Builder` and
+`org.gnome.Platform//51` + `org.gnome.Sdk//51` (Flathub). While `go.mod`
+replaces `github.com/flatpark/flatpark-spawn` with `../flatpark-spawn`
+(development ahead of a flatpark-spawn release, for the `spawnconf`
+package), that checkout must sit next to this one; the podman build then
+mounts it read-only. Without the replace, the module is fetched like any
+other and nothing else changes.
 
 ## What is where
 
@@ -86,6 +106,36 @@ make lint   # go vet, gofmt, staticcheck if installed
 - `scripts/smoke-page.mjs` renders every page of the window with a stubbed
   DOM from `--dump` output (`node`; see its header), to catch errors in the
   page's code without opening a window.
+- `make shots` renders the real page in WebKitGTK 6 on a virtual X server
+  in podman (image `manager-shots`, `scripts/shots/`), answering the page's
+  calls from `--dump` output: this machine's apps, read through the nogui
+  binary (nothing is written), and the isolated fixture of the core tests,
+  which has a flatpark-spawn panel. The shots are listed in
+  `scripts/shots/shots.json`; no window opens on the desktop.
+
+## Release
+
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`: `build.yml`
+tests, builds the window for x86_64 and aarch64 in Debian sid (so it links
+nothing newer than `org.gnome.Platform//51` has) and the release job
+publishes `org.flatpark.Manager-x86_64`, `org.flatpark.Manager-aarch64` and
+`SHA256SUMS` as a GitHub Release, then tells FlatPark
+(`flatpark/publish-action`), whose update job pins the new binaries in
+`registry/org.flatpark.Manager`. Every push and pull request runs
+`build.yml` alone (`make lint test`, and both builds).
+
+1. Before the first release that needs a new flatpark-spawn: tag
+   flatpark-spawn, then in `go.mod` drop the `replace` line, require that
+   tag (`go get github.com/flatpark/flatpark-spawn@vX.Y.Z`, `go mod tidy`)
+   and commit. The Makefile and the workflows need no change: they look for
+   the `replace` line and only then use `../flatpark-spawn`.
+2. `make test` and `make flatpak` pass; try the window.
+3. `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. First release only: copy `packaging/flatpark/org.flatpark.Manager/` to
+   flatpark/flatpark as `registry/org.flatpark.Manager/`, with its row in
+   `docs/reference/upstream-approvals.md`, the real screenshots, and the
+   version, URLs, sha256 and size of the release in place of the
+   placeholders (marked `PLACEHOLDER`, and the zero sha256s).
 
 ## License
 

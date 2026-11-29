@@ -1,0 +1,107 @@
+# Tests, and builds the window (org.flatpark.Manager: Wails v3, GTK 4 /
+# WebKitGTK 6) for x86_64 and aarch64 on Debian sid, so it links nothing
+# newer than org.gnome.Platform//51 provides. release.yml calls it with the
+# version of the release being cut.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/debian:sid
+      # The tests build throw-away Flatpak installations with the real
+      # /usr/bin/flatpak, whose build-export validates icons in bwrap:
+      # that needs namespaces, which an unprivileged container lacks.
+      options: --privileged
+    steps:
+      - name: Install test dependencies
+        run: |
+          apt-get update
+          # flatpak: the comparisons with flatpak override / info;
+          # dbus-daemon and xdg-desktop-portal (xdg-permission-store): the
+          # portal tests, on a private bus. Without them those tests skip.
+          apt-get install -y --no-install-recommends \
+            ca-certificates git make flatpak dbus-daemon xdg-desktop-portal
+
+      - uses: actions/checkout@v5
+
+      - name: flatpark-spawn beside the repository, while go.mod replaces it
+        env:
+          # The branch to build against until flatpark-spawn is released and
+          # go.mod requires the tag; a repository variable overrides it.
+          REF: ${{ vars.FLATPARK_SPAWN_REF || 'main' }}
+        run: |
+          if grep -q '^replace github.com/flatpark/flatpark-spawn' go.mod; then
+            git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
+          fi
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: make lint test
+
+  gui:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: docker.io/library/debian:sid
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git make gcc libc6-dev pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the tags, for git describe
+
+      - name: flatpark-spawn beside the repository, while go.mod replaces it
+        env:
+          # The branch to build against until flatpark-spawn is released and
+          # go.mod requires the tag; a repository variable overrides it.
+          REF: ${{ vars.FLATPARK_SPAWN_REF || 'main' }}
+        run: |
+          if grep -q '^replace github.com/flatpark/flatpark-spawn' go.mod; then
+            git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
+          fi
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          v=${VERSION:-$(git describe --tags --always --dirty)}
+          echo "VERSION=${v#v}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: make gui-host VERSION="$VERSION"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: org.flatpark.Manager-${{ matrix.arch }}
+          path: dist/org.flatpark.Manager
+          if-no-files-found: error

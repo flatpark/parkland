@@ -19,23 +19,27 @@ VERSION  ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null),dev)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 MANIFEST := packaging/flatpak/$(APP_ID).yml
 
-# go.mod replaces github.com/flatpark/flatpark-spawn with ../flatpark-spawn,
-# so the container gets it at the same relative place (/flatpark-spawn next
-# to /work). The host Go toolchain is static and mounted as is; the module
-# cache is shared, the build cache is the container's own (cgo flags differ).
+# While go.mod replaces github.com/flatpark/flatpark-spawn with
+# ../flatpark-spawn (development before a flatpark-spawn release), the
+# container gets that directory at the same relative place (/flatpark-spawn
+# next to /work); without the replace nothing is mounted and the module
+# comes from the module cache like any other. The host Go toolchain is
+# static and mounted as is; the module cache is shared, the build cache is
+# the container's own (cgo flags differ).
 SPAWN    := $(abspath $(CURDIR)/../flatpark-spawn)
+SPAWN_MOUNT := $(if $(shell grep -s '^replace github.com/flatpark/flatpark-spawn' go.mod),-v "$(SPAWN)":/flatpark-spawn:ro)
 GOROOT   := $(shell $(GO) env GOROOT)
 MODCACHE := $(shell $(GO) env GOMODCACHE)
 PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-v "$(CURDIR)":/work -w /work \
-	-v "$(SPAWN)":/flatpark-spawn:ro \
+	$(SPAWN_MOUNT) \
 	-v "$(GOROOT)":/opt/go:ro \
 	-v "$(MODCACHE)":/go/pkg/mod \
 	-v "$(CURDIR)/.cache/go-build":/go/cache \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: all build test lint gui image flatpak shots clean
+.PHONY: all build test lint gui gui-host image flatpak shots clean
 
 all: lint test build
 
@@ -64,6 +68,11 @@ image:
 gui: | .cache/go-build
 	@podman image exists $(IMAGE) || $(MAKE) image
 	$(PODMAN_RUN) go build -tags production -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
+
+# The same build without podman, on a machine that has the GTK 4 and
+# WebKitGTK 6 -dev packages (the release workflow, in Debian sid).
+gui-host:
+	$(GO) build -tags production -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
 
 .cache/go-build:
 	mkdir -p $@
