@@ -1,0 +1,13 @@
+[
+  {"name": "list-zh", "start": "user/com.dbxio.dbx"},
+  {"name": "list-en", "lang": "en", "start": "user/com.dbxio.dbx"},
+  {"name": "list-en-dark", "lang": "en", "dark": true, "start": "user/io.enpass.Enpass"},
+  {"name": "flatpark-app-zh", "start": "user/com.metrolist.desktop", "js": "document.getElementById('sec-filesystem').scrollIntoView()"},
+  {"name": "flathub-app-zh", "start": "user/com.tencent.WeChat", "js": "document.getElementById('sec-filesystem').scrollIntoView()"},
+  {"name": "flathub-app-changes-zh", "start": "user/com.tencent.WeChat", "js": "document.querySelector('[data-only]').click()"},
+  {"name": "portals-zh", "start": "user/app.zen_browser.zen", "js": "document.getElementById('sec-portals').scrollIntoView()"},
+  {"name": "global-zh", "start": "global"},
+  {"name": "spawn-zh", "data": "fixture", "start": "user/org.example.Spawned", "js": "document.querySelector('[data-level=full]').click(); setTimeout(() => document.getElementById('sec-spawn').scrollIntoView(), 100)"},
+  {"name": "spawn-lists-en", "data": "fixture", "lang": "en", "start": "user/org.example.Spawned", "js": "document.querySelector('.lists').scrollIntoView()"},
+  {"name": "intro-zh", "start": "intro"}
+]

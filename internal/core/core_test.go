@@ -559,6 +559,9 @@ func writeDumps(t *testing.T, m *Manager, keys ...string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if d.App != nil {
+			name = strings.ReplaceAll(d.App.Key, "/", "_") // the file a page's key names
+		}
 		f, err := os.Create(filepath.Join(dir, name+".json"))
 		if err != nil {
 			t.Fatal(err)

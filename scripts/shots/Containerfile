@@ -1,0 +1,14 @@
+# Screenshots of the window's page without opening a window on the desktop
+# (make shots): WebKitGTK 6 in a GTK 4 window on a virtual X server (Xvfb),
+# drawn by Mesa's software renderer. The page is the real assets/ with a
+# stand-in for the Wails runtime that answers from --dump output (see
+# runtime.js); nothing is copied in, the repository is mounted at run time.
+FROM docker.io/library/debian:sid
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        xvfb xauth \
+        python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 \
+        libgl1-mesa-dri libegl-mesa0 \
+        fonts-noto-cjk fonts-inter fonts-jetbrains-mono fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
