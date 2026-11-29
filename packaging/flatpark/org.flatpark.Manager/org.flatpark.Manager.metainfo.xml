@@ -21,8 +21,6 @@
       <li xml:lang="zh-Hans">所有已安装应用的权限，不分来源（Flathub、FlatPark、其他 remote、本地安装包），Flatseal 能配置的都能配置：共享、套接字、设备、特性、文件、持久化目录、环境变量、会话与系统总线名字、USB 设备，以及门户权限（后台、通知、摄像头、位置）。改动写入你的用户级 override，与 flatpak override 写出的逐字一致；装了它就不再需要 Flatseal。</li>
       <li>Where each permission comes from: the manifest, an administrator's system override, or your own, added or revoked; what differs from the manifest; one click back to the defaults. Global overrides, for every app, have a page of their own.</li>
       <li xml:lang="zh-Hans">每一项都标出来源：manifest、管理员的系统级 override、你自己加的或收回的；和 manifest 不同的一眼可见，一键恢复默认。作用于所有应用的全局 override 有单独的页面。</li>
-      <li>FlatPark's grouped permissions: the optional permissions a FlatPark app documents come as switches, one per purpose, with the reason, instead of override commands to copy.</li>
-      <li xml:lang="zh-Hans">FlatPark 的分组权限：FlatPark 应用说明里的可选权限按用途分组成开关，附上理由，不用再复制 override 命令。</li>
       <li>flatpark-spawn: for apps that run host tools through flatpark-spawn, its level (from off to full, each with what it sends to the host and what malicious code in the app could do), the forward, local and shim lists, and where a command would run, changed right in the app.</li>
       <li xml:lang="zh-Hans">flatpark-spawn：对经 flatpark-spawn 调用宿主工具的应用，直接在应用里调整级别（从 off 到 full，每级写明正常操作会到宿主的部分和应用里的恶意代码能做什么）、forward/local/shims 名单，并预览命令会去哪里运行。</li>
     </ul>
