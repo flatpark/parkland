@@ -49,6 +49,15 @@ func (m *Manager) SetPortal(key, portalID, value string) (*PortalPanel, error) {
 	return m.portalPanel(a.ID), nil
 }
 
+// RunningKnown reports whether other apps' running instances can be seen.
+// Inside a sandbox $XDG_RUNTIME_DIR/.flatpak is flatpak's link to the
+// sandbox's own instance directory, and the host's cannot be mounted
+// there, so there they cannot.
+func (m *Manager) RunningKnown() bool { return !m.env.InSandbox }
+
 func (m *Manager) runningApps() (map[string]bool, []installs.Problem) {
+	if !m.RunningKnown() {
+		return map[string]bool{}, nil
+	}
 	return installs.RunningApps(m.env)
 }

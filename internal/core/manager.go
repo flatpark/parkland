@@ -245,7 +245,7 @@ func (m *Manager) List() []AppRow {
 	apps := m.apps
 	remotes := m.remotes
 	m.mu.Unlock()
-	running, _ := installs.RunningApps(m.env)
+	running, _ := m.runningApps()
 	cfg := m.loadSpawn()
 	rows := make([]AppRow, 0, len(apps))
 	for _, a := range apps {

@@ -28,6 +28,7 @@ func (m *Manager) Detail(key string) (*Detail, error) {
 		OverridePath: m.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
 		Groups: buildGroups(st, m.version, editApp), Effective: string(st.Effective().InfoText())}
 	d.Revision = fingerprint(d.OverridePath)
+	d.RunningKnown = m.RunningKnown()
 	for _, err := range st.Errors() {
 		d.Errors = append(d.Errors, err.Error())
 	}

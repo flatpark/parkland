@@ -26,6 +26,7 @@ let detail = null;   // the shown page
 let filter = { q: "", flatpark: false, changed: false };
 const icons = new Map(); // key → data URL ("" none), loaded lazily
 let busy = false;
+const edited = new Set(); // pages changed in this session
 // The spawn panel's local state: the level picked for the command preview
 // and the last command shown.
 let spawnPick = null, spawnCmd = "", routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
@@ -192,6 +193,7 @@ function appPage(d) {
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除这个应用的用户 override"))}">${esc(t("恢复默认"))}</button>
     </div></div>`;
   if (a.running) h += `<div class="banner"><b>${esc(t("需要重启 {0} 才生效", a.name))}</b> · ${esc(t("应用正在运行, 权限在它启动时就定了。"))}</div>`;
+  else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info">${esc(t("改动在 {0} 下次启动时生效; 如果它正在运行, 需要重启它。", a.name))} <span class="note">${esc(t("(在沙箱里看不到其他应用是否在运行)"))}</span></div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak 读不了这个文件, 应用会无法启动:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("这个应用还有系统级 override (管理员设置, 这里只读); 用户级的设置排在它后面, 会盖过它。"))}</div>`;
   if (d.spawn) h += spawnCard(d.spawn, a);
@@ -433,6 +435,7 @@ async function apply(edit) {
   try {
     const r = await call("Apply", detail.key, edit);
     if (r.detail) detail = r.detail;
+    if (!r.error) edited.add(detail.key);
     if (r.conflict) toast(t("文件已在外部修改, 已按磁盘重新读取, 这次修改没有写入。"), true);
     else if (r.error) toast(t("没有修改: {0}", r.error), true);
   } catch (e) {
@@ -457,6 +460,7 @@ async function reset() {
   if (!detail) return;
   const r = await call("Reset", detail.key);
   if (r.detail) detail = r.detail;
+  if (!r.error) edited.add(detail.key);
   if (r.error) toast(r.error, true);
   else toast(t("已恢复默认"));
   patchRow();

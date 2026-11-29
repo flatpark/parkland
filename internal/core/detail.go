@@ -29,6 +29,9 @@ type Detail struct {
 	Errors []string `json:"errors,omitempty"`
 	// Effective is what `flatpak info --show-permissions` prints.
 	Effective string `json:"effective"`
+	// RunningKnown: App.Running says whether the app runs; otherwise it
+	// cannot be told (inside the sandbox).
+	RunningKnown bool `json:"running_known"`
 	// SystemOverride: a system-level override applies to the app.
 	SystemOverride bool         `json:"system_override,omitempty"`
 	Portals        *PortalPanel `json:"portals,omitempty"`

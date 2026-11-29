@@ -113,6 +113,8 @@ export const EN = {
   "恢复默认": "Restore defaults",
   "需要重启 {0} 才生效": "Restart {0} for changes to take effect",
   "应用正在运行, 权限在它启动时就定了。": "The app is running; its permissions were fixed when it started.",
+  "改动在 {0} 下次启动时生效; 如果它正在运行, 需要重启它。": "Changes apply the next time {0} starts; restart it if it is running.",
+  "(在沙箱里看不到其他应用是否在运行)": "(from inside the sandbox, other apps' running state cannot be seen)",
   "flatpak 读不了这个文件, 应用会无法启动:": "flatpak cannot read this file, and the app will not start:",
   "这个应用还有系统级 override (管理员设置, 这里只读); 用户级的设置排在它后面, 会盖过它。":
     "This app also has a system-level override (set by an administrator, read-only here); your settings come after it and win.",
