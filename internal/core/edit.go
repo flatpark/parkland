@@ -57,6 +57,7 @@ func (m *Manager) globalDetail() *Detail {
 		sys.Error = l.Err.Error()
 	}
 	sys.Groups = buildGroups(ss, m.version, readOnly)
+	sys.Effective = string(ss.Effective().InfoText())
 	d.System = sys
 	d.Spawn = m.spawnGlobal()
 	m.remember(d)

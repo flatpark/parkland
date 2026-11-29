@@ -1,26 +1,77 @@
 GO    ?= go
 GOFMT ?= gofmt
 
-.PHONY: all build test lint clean
+# Two builds:
+#   make test / build   the core and everything but the window: pure Go, no
+#                       cgo, on the host (-tags nogui leaves out the Wails part)
+#   make gui            the window, in a podman container that holds the GTK 4
+#                       and WebKitGTK 6 -dev packages, so the host needs none
+#   make flatpak        dist/ packaged as the local Flatpak org.flatpark.Manager
+#                       and installed for this user (--reinstall)
+
+APP_ID   := org.flatpark.Manager
+BIN      := dist/$(APP_ID)
+IMAGE    ?= manager-build
+VERSION  ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null),dev)
+LDFLAGS  := -s -w -X main.version=$(VERSION)
+MANIFEST := packaging/flatpak/$(APP_ID).yml
+
+# go.mod replaces github.com/flatpark/flatpark-spawn with ../flatpark-spawn,
+# so the container gets it at the same relative place (/flatpark-spawn next
+# to /work). The host Go toolchain is static and mounted as is; the module
+# cache is shared, the build cache is the container's own (cgo flags differ).
+SPAWN    := $(abspath $(CURDIR)/../flatpark-spawn)
+GOROOT   := $(shell $(GO) env GOROOT)
+MODCACHE := $(shell $(GO) env GOMODCACHE)
+PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
+	-v "$(CURDIR)":/work -w /work \
+	-v "$(SPAWN)":/flatpark-spawn:ro \
+	-v "$(GOROOT)":/opt/go:ro \
+	-v "$(MODCACHE)":/go/pkg/mod \
+	-v "$(CURDIR)/.cache/go-build":/go/cache \
+	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
+	$(IMAGE)
+
+.PHONY: all build test lint gui image flatpak clean
 
 all: lint test build
 
-# Pure Go, no cgo.
+# The command without the window (--dump works, the window does not).
 build:
-	CGO_ENABLED=0 $(GO) build ./...
+	CGO_ENABLED=0 $(GO) build -tags nogui ./...
+	CGO_ENABLED=0 $(GO) build -tags nogui -trimpath -ldflags="$(LDFLAGS)" -o dist/$(APP_ID)-nogui .
 
-# Unit tests plus the comparisons with /usr/bin/flatpak in isolated
-# installations; FPM_SKIP_HOST=1 (or -short) skips the read-only checks
-# against this machine's real installations.
+# Unit tests, the comparisons with /usr/bin/flatpak in isolated
+# installations and the portal tests on a private dbus-daemon; no cgo.
+# FPM_SKIP_HOST=1 (or -short) skips the read-only checks against this
+# machine's real installations.
 test:
-	$(GO) vet ./...
-	$(GO) test ./...
+	CGO_ENABLED=0 $(GO) vet -tags nogui ./...
+	CGO_ENABLED=0 $(GO) test -tags nogui ./...
 
 lint:
-	$(GO) vet ./...
+	CGO_ENABLED=0 $(GO) vet -tags nogui ./...
 	@out="$$($(GOFMT) -l .)"; \
 	if [ -n "$$out" ]; then echo "gofmt -l reports:"; echo "$$out"; exit 1; fi; echo "gofmt: ok"
-	@if command -v staticcheck >/dev/null 2>&1; then staticcheck ./...; else echo "staticcheck not installed, skipped"; fi
+	@if command -v staticcheck >/dev/null 2>&1; then staticcheck -tags nogui ./...; else echo "staticcheck not installed, skipped"; fi
+
+image:
+	podman build -t $(IMAGE) -f scripts/Containerfile scripts
+
+gui: | .cache/go-build
+	@podman image exists $(IMAGE) || $(MAKE) image
+	$(PODMAN_RUN) go build -tags production -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
+
+.cache/go-build:
+	mkdir -p $@
+
+# Local test build of the Flatpak: packages $(BIN) as built by make gui (the
+# release build compiles in the GNOME SDK instead).
+flatpak: gui
+	flatpak run org.flatpak.Builder --force-clean --disable-rofiles-fuse --repo=.cache/repo .cache/flatpak-build $(MANIFEST)
+	flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo .cache/repo .cache/$(APP_ID).flatpak $(APP_ID)
+	flatpak install --user -y --noninteractive --reinstall --bundle .cache/$(APP_ID).flatpak
 
 clean:
 	$(GO) clean ./...
+	rm -rf dist .cache

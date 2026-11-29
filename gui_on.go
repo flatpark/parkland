@@ -1,0 +1,60 @@
+//go:build !nogui
+
+package main
+
+import (
+	"os"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/flatpark/manager/internal/gui"
+)
+
+// runGUI opens the window on app's page (an app id, "global" or "").
+// A second launch hands its --app to this window, which switches to it:
+// the single-instance bus name is org.flatpark.Manager.SingleInstance,
+// which a Flatpak app may own under its own id without extra permissions.
+func runGUI(app string) error {
+	// GTK's default Vulkan renderer cannot import the dmabufs WebKit hands
+	// it on some GPUs and falls back to reading every frame back; the GL
+	// renderer imports them directly (the same fix as cellar's).
+	if os.Getenv("GSK_RENDERER") == "" {
+		os.Setenv("GSK_RENDERER", "gl")
+	}
+	m, done := newManager()
+	defer done()
+	svc := gui.NewService(m, version, app)
+	title := gui.Title(gui.Lang(os.Getenv))
+	var win *application.WebviewWindow
+	a := application.New(application.Options{
+		Name:        title,
+		Description: "Permissions of installed Flatpak apps",
+		Services:    []application.Service{application.NewService(svc)},
+		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(gui.Assets)},
+		Linux:       application.LinuxOptions{ApplicationID: gui.AppID},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: gui.AppID,
+			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+				key := svc.SetStart(gui.AppArg(d.Args))
+				if win != nil {
+					win.Restore()
+					win.Show()
+					win.Focus()
+				}
+				if key != "" {
+					application.Get().Event.Emit("select", key)
+				}
+			},
+		},
+	})
+	svc.OpenURL = a.Browser.OpenURL
+	win = a.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:     title,
+		Width:     1120,
+		Height:    760,
+		MinWidth:  760,
+		MinHeight: 480,
+		URL:       "/",
+	})
+	return a.Run()
+}

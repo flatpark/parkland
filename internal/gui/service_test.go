@@ -1,0 +1,209 @@
+package gui
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/flatpark/flatpark-spawn/spawnconf"
+
+	"github.com/flatpark/manager/internal/core"
+	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/manager/internal/installs"
+)
+
+var cjk = regexp.MustCompile(`[\p{Han}]`)
+
+// enKeys are the keys of i18n.js's EN table.
+func enKeys(t *testing.T) map[string]string {
+	data, err := os.ReadFile("assets/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	i := strings.Index(src, "export const EN = {")
+	if i < 0 {
+		t.Fatal("no EN table")
+	}
+	re := regexp.MustCompile(`(?s)\n\s*"((?:[^"\\]|\\.)*)":\s*\n?\s*"((?:[^"\\]|\\.)*)"`)
+	out := map[string]string{}
+	for _, m := range re.FindAllStringSubmatch(src[i:], -1) {
+		out[m[1]] = m[2]
+	}
+	return out
+}
+
+// TestI18n: every Chinese string in app.js has its English, and no
+// translation is left without a use.
+func TestI18n(t *testing.T) {
+	en := enKeys(t)
+	if len(en) < 100 {
+		t.Fatalf("only %d entries parsed", len(en))
+	}
+	data, err := os.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	// t("…") calls, and the values of the GROUPS and WARN tables that are
+	// passed to t() by key.
+	lit := regexp.MustCompile(`(?:\bt\(|:\s*)"((?:[^"\\\n]|\\.)*)"`)
+	used := map[string]bool{}
+	for _, m := range lit.FindAllStringSubmatch(src, -1) {
+		s := m[1]
+		if !cjk.MatchString(s) {
+			continue
+		}
+		used[s] = true
+		if _, ok := en[s]; !ok {
+			t.Errorf("no English for %q", s)
+		}
+	}
+	for k, v := range en {
+		if !used[k] && cjk.MatchString(k) {
+			t.Errorf("unused translation %q", k)
+		}
+		if strings.Count(k, "{") != strings.Count(v, "{") {
+			t.Errorf("placeholders differ: %q → %q", k, v)
+		}
+	}
+}
+
+// TestNoEllipsis: button and menu labels never end in an ellipsis.
+func TestNoEllipsis(t *testing.T) {
+	data, _ := os.ReadFile("assets/app.js")
+	re := regexp.MustCompile(`<button[^>]*>([^<]*)</button>`)
+	for _, m := range re.FindAllStringSubmatch(string(data), -1) {
+		if strings.Contains(m[1], "…") || strings.Contains(m[1], "...") {
+			t.Errorf("button label with an ellipsis: %s", m[0])
+		}
+	}
+	for k, v := range enKeys(t) {
+		for _, s := range []string{k, v} {
+			if strings.HasSuffix(s, "…") || strings.HasSuffix(s, "...") {
+				t.Errorf("text ends in an ellipsis: %q", s)
+			}
+		}
+	}
+}
+
+func TestLang(t *testing.T) {
+	for env, want := range map[string]string{
+		"LANG=zh_CN.UTF-8":                 "zh",
+		"LANG=en_US.UTF-8":                 "en",
+		"LANGUAGE=zh_TW:en":                "zh",
+		"LC_ALL=de_DE.UTF-8 LANG=zh_CN":    "en",
+		"":                                 "en",
+		"FPM_LANG=zh LANG=en_US.UTF-8":     "zh",
+		"LC_MESSAGES=zh_CN.UTF-8 LANG=C":   "zh",
+		"LANGUAGE=C:zh_CN LANG=zh_CN.UTF8": "zh",
+	} {
+		m := map[string]string{}
+		for _, kv := range strings.Fields(env) {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
+		}
+		if got := Lang(func(k string) string { return m[k] }); got != want {
+			t.Errorf("%q: %s, want %s", env, got, want)
+		}
+	}
+}
+
+func TestAppArg(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"org.flatpark.Manager", "--app", "org.x.Y"}, "org.x.Y"},
+		{[]string{"m", "--app=global"}, "global"},
+		{[]string{"m", "--dump"}, ""},
+		{[]string{"m", "--app"}, ""},
+	} {
+		if got := AppArg(c.args); got != c.want {
+			t.Errorf("%q: %q", c.args, got)
+		}
+	}
+}
+
+func pngIcon(t *testing.T) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for x := 0; x < 64; x++ {
+		for y := 0; y < 64; y++ {
+			img.Set(x, y, color.RGBA{30, 110, 90, 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestServiceFlow(t *testing.T) {
+	flatpaktest.Skip(t)
+	fp := flatpaktest.New(t)
+	fp.Install(t, flatpaktest.App{ID: "org.example.Icon", Metadata: "[Application]\nname=org.example.Icon\nruntime=org.freedesktop.Platform/x86_64/26.08\n\n[Context]\nsockets=wayland;\n",
+		Desktop: "[Desktop Entry]\nType=Application\nName=Icon App\nIcon=org.example.Icon\n", Icon: pngIcon(t)}, false)
+	env := map[string]string{}
+	for _, kv := range fp.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	m := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
+		FlatpakVersion: "1.18.6", Spawn: &sp})
+	s := NewService(m, "test", "org.example.Icon")
+	s.ConfigDir = filepath.Join(fp.Root, "cfg")
+
+	e := s.Env()
+	if e.Start != "user/org.example.Icon" || e.IntroSeen {
+		t.Errorf("env %+v", e)
+	}
+	if err := s.IntroSeen(); err != nil || !s.Env().IntroSeen {
+		t.Errorf("intro: %v", err)
+	}
+	if s.SetStart("org.example.Missing") != "" {
+		t.Error("a missing app resolved")
+	}
+	if u := s.Icon("user/org.example.Icon"); !strings.HasPrefix(u, "data:image/png;base64,") {
+		t.Errorf("icon %q", u)
+	}
+	d, err := s.Detail("user/org.example.Icon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.Apply(d.Key, core.Edit{Op: "toggle", Entry: "share:network", On: true, Revision: d.Revision})
+	if r.Error != "" || !r.Detail.HasOverride {
+		t.Fatalf("apply: %+v", r)
+	}
+	// A stale page: refused, with the disk's page.
+	r2 := s.Apply(d.Key, core.Edit{Op: "toggle", Entry: "device:kvm", On: true, Revision: d.Revision})
+	if !r2.Conflict || r2.Detail == nil {
+		t.Errorf("stale apply: %+v", r2)
+	}
+	if f := s.Focus(d.Key); len(f.Changed) != 0 || len(f.List) != 1 {
+		t.Errorf("focus without changes: %+v", f)
+	}
+	fp.Override(t, false, "org.example.Icon", nil, "--socket=x11")
+	if f := s.Focus(d.Key); len(f.Changed) == 0 || f.Detail == nil {
+		t.Errorf("focus after an outside change: %+v", f)
+	}
+	if r := s.Reset(d.Key); r.Error != "" || r.Detail.HasOverride {
+		t.Errorf("reset: %+v", r)
+	}
+	if p := s.SetPortal(d.Key, "camera", "yes"); p.Error == "" {
+		t.Error("portal without a store succeeded")
+	}
+	if err := s.Open("http://example.com"); err == nil {
+		t.Error("opened a non-https link")
+	}
+	if _, err := s.Route(d.Key, core.RouteQuery{Command: "git"}); err != nil {
+		t.Error(err)
+	}
+}

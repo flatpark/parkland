@@ -44,6 +44,8 @@ type SystemGlobal struct {
 	Exists bool    `json:"exists"`
 	Error  string  `json:"error,omitempty"`
 	Groups []Group `json:"groups"`
+	// Effective is the file's content as flatpak reads it.
+	Effective string `json:"effective"`
 }
 
 // Group is one section of the page, in Flatseal's order; "other" holds

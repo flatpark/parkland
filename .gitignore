@@ -1,1 +1,3 @@
 .pi-task/
+dist/
+.cache/
