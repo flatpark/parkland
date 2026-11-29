@@ -95,7 +95,6 @@ export const EN = {
   "和 manifest 不同": "differs from manifest",
   "条件": "conditional",
   "Flatseal 没有这一项": "Not in Flatseal",
-  "需要 flatpak {0}": "needs flatpak {0}",
 
   // read-only reasons
   "条件权限 (if:), 只读显示。上层只有条件授权时, flatpak 会把下层的无条件授权降级为有条件。":
@@ -152,8 +151,6 @@ export const EN = {
   // spawn
   "生效级别": "Level in force",
   "没有单独配置, 用全局 default": "not configured for this app: the global default",
-  "应用有 talk-name (org.freedesktop.Flatpak): 能在宿主上执行命令。": "The app has the talk-name (org.freedesktop.Flatpak): it can run commands on the host.",
-  "应用没有 talk-name: flatpark-spawn 什么都不做, 应用留在沙箱里。": "The app has no talk-name: flatpark-spawn does nothing and the app stays in its sandbox.",
   "级别是 off, 但应用仍有 talk-name, 仍然可以自己访问宿主。要真正关闭, 在下面「会话总线」里收回 org.freedesktop.Flatpak。":
     "The level is off, but the app still has the talk-name and can reach the host itself. For a real off, revoke org.freedesktop.Flatpak under Session Bus below.",
   "给这个应用配置了级别 {0}, 但它没有 talk-name, 所以实际等于 off。要启用, 在「会话总线」里加上 org.freedesktop.Flatpak (talk)。":
@@ -250,4 +247,21 @@ export const EN = {
   "已恢复默认": "Defaults restored",
   "文件在外部被修改, 已重新读取": "Changed outside; reloaded",
   "这个应用已被卸载": "This app was uninstalled",
+  // The page's layout (sections, legend, filters).
+  "只看改动": "Changes only",
+  "只显示和 manifest 不同的项": "Show only what differs from the manifest",
+  "只显示全局 override 里设置了的项": "Show only what the global override sets",
+  "打包者给的": "from the packager",
+  "管理员的系统级 override": "the administrator's system override",
+  "你的 override": "your override",
+  "左边带色条": "marked by a bar on the left",
+  "门户": "Portals",
+  "系统级": "System",
+  "{0} 项改动": "{0} changed",
+  "全局 override 里还没有设置任何项。": "The global override sets nothing yet.",
+  "没有和 manifest 不同的项。": "Nothing differs from the manifest.",
+  "能在宿主上执行命令": "can run commands on the host",
+  "没有: flatpark-spawn 什么都不做, 应用留在沙箱里": "none: flatpark-spawn does nothing, the app stays in its sandbox",
+  "宿主侧": "Host side",
+  "当前": "current",
 };

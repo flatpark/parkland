@@ -24,6 +24,9 @@ let apps = [];
 let sel = null;      // row key, "global" or INTRO
 let detail = null;   // the shown page
 let filter = { q: "", flatpark: false, changed: false };
+// The page's own view state: groups folded away, and "only what differs".
+const folded = new Set(["effective"]);
+let onlyChanged = false;
 const icons = new Map(); // key → data URL ("" none), loaded lazily
 let busy = false;
 const edited = new Set(); // pages changed in this session
@@ -72,22 +75,30 @@ const ORIGIN = {
   manifest: () => t("manifest"), system: () => t("系统"), "user-added": () => t("用户加的"),
   "user-revoked": () => t("用户收回的"), "user-changed": () => t("用户改的"), none: () => "",
 };
+// provBadges marks where a value comes from (one coloured badge per
+// origin, the layer it was set in as a tooltip and, for the global
+// override, a suffix), whether it differs from the manifest, and a
+// conditional grant.
 function provBadges(p, global) {
   if (!p) return "";
   let h = "";
   const o = ORIGIN[p.origin] ? ORIGIN[p.origin]() : p.origin;
   if (o) {
-    const cls = p.origin === "user-revoked" ? "revoked" : p.origin.startsWith("user") ? "user" : "";
     let title = "";
     if (p.source === "user-global" && !global) title = t("来自全局 override");
     if (p.source === "system-app") title = t("来自系统级 override");
     if (p.source === "system-global") title = t("来自系统级全局 override");
-    h += `<span class="badge ${cls}" title="${esc(title)}">${esc(o)}${p.source === "user-global" && !global ? " · " + esc(t("全局")) : ""}</span>`;
+    h += `<span class="badge o-${esc(p.origin)}" title="${esc(title)}">${esc(o)}${p.source === "user-global" && !global ? `<span class="src">· ${esc(t("全局"))}</span>` : ""}</span>`;
   }
   if (p.differs && !global) h += `<span class="badge differs" title="${esc(t("manifest 里是: {0}", p.manifest || t("没有")))}">${esc(t("和 manifest 不同"))}</span>`;
-  if (p.conditional) h += `<span class="badge warn">${esc(t("条件"))}</span>`;
+  if (p.conditional) h += `<span class="badge cond">${esc(t("条件"))}</span>`;
   return h;
 }
+
+// changed: a value the user's layers made different (on an app page: from
+// the manifest; on the global page: anything set there).
+const changed = (p, global) => !!p && (global ? String(p.origin || "").startsWith("user") : !!p.differs);
+const rowChanged = (r, global) => changed(r.prov, global) || (r.values || []).some((v) => changed(v.prov, global));
 
 function readOnlyNote(code, row) {
   switch (code) {
@@ -129,30 +140,34 @@ const WARN = {
   "override-error": "override 文件有错误, flatpak 会拒绝运行这个应用",
 };
 
+// A list row is two lines: the name with its marks (FlatPark, changed,
+// spawn level, ⚠), then id · remote (· installation when the id is in two).
 function renderList() {
   const rows = shown();
   const dupe = (id) => apps.filter((a) => a.id === id).length > 1;
   $("#list").innerHTML = rows.length ? rows.map((a) => {
-    const badges = [];
-    if (a.flatpark) badges.push(`<span class="badge fp">FlatPark</span>`);
-    if (a.has_override) badges.push(`<span class="badge mod" title="${esc(t("有用户 override"))}">${esc(t("已改"))}</span>`);
-    if (a.spawn) badges.push(`<span class="badge spawn" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
-    if (a.warnings && a.warnings.length) badges.push(`<span class="badge warn" title="${esc(a.warnings.map((w) => t(WARN[w] || w)).join("\n"))}">⚠</span>`);
+    const marks = [];
+    if (a.running) marks.push(`<span class="dot" title="${esc(t("正在运行"))}"></span>`);
+    if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(a.warnings.map((w) => t(WARN[w] || w)).join("\n"))}">⚠</span>`);
+    if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
+    if (a.has_override) marks.push(`<span class="badge mod" title="${esc(t("有用户 override"))}">${esc(t("已改"))}</span>`);
+    if (a.flatpark) marks.push(`<span class="badge fp">FlatPark</span>`);
     const sub = [a.id, a.origin || t("本地")];
     if (dupe(a.id)) sub.push(a.installation);
-    return `<div class="row${sel === a.key ? " sel" : ""}" data-key="${esc(a.key)}" role="button" tabindex="0">
+    return `<div class="row${sel === a.key ? " sel" : ""}" data-key="${esc(a.key)}" role="button" tabindex="0" title="${esc(a.name)}">
       ${iconHTML(a.key)}
-      <div class="txt"><div class="name"><span>${esc(a.name)}</span>${a.running ? `<span class="dot" title="${esc(t("正在运行"))}"></span>` : ""}</div>
-      <div class="sub">${esc(sub.join(" · "))}</div>
-      <div class="name">${badges.join("")}</div></div></div>`;
+      <div class="txt"><div class="top"><span class="name">${esc(a.name)}</span><span class="marks">${marks.join("")}</span></div>
+      <div class="sub" title="${esc(sub.join(" · "))}">${esc(sub.join(" · "))}</div></div></div>`;
   }).join("") : `<div class="empty">${esc(apps.length ? t("没有符合条件的应用") : t("没有找到已安装的应用"))}</div>`;
-  $("#global-btn").className = "global-entry" + (sel === "global" ? " sel" : "");
+  $("#global-btn").className = "row" + (sel === "global" ? " sel" : "");
+  const n = $("#filters .count");
+  if (n) n.textContent = rows.length === apps.length ? String(apps.length) : `${rows.length}/${apps.length}`;
   loadIcons();
 }
 
 function renderFilters() {
   $("#filters").innerHTML = `<button class="chip" data-f="flatpark" aria-pressed="${filter.flatpark}">FlatPark</button>
-    <button class="chip" data-f="changed" aria-pressed="${filter.changed}">${esc(t("改过权限"))}</button>`;
+    <button class="chip" data-f="changed" aria-pressed="${filter.changed}">${esc(t("改过权限"))}</button><span class="count"></span>`;
 }
 
 // ---------- pages ----------
@@ -183,22 +198,59 @@ function renderDetail() {
   loadIcons();
 }
 
+// card is a section of a page: a heading that folds it away (the state is
+// kept per section id while the window is open) and its body.
+function card(id, title, body, extra = "", fold = true) {
+  return `<section class="card${fold && folded.has(id) ? " folded" : ""}" id="sec-${esc(id)}">
+    <h2${fold ? ` class="fold" data-fold="${esc(id)}"` : ""}><span class="grow">${title}</span>${extra}</h2><div class="body">${body}</div></section>`;
+}
+
+// secnav is the bar that jumps to a section; n is the number of changed
+// items in it. It also holds the "only what was changed" switch.
+function secnav(sections, global) {
+  return `<nav class="secnav">${sections.map(([id, label, n]) =>
+    `<button data-nav="${esc(id)}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</nav>`;
+}
+
+// legend explains the provenance badges (on an app page) and holds the
+// "only what was changed" switch.
+function legend(global) {
+  const b = (o, label) => `<span class="badge o-${o}">${esc(label)}</span>`;
+  const only = `<button class="chip" data-only aria-pressed="${onlyChanged}" title="${esc(global ? t("只显示全局 override 里设置了的项") : t("只显示和 manifest 不同的项"))}">${esc(t("只看改动"))}</button>`;
+  if (global) return `<div class="legend">${only}</div>`;
+  return `<div class="legend">${b("manifest", t("manifest"))}${esc(t("打包者给的"))}
+    ${b("system", t("系统"))}${esc(t("管理员的系统级 override"))}
+    ${b("user-added", t("用户加的"))}${b("user-revoked", t("用户收回的"))}${esc(t("你的 override"))}
+    <span class="badge differs">${esc(t("和 manifest 不同"))}</span>${esc(t("左边带色条"))}${only}</div>`;
+}
+
+function permSections(d, global) {
+  const s = (d.groups || []).map((g) => [g.id, t(GROUPS[g.id] || g.id), g.rows.filter((r) => rowChanged(r, global)).length]);
+  return s;
+}
+
 function appPage(d) {
   const a = d.app;
   let h = `<div class="page"><div class="head">${iconHTML(a.key)}
     <div class="grow"><h1>${esc(a.name)}</h1>
-    <div class="meta"><code>${esc(a.id)}</code> · ${esc(t("来源"))} ${esc(a.origin || t("本地"))}${a.flatpark ? " (FlatPark)" : ""} · ${esc(a.installation)} · ${esc(a.branch)}</div></div>
+    <div class="meta"><code>${esc(a.id)}</code>${a.flatpark ? `<span class="badge fp">FlatPark</span>` : ""}
+      <span>${esc(t("来源"))} ${esc(a.origin || t("本地"))}</span><span>${esc(a.installation)}</span><span>${esc(a.branch)}</span>
+      ${d.has_override ? `<span class="badge mod">${esc(t("已改"))}</span>` : ""}</div></div>
     <div class="actions">
       <button class="btn" data-act="appstream">${esc(t("在软件中心查看"))}</button>
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除这个应用的用户 override"))}">${esc(t("恢复默认"))}</button>
     </div></div>`;
-  if (a.running) h += `<div class="banner"><b>${esc(t("需要重启 {0} 才生效", a.name))}</b> · ${esc(t("应用正在运行, 权限在它启动时就定了。"))}</div>`;
+  if (a.running) h += `<div class="banner"><b>${esc(t("需要重启 {0} 才生效", a.name))}</b><div class="note">${esc(t("应用正在运行, 权限在它启动时就定了。"))}</div></div>`;
   else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info">${esc(t("改动在 {0} 下次启动时生效; 如果它正在运行, 需要重启它。", a.name))} <span class="note">${esc(t("(在沙箱里看不到其他应用是否在运行)"))}</span></div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak 读不了这个文件, 应用会无法启动:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("这个应用还有系统级 override (管理员设置, 这里只读); 用户级的设置排在它后面, 会盖过它。"))}</div>`;
-  if (d.spawn) h += spawnCard(d.spawn, a);
+  const sections = [];
+  if (d.spawn) sections.push(["spawn", "flatpark-spawn", d.spawn.mismatch ? "⚠" : 0]);
+  sections.push(...permSections(d, false), ["portals", t("门户"), 0], ["effective", t("生效权限"), 0]);
+  h += secnav(sections, false) + legend(false);
+  if (d.spawn && !onlyChanged) h += spawnCard(d.spawn, a);
   h += groupsHTML(d.groups, false);
-  h += portalsCard(d.portals);
+  if (!onlyChanged) h += portalsCard(d.portals);
   h += effectiveCard(d);
   return h + `</div>`;
 }
@@ -208,35 +260,57 @@ function globalPage(d) {
     <div class="meta">${esc(t("用户级的全局 override, 作用于所有应用; 单个应用的设置排在它后面。"))} <code>${esc(d.override_path)}</code></div></div>
     <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("恢复默认"))}</button></div></div>`;
   for (const e of d.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
+  const sections = permSections(d, true);
+  if (d.spawn) sections.push(["spawn", "flatpark-spawn", 0]);
+  sections.push(["system", t("系统级"), 0], ["effective", t("生效权限"), 0]);
+  h += secnav(sections, true) + legend(true);
   h += groupsHTML(d.groups, true);
-  if (d.spawn) h += spawnGlobalCard(d.spawn);
+  if (d.spawn && !onlyChanged) h += spawnGlobalCard(d.spawn);
   const s = d.system;
-  h += `<section class="card"><h2><span class="grow">${esc(t("系统级全局 override (只读)"))}</span></h2>
-    <div class="pad note">${esc(t("由管理员设置, 只作用于系统级安装的应用。"))} <code>${esc(s.path)}</code></div>`;
-  if (s.error) h += `<div class="pad note err">${esc(s.error)}</div>`;
-  if (!s.exists) h += `<div class="pad note">${esc(t("没有这个文件。"))}</div>`;
-  else h += `<pre class="effective">${esc(s.effective || t("文件是空的。"))}</pre>`;
-  h += `</section>`;
+  let sys = `<div class="pad note">${esc(t("由管理员设置, 只作用于系统级安装的应用。"))} <code>${esc(s.path)}</code></div>`;
+  if (s.error) sys += `<div class="pad note err">${esc(s.error)}</div>`;
+  if (!s.exists) sys += `<div class="pad note">${esc(t("没有这个文件。"))}</div>`;
+  else sys += `<pre class="effective">${esc(s.effective || t("文件是空的。"))}</pre>`;
+  h += card("system", esc(t("系统级全局 override (只读)")), sys);
   h += effectiveCard(d);
   return h + `</div>`;
 }
 
 function groupsHTML(groups, global) {
-  return groups.map((g) => `<section class="card"><h2>${esc(t(GROUPS[g.id] || g.id))}</h2>
-    ${g.rows.map((r) => (r.type === "toggle" ? toggleRow(r, global) : listRow(r, global))).join("")}</section>`).join("");
+  const out = [];
+  for (const g of groups) {
+    const rows = onlyChanged ? g.rows.filter((r) => rowChanged(r, global)) : g.rows;
+    if (!rows.length) continue;
+    const n = g.rows.filter((r) => rowChanged(r, global)).length;
+    out.push(card(g.id, esc(t(GROUPS[g.id] || g.id)),
+      rows.map((r) => (r.type === "toggle" ? toggleRow(r, global) : listRow(r, global))).join(""),
+      n ? `<span class="badge mod n">${esc(t("{0} 项改动", n))}</span>` : ""));
+  }
+  if (!out.length && onlyChanged) {
+    return `<section class="card"><div class="empty pad">${esc(global ? t("全局 override 里还没有设置任何项。") : t("没有和 manifest 不同的项。"))}</div></section>`;
+  }
+  return out.join("");
+}
+
+// why is what greys an item out: a flatpak too old for it.
+const why = (r) => (r.supported ? "" : `<div class="why">${esc(readOnlyNote("unsupported", r))}</div>`);
+// roNote says why an item cannot be changed here (not shown twice for an
+// unsupported one).
+function roNote(code, r) {
+  if (!code || code === "unsupported" || code === "global-system") return "";
+  const n = readOnlyNote(code, r);
+  return n ? `<div class="ro">${esc(n)}</div>` : "";
 }
 
 function toggleRow(r, global) {
   const ro = !!r.read_only;
   let extra = "";
-  if (r.on && r.entry.startsWith("filesystem:") && r.value && r.value !== "rw" && r.entry !== "filesystem:host-reset") extra = `<span class="badge">${esc(r.value)}</span>`;
-  const note = r.read_only ? readOnlyNote(r.read_only, r) : "";
-  return `<div class="item${r.supported ? "" : " off"}">
+  if (r.on && r.entry.startsWith("filesystem:") && r.value && r.value !== "rw" && r.entry !== "filesystem:host-reset") extra = `<span class="badge mode">${esc(r.value)}</span>`;
+  return `<div class="item${r.supported ? "" : " off"}${changed(r.prov, global) ? " differs" : ""}">
     <div class="txt"><div class="label">${esc(L(r.label))}${extra}${provBadges(r.prov, global)}${r.extra ? `<span class="badge" title="${esc(t("Flatseal 没有这一项"))}">+</span>` : ""}</div>
     <div class="desc">${esc(L(r.description))}</div>
-    <div class="flag"><code>${esc(r.flag)}</code>${r.supported ? "" : " · " + esc(t("需要 flatpak {0}", r.min_version))}</div>
-    ${note ? `<div class="note warn">${esc(note)}</div>` : ""}</div>
-    <label class="switch"><input type="checkbox" data-toggle="${esc(r.entry)}" ${r.on ? "checked" : ""} ${ro || busy ? "disabled" : ""}><span></span></label></div>`;
+    <div class="flag"><code>${esc(r.flag)}</code></div>${why(r)}${roNote(r.read_only, r)}</div>
+    <label class="switch" title="${esc(ro ? readOnlyNote(r.read_only, r) : "")}"><input type="checkbox" data-toggle="${esc(r.entry)}" ${r.on ? "checked" : ""} ${ro || busy ? "disabled" : ""}><span></span></label></div>`;
 }
 
 const ACTION = { revert: () => t("撤销"), revoke: () => t("收回") };
@@ -256,7 +330,8 @@ function listRow(r, global) {
       ctl += `<button class="btn small" data-${v.action}="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(tip)}" ${busy ? "disabled" : ""}>${esc(label)}</button>`;
     }
     const note = v.read_only ? readOnlyNote(v.read_only, r) : "";
-    return `<div class="val${v.revoked ? " revoked" : ""}" title="${esc(note)}"><code>${esc(v.display)}</code>${provBadges(v.prov, global)}${ctl}</div>`;
+    if (note && !ctl) ctl = `<span class="note" title="${esc(note)}">🔒</span>`;
+    return `<div class="val${v.revoked ? " revoked" : ""}${changed(v.prov, global) ? " differs" : ""}" title="${esc(note)}"><code>${esc(v.display)}</code>${provBadges(v.prov, global)}<span class="ctl">${ctl}</span></div>`;
   }).join("");
   let add = "";
   if (r.add) {
@@ -268,20 +343,20 @@ function listRow(r, global) {
     }
     add = `<form class="add" data-add="${esc(r.entry)}"><input placeholder="${esc(t("例如 {0}", r.example || ""))}" spellcheck="false" ${busy ? "disabled" : ""}>${sel}<button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
   }
-  const note = r.read_only && r.read_only !== "global-system" ? readOnlyNote(r.read_only, r) : "";
   return `<div class="item${r.supported ? "" : " off"}"><div class="txt">
     <div class="label">${esc(L(r.label))}${r.extra ? `<span class="badge">+</span>` : ""}</div>
     <div class="desc">${esc(L(r.description))}</div>
-    <div class="flag"><code>${esc(r.flag || "")}</code>${r.supported ? "" : " · " + esc(t("需要 flatpak {0}", r.min_version))}</div>
-    ${note ? `<div class="note">${esc(note)}</div>` : ""}
+    <div class="flag"><code>${esc(r.flag || "")}</code></div>${why(r)}${roNote(r.read_only, r)}
     ${vals ? `<div class="values">${vals}</div>` : ""}${add}</div></div>`;
 }
 
 function portalsCard(p) {
-  let h = `<section class="card"><h2><span class="grow">${esc(t("门户 (Portals)"))}</span><a data-open="store">${esc(t("说明"))}</a></h2>`;
+  const title = esc(t("门户 (Portals)"));
+  const doc = `<a data-open="store">${esc(t("说明"))}</a>`;
   if (!p || p.error) {
-    return h + `<div class="pad note err">${esc(t("读不了 permission store:"))} ${esc(p ? p.error : "")}</div></section>`;
+    return card("portals", title, `<div class="pad note err">${esc(t("读不了 permission store:"))} ${esc(p ? p.error : "")}</div>`, doc);
   }
+  let h = "";
   for (const r of p.rows) {
     const v = r.state.value;
     const btn = (val, label) => `<button data-portal="${esc(r.id)}" data-value="${val}" aria-pressed="${v === val}" ${busy ? "disabled" : ""}>${esc(label)}</button>`;
@@ -291,15 +366,15 @@ function portalsCard(p) {
     if (r.state.raw && !v) state = t("存的值无法识别 ({0}), 门户按未设置处理", r.state.raw.join(","));
     h += `<div class="item${r.obsolete ? " off" : ""}"><div class="txt"><div class="label">${esc(L(r.label))}</div>
       <div class="desc">${esc(L(r.description))}</div>
-      <div class="note">${esc(L(r.unset))}</div>${state ? `<div class="note warn">${esc(state)}</div>` : ""}</div>
+      <div class="${r.obsolete ? "why" : "note"}">${esc(L(r.unset))}</div>${state ? `<div class="note warn">${esc(state)}</div>` : ""}</div>
       <div class="seg">${btn("yes", t("允许"))}${btn("no", t("拒绝"))}${btn("", t("未设置"))}</div></div>`;
   }
-  return h + `</section>`;
+  return card("portals", title, h, doc);
 }
 
 function effectiveCard(d) {
-  return `<section class="card"><details><summary class="pad"><b>${esc(t("生效权限"))}</b> <span class="note">${esc(d.global ? t("全局 override 的内容") : t("和 flatpak info --show-permissions 的输出相同"))}</span></summary>
-    <pre class="effective">${esc(d.effective || t("(没有)"))}</pre></details></section>`;
+  return card("effective", `${esc(t("生效权限"))} <span class="note">${esc(d.global ? t("全局 override 的内容") : t("和 flatpak info --show-permissions 的输出相同"))}</span>`,
+    `<pre class="effective">${esc(d.effective || t("(没有)"))}</pre>`);
 }
 
 // ---------- flatpark-spawn ----------
@@ -319,11 +394,13 @@ function tags(list, kind, p) {
 
 function spawnCard(p, a) {
   const picked = spawnPick || p.level;
-  let h = `<section class="card"><h2><span class="grow">flatpark-spawn</span><a data-open="spawn">${esc(t("说明"))}</a></h2>`;
-  h += `<div class="pad">${esc(t("生效级别"))} <code><b>${esc(p.level)}</b></code> · ${esc(t("来源"))} <code>${esc(p.source)}</code>${p.source === "default" ? ` <span class="note">(${esc(t("没有单独配置, 用全局 default"))})</span>` : ""}
-    <div class="note">${p.talk_name ? esc(t("应用有 talk-name (org.freedesktop.Flatpak): 能在宿主上执行命令。")) : esc(t("应用没有 talk-name: flatpark-spawn 什么都不做, 应用留在沙箱里。"))}</div>`;
+  const doc = `<a data-open="spawn">${esc(t("说明"))}</a>`;
+  let h = `<div class="pad"><div class="kv">
+    <span>${esc(t("生效级别"))}</span><span><code><b>${esc(p.level)}</b></code> ${p.source === "default" ? `<span class="note">${esc(t("没有单独配置, 用全局 default"))}</span>` : `<span class="badge o-user-changed">${esc(p.source)}</span>`}</span>
+    <span>talk-name</span><span>${p.talk_name ? `<span class="badge warn">org.freedesktop.Flatpak</span> <span class="note">${esc(t("能在宿主上执行命令"))}</span>` : `<span class="note">${esc(t("没有: flatpark-spawn 什么都不做, 应用留在沙箱里"))}</span>`}</span>
+    <span>${esc(t("宿主侧"))}</span><span class="note">${st(p.status)}</span></div>`;
   if (p.mismatch) {
-    h += `<div class="note warn">⚠ ${esc(p.level === "off"
+    h += `<div class="banner">⚠ ${esc(p.level === "off"
       ? t("级别是 off, 但应用仍有 talk-name, 仍然可以自己访问宿主。要真正关闭, 在下面「会话总线」里收回 org.freedesktop.Flatpak。")
       : t("给这个应用配置了级别 {0}, 但它没有 talk-name, 所以实际等于 off。要启用, 在「会话总线」里加上 org.freedesktop.Flatpak (talk)。", p.level))}</div>`;
   }
@@ -331,44 +408,52 @@ function spawnCard(p, a) {
   if (p.newer) h += `<div class="note warn">${esc(t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。"))}</div>`;
   else if ((p.problems || []).length) h += `<div class="note warn">${esc(p.strict ? t("配置有错误, 宿主侧按 explicit 运行。") : t("配置有错误, 宿主侧按缺省设置运行。"))}</div>`;
   for (const x of p.warnings || []) h += `<div class="note warn">${esc(x)}</div>`;
-  const st = p.status;
-  h += `<div class="note">${st.exists ? esc(t("宿主侧上次运行: {0} (flatpark-spawn {1}, 级别 {2})", st.updated, st.version, st.level)) : esc(t("宿主侧还没有为这个应用运行过 (没有状态文件), 名单的查找结果未知。"))}${st.config_error ? " · " + esc(st.config_error) : ""}</div></div>`;
+  h += `</div>`;
 
-  h += `<div class="levels">${p.levels.map((l) => `<div class="level${l.id === p.level ? " cur" : ""}${l.id === picked && picked !== p.level ? " pick" : ""}" data-level="${l.id}">
-    <div class="lname">${l.id}</div><div class="lines"><div>${esc(t("正常操作会到宿主的部分:"))} ${esc(L(l.host))}</div><div>${esc(t("应用里的恶意代码能做什么:"))} ${esc(L(l.malicious))}</div></div></div>`).join("")}</div>`;
+  h += `<div class="pad"><div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === p.level ? " cur" : ""}${l.id === picked && picked !== p.level ? " pick" : ""}" data-level="${l.id}" role="radio" aria-checked="${l.id === picked}">
+    <input type="radio" tabindex="-1" ${l.id === picked ? "checked" : ""}><div class="lname">${l.id}</div>
+    <div class="lines"><div>${esc(t("正常操作会到宿主的部分:"))} ${esc(L(l.host))}</div><div class="m">${esc(t("应用里的恶意代码能做什么:"))} ${esc(L(l.malicious))}</div></div>
+    ${l.id === p.level ? `<span class="badge fp">${esc(t("当前"))}</span>` : ""}</div>`).join("")}</div>`;
   if (picked !== p.level) {
     const order = ["off", "explicit", "listed", "fallback", "full"];
     const up = p.level === "off" || !p.active;
-    h += `<div class="pad">`;
     if (up && picked !== "off") h += `<div class="banner">${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</div>`;
     if (order.indexOf(picked) < order.indexOf(p.level)) h += `<div class="note">${esc(t("收紧: 最长约 30 秒生效, 重启应用立即生效。"))}</div>`;
     if ((picked === "off") !== (p.level === "off")) h += `<div class="note">${esc(t("在 off 和其他级别之间切换要重启应用; flatpark-spawn set 会同时改 talk-name 权限。"))}</div>`;
-    h += `</div>`;
   }
+  h += `</div>`;
   const cmd = spawnCmd || (picked !== p.level ? `${p.command} level=${picked}` : "");
   h += `<div class="pad"><div class="note">${esc(t("本版本不直接写 config.yaml (要等 flatpark-spawn 提供保留注释的写入); 在宿主终端里运行等效命令:"))}</div></div>`;
   h += `<div class="cmd"><code>${esc(cmd || p.command + " level=" + p.level)}</code><button class="btn small" data-copy="${esc(cmd || p.command + " level=" + p.level)}">${esc(t("复制"))}</button></div>`;
 
-  h += `<div class="pad"><b>forward</b> <span class="note">${esc(t("总是去宿主 (宿主没有时退回沙箱)"))}</span>
-    ${p.forward_unused ? `<div class="note warn">${esc(t("级别 {0} 不使用这张名单。", p.level))}</div>` : ""}${tags(p.forward, "forward", p)}${addSpawn("forward")}
-    <div style="height:8px"></div><b>local</b> <span class="note">${esc(t("总是留在沙箱, 优先于 forward"))}</span>${tags(p.local, "local", p)}${addSpawn("local")}
-    <div style="height:8px"></div><b>shims</b> <span class="note">${esc(t("在沙箱里放一个同名入口, 任何进程调用都去宿主"))}</span>${tags(p.shims, "shims", p)}${addSpawn("shims")}
-    <div class="note">${esc(t("✓ 宿主上找到 · ✗ 宿主上没找到 · ? 还没运行过 · 虚线: 继承自全局"))}</div></div>`;
+  h += `<div class="pad"><div class="lists">
+    <b>forward</b><div><div class="note">${esc(t("总是去宿主 (宿主没有时退回沙箱)"))}</div>${p.forward_unused ? `<div class="note warn">${esc(t("级别 {0} 不使用这张名单。", p.level))}</div>` : ""}${tags(p.forward, "forward", p)}${addSpawn("forward")}</div>
+    <b>local</b><div><div class="note">${esc(t("总是留在沙箱, 优先于 forward"))}</div>${tags(p.local, "local", p)}${addSpawn("local")}</div>
+    <b>shims</b><div><div class="note">${esc(t("在沙箱里放一个同名入口, 任何进程调用都去宿主"))}</div>${tags(p.shims, "shims", p)}${addSpawn("shims")}</div></div>
+    <div class="legend">${esc(t("✓ 宿主上找到 · ✗ 宿主上没找到 · ? 还没运行过 · 虚线: 继承自全局"))}</div></div>`;
 
   h += `<div class="pad"><b>${esc(t("命令会去哪"))}</b>
     <form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false">
     <select name="level"><option value="">${esc(t("按当前级别"))}</option>${p.levels.map((l) => `<option ${routeQ.level === l.id ? "selected" : ""}>${l.id}</option>`).join("")}</select>
     <input name="cwd" placeholder="${esc(t("工作目录 (默认主目录)"))}" value="${esc(routeQ.cwd)}" spellcheck="false">
-    <span></span>
     <select name="sandbox_has">${[["", t("沙箱里有: 猜")], ["yes", t("沙箱里有")], ["no", t("沙箱里没有")]].map(([v, l]) => `<option value="${v}" ${routeQ.sandbox_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
     <select name="host_has">${[["", t("宿主上有: 猜")], ["yes", t("宿主上有")], ["no", t("宿主上没有")]].map(([v, l]) => `<option value="${v}" ${routeQ.host_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <button class="btn small" style="grid-column: span 2">${esc(t("预览"))}</button></form>`;
+    <button class="btn small" style="grid-column: 3">${esc(t("预览"))}</button></form>`;
   if (routeRes) {
     const r = routeRes;
     h += `<div class="verdict">${r.error ? esc(r.error) : `→ <b class="${r.where}">${esc(r.where === "host" ? t("宿主") : t("沙箱"))}</b>${r.target ? ` <code>${esc(r.target)}</code>` : ""} · ${esc(reason(r.reason))}
       <div class="note">${esc(t("级别 {0}; 假定沙箱里{1}这个命令, 宿主上{2}。", r.level, r.sandbox_has ? t("有") : t("没有"), r.host_has ? t("有") : t("没有")))}${r.asked_host ? " " + esc(t("这一步会问宿主。")) : ""}</div>`}</div>`;
   }
-  return h + `</div></section>`;
+  h += `</div>`;
+  return card("spawn", "flatpark-spawn", h, doc);
+}
+
+// st is the host side's status file in a line.
+function st(s) {
+  if (s.error) return esc(s.error);
+  const x = s.exists ? esc(t("宿主侧上次运行: {0} (flatpark-spawn {1}, 级别 {2})", s.updated, s.version, s.level))
+    : esc(t("宿主侧还没有为这个应用运行过 (没有状态文件), 名单的查找结果未知。"));
+  return x + (s.config_error ? ` · <span class="err">${esc(s.config_error)}</span>` : "");
 }
 
 function addSpawn(kind) {
@@ -376,18 +461,20 @@ function addSpawn(kind) {
 }
 
 function spawnGlobalCard(p) {
-  let h = `<section class="card"><h2><span class="grow">${esc(t("flatpark-spawn 全局设置 (只读)"))}</span><a data-open="spawn">${esc(t("说明"))}</a></h2>
-    <div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("没有这个文件, 用缺省设置"))})</span>`}`;
+  let h = `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("没有这个文件, 用缺省设置"))})</span>`}`;
   for (const x of p.problems || []) h += `<div class="note err">${esc(x)}</div>`;
   if (p.newer) h += `<div class="note warn">${esc(t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。"))}</div>`;
-  h += `<div>default: <code><b>${esc(p.default)}</b></code> <span class="note">${esc(t("有权限但没有单独配置的应用用这一级"))}</span></div>
-    <div>use_login_shell_path: <code>${p.use_login_shell_path}</code></div>
-    <div>include_path: ${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || `<span class="note">${esc(t("(空)"))}</span>`}</div>
-    <div>exclude_path: ${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || `<span class="note">${esc(t("(空)"))}</span>`}</div>
-    <div>shims:</div>${tags(p.shims, "shims", p)}<div>local:</div>${tags(p.local, "local", p)}
-    <div>${esc(t("单独配置的应用:"))} ${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(没有)"))}</div></div>
-    <div class="cmd"><code>${esc(p.command)} level=${esc(p.default)}</code><button class="btn small" data-copy="${esc(p.command + " level=" + p.default)}">${esc(t("复制"))}</button></div></section>`;
-  return h;
+  const none = `<span class="note">${esc(t("(空)"))}</span>`;
+  h += `</div><div class="pad"><div class="kv">
+    <span>default</span><span><code><b>${esc(p.default)}</b></code> <span class="note">${esc(t("有权限但没有单独配置的应用用这一级"))}</span></span>
+    <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
+    <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
+    <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
+    <span>shims</span><span>${tags(p.shims, "shims", p)}</span>
+    <span>local</span><span>${tags(p.local, "local", p)}</span>
+    <span>${esc(t("单独配置的应用:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(没有)"))}</span></div></div>
+    <div class="cmd"><code>${esc(p.command)} level=${esc(p.default)}</code><button class="btn small" data-copy="${esc(p.command + " level=" + p.default)}">${esc(t("复制"))}</button></div>`;
+  return card("spawn", esc(t("flatpark-spawn 全局设置 (只读)")), h, `<a data-open="spawn">${esc(t("说明"))}</a>`);
 }
 
 // ---------- intro ----------
@@ -525,7 +612,7 @@ function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-f],[data-portal],[data-revert],[data-revoke],[data-level],[data-copy],[data-spawncmd],[data-menu],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-f],[data-portal],[data-revert],[data-revoke],[data-level],[data-copy],[data-spawncmd],[data-menu],[data-fold],[data-nav],[data-only],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (!el) return;
   const d = el.dataset;
@@ -535,6 +622,14 @@ document.addEventListener("click", async (ev) => {
   if (d.menu === "global") return select("global");
   if (d.menu === "rescan") { await refocus(); if (sel && sel !== INTRO) select(sel); return; }
   if (d.key) return select(d.key);
+  if (d.fold) { folded.has(d.fold) ? folded.delete(d.fold) : folded.add(d.fold); renderDetail(); return; }
+  if (d.only !== undefined) { onlyChanged = !onlyChanged; renderDetail(); return; }
+  if (d.nav) {
+    if (folded.delete(d.nav)) renderDetail();
+    const s = document.getElementById("sec-" + d.nav);
+    if (s) s.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   if (d.f) { filter[d.f] = !filter[d.f]; renderFilters(); renderList(); return; }
   if (d.open) return call("Open", DOCS[d.open][getLang() === "en" ? "en" : "zh"]).catch((e) => toast(String(e.message || e), true));
   if (d.act === "reset") return reset();
@@ -551,7 +646,7 @@ document.addEventListener("click", async (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
-  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".row")) { ev.preventDefault(); select(ev.target.dataset.key); }
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".row")) { ev.preventDefault(); select(ev.target.id === "global-btn" ? "global" : ev.target.dataset.key); }
   if (ev.key === "Escape") $("#menu").hidden = true;
 });
 
@@ -598,7 +693,7 @@ async function start() {
   $("#menu-btn").textContent = "⋯";
   $("#menu-btn").title = t("菜单");
   $("#q").placeholder = t("搜索应用");
-  $("#global-btn").textContent = t("全局");
+  $("#global-btn").innerHTML = `<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>${esc(t("全局"))}</span>`;
   renderFilters();
   apps = await call("List");
   renderList();
