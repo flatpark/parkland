@@ -66,18 +66,19 @@ const Call = {
       case "Icon": return "";
       case "Focus": return { list };
       case "Route": return { argv: ["git"], where: "host", target: "git", reason: "the host has it", level: "fallback", sandbox_has: false, host_has: true };
+      case "PreviewSpawn": return { grants: false, effect: { changed: true } };
+      case "SetSpawn": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
     }
     return {};
   },
 };
 let selectHandler;
 const Events = { On: (name, f) => { if (name === "select") selectHandler = f; } };
-const Clipboard = { SetText: async () => {} };
 
 // app.js imports /wails/runtime.js; load a copy that takes the stubs.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fpm-smoke-"));
-globalThis.__wails = { Call, Events, Clipboard };
-fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events, Clipboard } = globalThis.__wails;\n");
+globalThis.__wails = { Call, Events };
+fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events } = globalThis.__wails;\n");
 fs.copyFileSync(path.join(assets, "i18n.js"), path.join(tmp, "i18n.js"));
 fs.writeFileSync(path.join(tmp, "app.js"),
   fs.readFileSync(path.join(assets, "app.js"), "utf8").replace('from "/wails/runtime.js"', 'from "./runtime.js"'));
@@ -93,20 +94,26 @@ for (const key of [...Object.keys(pages), "\u0000intro"]) {
   selectHandler({ data: key });
   await new Promise((r) => setTimeout(r, 10));
   if (pages[key]?.spawn?.app) {
-    // The spawn panel's local interactions.
-    await fire("click", { level: "full" });
-    await fire("click", { spawncmd: "forward-=git" });
+    // The spawn panel's changes (answered by the stub) and its preview.
+    calls = [];
+    await fire("click", { spawnlevel: "full" });
+    await fire("click", { spawnop: "remove", list: "forward", name: "git" }, { tagName: "BUTTON" });
     await fire("submit", { spawnadd: "shims" }, { input: { value: "nvim" } });
     await fire("submit", { route: "" }, { fields: { command: "git status", cwd: "", sandbox_has: "", host_has: "", level: "" } });
     const h = els["#main"].innerHTML;
-    if (!h.includes("level=full") && !h.includes("shims+=nvim")) { bad++; console.log("BAD spawn command", key); }
+    if (calls.filter((c) => c === "SetSpawn").length !== 3 || !calls.includes("PreviewSpawn")) { bad++; console.log("BAD spawn calls", key, calls); }
+    if (!h.includes(lang === "en" ? "Saved;" : "已保存;")) { bad++; console.log("BAD spawn effect", key); }
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
   }
   const html = els["#main"].innerHTML;
   n++;
-  if (!html || html.includes("banner err") && !pages[key]?.errors?.length || html.includes("undefined") || html.includes("[object Object]")) {
+  const why = !html ? "empty" : html.includes("banner err") && !pages[key]?.errors?.length ? "error banner"
+    : html.includes("undefined") ? "undefined" : html.includes("[object Object]") ? "[object Object]"
+    : /flatpark-spawn set (--default|\S+\.\S+)/.test(html) ? "flatpark-spawn set" : "";
+  if (why) {
     bad++;
-    console.log("BAD", JSON.stringify(key), html.slice(0, 300));
+    const i = Math.max(0, html.indexOf(why === "error banner" ? "banner err" : why) - 150);
+    console.log("BAD", JSON.stringify(key), why, html.slice(i, i + 300));
   }
 }
 console.log(`${n} pages rendered (${lang}), ${bad} bad, ${missing} missing translations; list ${els["#list"].innerHTML.length} chars`);

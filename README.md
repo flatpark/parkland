@@ -83,6 +83,14 @@ window is written to the user override at once (as Flatseal does); a page
 that is out of date because a file changed on disk refuses the change and
 reloads, and the window reloads when it regains focus.
 
+The flatpark-spawn panel writes `config.yaml` through `spawnconf.Edit`
+(comments and layout kept, refused when the file changed since the page
+read it). A change of an app's level also brings its
+`org.freedesktop.Flatpak` talk-name in line, in the same click, by the rule
+of `flatpark-spawn set`: level off takes it away, a level of the app's own
+grants it (after asking: that step leaves the sandbox), following the
+global settings leaves it alone.
+
 ## Tests
 
 ```sh

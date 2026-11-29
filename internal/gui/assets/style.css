@@ -228,6 +228,17 @@ select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; ba
 pre.effective { margin: 0; padding: 12px 18px; font-family: var(--mono); font-size: 12px; overflow: auto; white-space: pre-wrap;
   -webkit-user-select: text; user-select: text; border-top: 1px solid var(--line); }
 
+.level[data-spawnlevel] { cursor: default; }
+.level.ro { opacity: .7; }
+.level.ro:hover { border-color: var(--line); }
+.fixrow { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.btnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); width: min(520px, 90vw); padding: 18px 20px; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog h2 { font-size: 16px; margin: 0 0 8px; }
+dialog p { margin: 6px 0; color: var(--mute); }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
 /* ── intro ───────────────────────────────────────────────────────────── */
 .intro h1 { font-size: 24px; margin: 8px 0 6px; }
 .intro h2 { font-size: 13px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .6px; margin: 26px 0 8px; }

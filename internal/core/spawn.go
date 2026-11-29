@@ -14,9 +14,8 @@ import (
 	"github.com/flatpark/manager/internal/perms"
 )
 
-// The flatpark-spawn panel is read-only in this version: config.yaml is
-// written by `flatpark-spawn set` (spawnconf.Edit, which keeps comments,
-// does not exist yet), and the panel shows the equivalent commands.
+// The flatpark-spawn panel: what spawnconf reads from config.yaml and the
+// host side's status file. Changes go through spawnconf.Edit (spawnedit.go).
 
 // FlatpakTalkName is the permission flatpark-spawn needs.
 const FlatpakTalkName = "org.freedesktop.Flatpak"
@@ -24,12 +23,13 @@ const FlatpakTalkName = "org.freedesktop.Flatpak"
 type spawnState struct {
 	cfg    spawnconf.Config
 	exists bool
+	stamp  string // spawnconf.Stamp of what was read, for Edit's Expect
 	err    error
 }
 
 func (m *Manager) loadSpawn() spawnState {
-	c, exists, err := spawnconf.Load(m.spawn.Config, m.env.Home)
-	return spawnState{cfg: c, exists: exists, err: err}
+	c, exists, stamp, err := spawnconf.LoadStamp(m.spawn.Config, m.env.Home)
+	return spawnState{cfg: c, exists: exists, stamp: stamp, err: err}
 }
 
 // hasTalkName: the app may call org.freedesktop.Flatpak (talk or own, by
@@ -133,10 +133,18 @@ type SpawnPanel struct {
 	Strict   bool     `json:"strict,omitempty"`
 	Newer    bool     `json:"newer,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+	// Editable: the file was read (or is missing) and can be changed;
+	// false while it has problems (the panel is then read-only). Stamp is
+	// what was read, sent back with a change (SpawnEdit.Stamp).
+	Editable bool   `json:"editable"`
+	Stamp    string `json:"stamp"`
 
 	Level string `json:"level"`
-	// Source: "apps.<id>" or "default".
+	// Source: "apps.<id>" or "default". Own: the file has an apps.<id> for
+	// the app (its level or lists), which "follow the global settings"
+	// deletes.
 	Source  string      `json:"source"`
+	Own     bool        `json:"own,omitempty"`
 	Default string      `json:"default"`
 	Levels  []LevelInfo `json:"levels"`
 
@@ -159,10 +167,6 @@ type SpawnPanel struct {
 	IncludePath       []string `json:"include_path,omitempty"`
 	ExcludePath       []string `json:"exclude_path,omitempty"`
 	Apps              []string `json:"apps,omitempty"`
-
-	// Command is the start of the equivalent CLI ("flatpark-spawn set <id>",
-	// "flatpark-spawn set --default").
-	Command string `json:"command"`
 }
 
 func (s spawnState) fill(p *SpawnPanel) {
@@ -184,13 +188,16 @@ func (s spawnState) fill(p *SpawnPanel) {
 	}
 	p.Default = string(s.cfg.Default)
 	p.Levels = Levels
+	p.Editable = s.err == nil
+	p.Stamp = s.stamp
 }
 
 func (m *Manager) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *SpawnPanel {
-	p := &SpawnPanel{App: a.ID, ConfigPath: m.spawn.Config, Command: "flatpark-spawn set " + a.ID}
+	p := &SpawnPanel{App: a.ID, ConfigPath: m.spawn.Config}
 	s.fill(p)
 	eff := spawnconf.Resolve(s.cfg, a.ID)
-	app := s.cfg.Apps[a.ID]
+	app, own := s.cfg.Apps[a.ID]
+	p.Own = own
 	p.Level = string(eff.Level)
 	p.Source = "default"
 	if eff.Configured && app.Level != "" {
@@ -254,7 +261,7 @@ func merged(global, own, eff []string, look func(*SpawnName)) []SpawnName {
 
 func (m *Manager) spawnGlobal() *SpawnPanel {
 	s := m.loadSpawn()
-	p := &SpawnPanel{ConfigPath: m.spawn.Config, Command: "flatpark-spawn set --default"}
+	p := &SpawnPanel{ConfigPath: m.spawn.Config}
 	s.fill(p)
 	p.Level = string(s.cfg.Default)
 	p.Source = "default"

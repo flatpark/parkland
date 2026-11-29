@@ -504,11 +504,11 @@ apps:
 	// A key a newer flatpark-spawn writes: read-only, with the hint.
 	os.WriteFile(f.spawn.Config, []byte("default: listed\nfuture_key: 1\n"), 0o644)
 	d, _ = f.m.Detail(d.Key)
-	if !d.Spawn.Newer || len(d.Spawn.Problems) == 0 || !d.Spawn.Strict {
+	if !d.Spawn.Newer || len(d.Spawn.Problems) == 0 || !d.Spawn.Strict || d.Spawn.Editable {
 		t.Errorf("newer config: %+v", d.Spawn)
 	}
 	g, _ := f.m.Detail(GlobalKey)
-	if g.Spawn == nil || g.Spawn.Command != "flatpark-spawn set --default" {
+	if g.Spawn == nil || g.Spawn.Editable {
 		t.Errorf("global spawn: %+v", g.Spawn)
 	}
 }

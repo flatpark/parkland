@@ -4,7 +4,7 @@
 // icons from /icon/<app id>. The query string picks the data set, the
 // language and the page:
 //   ?data=host&lang=zh&start=<key>   (start "intro" for the intro page)
-// Changes are not made: an edit answers with the page as it is.
+// Changes are not made: a change answers with the page as it is.
 const q = new URLSearchParams(location.search);
 const base = "/data/" + (q.get("data") || "host") + "/";
 const pages = new Map();
@@ -33,6 +33,11 @@ const handlers = {
   async Focus() { return { list: await getList() }; },
   async Apply(key) { return { detail: await page(key) }; },
   async Reset(key) { return { detail: await page(key) }; },
+  // The spawn panel: a change to full counts as one that grants the
+  // talk-name (so a shot can show the question); a change answers with the
+  // page as it is and a narrowing effect.
+  async PreviewSpawn(key, e) { return { grants: e.level === "full", effect: { changed: true } }; },
+  async SetSpawn(key) { return { detail: await page(key), effect: { changed: true, narrower: true } }; },
   async Route() {
     return { argv: ["git", "status"], where: "host", target: "git", reason: "the host has it", level: "fallback",
       sandbox_has: false, host_has: true, asked_host: true };

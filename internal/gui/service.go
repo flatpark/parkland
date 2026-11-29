@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/flatpark/flatpark-spawn/spawnconf"
+
 	"github.com/flatpark/manager/internal/core"
 	"github.com/flatpark/manager/internal/keyfile"
 )
@@ -160,6 +162,48 @@ func (s *Service) SetPortal(key, portalID, value string) PortalResult {
 		r.Error = err.Error()
 	}
 	return r
+}
+
+// SpawnResult is the page after a change of the flatpark-spawn panel, with
+// when it takes effect. Code says what went wrong, for the page to put
+// into words: conflict (a file changed outside; reloaded, nothing written),
+// layout (config.yaml is written in a way that cannot be changed
+// automatically), invalid (config.yaml cannot be read), permission
+// (config.yaml was changed, the talk-name was not), or "" with Error.
+type SpawnResult struct {
+	Detail *core.Detail      `json:"detail"`
+	Effect *core.SpawnEffect `json:"effect,omitempty"`
+	Error  string            `json:"error,omitempty"`
+	Code   string            `json:"code,omitempty"`
+}
+
+// SetSpawn makes a change of the flatpark-spawn panel (config.yaml, and
+// for a change of the level the app's talk-name).
+func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
+	d, eff, err := s.m.SetSpawn(key, e)
+	r := SpawnResult{Detail: d, Effect: eff}
+	if err == nil {
+		return r
+	}
+	r.Error = err.Error()
+	var pe *core.PermissionError
+	switch {
+	case errors.Is(err, core.ErrConflict):
+		r.Code = "conflict"
+	case errors.Is(err, spawnconf.ErrLayout):
+		r.Code = "layout"
+	case errors.Is(err, spawnconf.ErrInvalidFile):
+		r.Code = "invalid"
+	case errors.As(err, &pe):
+		r.Code = "permission"
+	}
+	return r
+}
+
+// PreviewSpawn says what a change would do (whether it grants the
+// talk-name, which the page asks about first), writing nothing.
+func (s *Service) PreviewSpawn(key string, e core.SpawnEdit) (core.SpawnPreview, error) {
+	return s.m.PreviewSpawn(key, e)
 }
 
 // Route previews where a command goes.

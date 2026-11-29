@@ -1,7 +1,7 @@
 // FlatPark Manager's page. All data and every change go through the Go
 // service (internal/gui.Service → internal/core); this file only lays it
 // out. Text is written in Chinese and translated by t() (i18n.js).
-import { Call, Events, Clipboard } from "/wails/runtime.js";
+import { Call, Events } from "/wails/runtime.js";
 import { t, setLang, getLang, reason } from "./i18n.js";
 
 const S = "github.com/flatpark/manager/internal/gui.Service.";
@@ -30,9 +30,8 @@ let onlyChanged = false;
 const icons = new Map(); // key → data URL ("" none), loaded lazily
 let busy = false;
 const edited = new Set(); // pages changed in this session
-// The spawn panel's local state: the level picked for the command preview
-// and the last command shown.
-let spawnPick = null, spawnCmd = "", routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
+// The spawn panel's "where would a command go" form.
+let routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
 
 // ---------- helpers ----------
 
@@ -174,7 +173,7 @@ function renderFilters() {
 
 async function select(key) {
   sel = key;
-  spawnPick = null; spawnCmd = ""; routeRes = null;
+  spawnMsg = null; routeRes = null;
   routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" };
   renderList();
   if (key === INTRO) { detail = null; renderIntro(); return; }
@@ -381,55 +380,67 @@ function effectiveCard(d) {
 
 const LOOKUP = { found: ["ok", "✓"], missing: ["no", "✗"], unknown: ["unk", "?"] };
 
-function tags(list, kind, p) {
+// tags is a list of the panel, each name with what the host found for it;
+// edit adds × (take it out: an inherited one is dropped with -name) and,
+// on a dropped one, + (put it back).
+function tags(list, kind, p, edit) {
   if (!list || !list.length) return `<span class="note">${esc(t("(空)"))}</span>`;
   return `<div class="tags">${list.map((n) => {
     const lk = n.lookup ? LOOKUP[n.lookup] : null;
     const tip = n.removed ? t("从全局名单里去掉了 (-{0})", n.name) : n.inherited ? t("继承自全局") :
       n.lookup === "found" ? t("宿主上: {0}", n.path) : n.lookup === "missing" ? t("宿主上没找到") : n.lookup === "unknown" ? t("还没运行过, 不知道宿主上有没有") : "";
-    const op = n.removed ? "" : n.inherited ? `${kind}+=-${n.name}` : `${kind}-=${n.name}`;
-    return `<span class="tag${n.inherited ? " inh" : ""}${n.removed ? " rm" : ""}" title="${esc(tip)}">${lk ? `<span class="${lk[0]}">${lk[1]}</span>` : ""}${esc(n.name)}${p.app && op ? `<button data-spawncmd="${esc(op)}" title="${esc(t("生成命令"))}">×</button>` : ""}</span>`;
+    let btn = "";
+    if (edit && n.removed) btn = `<button data-spawnop="add" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(t("加回 {0}", n.name))}" ${busy ? "disabled" : ""}>+</button>`;
+    else if (edit) btn = `<button data-spawnop="remove" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(n.inherited ? t("在这个应用里去掉 (写 -{0})", n.name) : t("去掉 {0}", n.name))}" ${busy ? "disabled" : ""}>×</button>`;
+    return `<span class="tag${n.inherited ? " inh" : ""}${n.removed ? " rm" : ""}" title="${esc(tip)}">${lk ? `<span class="${lk[0]}">${lk[1]}</span>` : ""}${esc(n.name)}${btn}</span>`;
   }).join("")}</div>`;
 }
 
+// spawnProblems: the file cannot be used (the panel is then read-only),
+// or has warnings.
+function spawnProblems(p) {
+  let h = "";
+  if (!p.editable) {
+    h += `<div class="banner">${esc(p.newer ? t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。")
+      : t("config.yaml 有错误, 这里只读; 修正文件后切回窗口会重新读取。"))}
+      ${(p.problems || []).map((x) => `<div class="note err">${esc(x)}</div>`).join("")}
+      ${!p.newer && (p.problems || []).length ? `<div class="note">${esc(p.strict ? t("配置有错误, 宿主侧按 explicit 运行。") : t("配置有错误, 宿主侧按缺省设置运行。"))}</div>` : ""}</div>`;
+  }
+  for (const x of p.warnings || []) h += `<div class="note warn">${esc(x)}</div>`;
+  return h;
+}
+
+// levelCards are the five levels to pick from; picking one makes the change.
+function levelCards(p, current, edit) {
+  return `<div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === current ? " cur" : ""}${edit ? "" : " ro"}" ${edit && l.id !== current ? `data-spawnlevel="${l.id}"` : ""} role="radio" aria-checked="${l.id === current}" aria-disabled="${!edit}">
+    <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}><div class="lname">${l.id}</div>
+    <div class="lines"><div>${esc(t("正常操作会到宿主的部分:"))} ${esc(L(l.host))}</div><div class="m">${esc(t("应用里的恶意代码能做什么:"))} ${esc(L(l.malicious))}</div></div>
+    ${l.id === current ? `<span class="badge fp">${esc(t("当前"))}</span>` : ""}</div>`).join("")}</div>`;
+}
+
 function spawnCard(p, a) {
-  const picked = spawnPick || p.level;
+  const edit = p.editable && !busy;
   const doc = `<a data-open="spawn">${esc(t("说明"))}</a>`;
   let h = `<div class="pad"><div class="kv">
     <span>${esc(t("生效级别"))}</span><span><code><b>${esc(p.level)}</b></code> ${p.source === "default" ? `<span class="note">${esc(t("没有单独配置, 用全局 default"))}</span>` : `<span class="badge o-user-changed">${esc(p.source)}</span>`}</span>
     <span>talk-name</span><span>${p.talk_name ? `<span class="badge warn">org.freedesktop.Flatpak</span> <span class="note">${esc(t("能在宿主上执行命令"))}</span>` : `<span class="note">${esc(t("没有: flatpark-spawn 什么都不做, 应用留在沙箱里"))}</span>`}</span>
     <span>${esc(t("宿主侧"))}</span><span class="note">${st(p.status)}</span></div>`;
   if (p.mismatch) {
-    h += `<div class="banner">⚠ ${esc(p.level === "off"
-      ? t("级别是 off, 但应用仍有 talk-name, 仍然可以自己访问宿主。要真正关闭, 在下面「会话总线」里收回 org.freedesktop.Flatpak。")
-      : t("给这个应用配置了级别 {0}, 但它没有 talk-name, 所以实际等于 off。要启用, 在「会话总线」里加上 org.freedesktop.Flatpak (talk)。", p.level))}</div>`;
+    h += `<div class="banner fixrow"><span>⚠ ${esc(p.level === "off"
+      ? t("级别是 off, 但应用仍有 talk-name, 仍然可以自己访问宿主。「修正」会收回 org.freedesktop.Flatpak。")
+      : t("给这个应用配置了级别 {0}, 但它没有 talk-name, 所以实际等于 off。「修正」会授予 org.freedesktop.Flatpak (talk)。", p.level))}</span>
+      <button class="btn small" data-spawnop="fix" ${edit ? "" : "disabled"}>${esc(t("修正"))}</button></div>`;
   }
-  for (const x of p.problems || []) h += `<div class="note err">${esc(x)}</div>`;
-  if (p.newer) h += `<div class="note warn">${esc(t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。"))}</div>`;
-  else if ((p.problems || []).length) h += `<div class="note warn">${esc(p.strict ? t("配置有错误, 宿主侧按 explicit 运行。") : t("配置有错误, 宿主侧按缺省设置运行。"))}</div>`;
-  for (const x of p.warnings || []) h += `<div class="note warn">${esc(x)}</div>`;
-  h += `</div>`;
+  h += spawnMessage() + spawnProblems(p) + `</div>`;
 
-  h += `<div class="pad"><div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === p.level ? " cur" : ""}${l.id === picked && picked !== p.level ? " pick" : ""}" data-level="${l.id}" role="radio" aria-checked="${l.id === picked}">
-    <input type="radio" tabindex="-1" ${l.id === picked ? "checked" : ""}><div class="lname">${l.id}</div>
-    <div class="lines"><div>${esc(t("正常操作会到宿主的部分:"))} ${esc(L(l.host))}</div><div class="m">${esc(t("应用里的恶意代码能做什么:"))} ${esc(L(l.malicious))}</div></div>
-    ${l.id === p.level ? `<span class="badge fp">${esc(t("当前"))}</span>` : ""}</div>`).join("")}</div>`;
-  if (picked !== p.level) {
-    const order = ["off", "explicit", "listed", "fallback", "full"];
-    const up = p.level === "off" || !p.active;
-    if (up && picked !== "off") h += `<div class="banner">${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</div>`;
-    if (order.indexOf(picked) < order.indexOf(p.level)) h += `<div class="note">${esc(t("收紧: 最长约 30 秒生效, 重启应用立即生效。"))}</div>`;
-    if ((picked === "off") !== (p.level === "off")) h += `<div class="note">${esc(t("在 off 和其他级别之间切换要重启应用; flatpark-spawn set 会同时改 talk-name 权限。"))}</div>`;
-  }
-  h += `</div>`;
-  const cmd = spawnCmd || (picked !== p.level ? `${p.command} level=${picked}` : "");
-  h += `<div class="pad"><div class="note">${esc(t("本版本不直接写 config.yaml (要等 flatpark-spawn 提供保留注释的写入); 在宿主终端里运行等效命令:"))}</div></div>`;
-  h += `<div class="cmd"><code>${esc(cmd || p.command + " level=" + p.level)}</code><button class="btn small" data-copy="${esc(cmd || p.command + " level=" + p.level)}">${esc(t("复制"))}</button></div>`;
+  h += `<div class="pad">${levelCards(p, p.level, edit)}
+    ${p.own ? `<div class="btnrow"><button class="btn small" data-spawnop="follow-global" ${edit ? "" : "disabled"}>${esc(t("清除应用级设置, 跟随全局"))}</button>
+      <span class="note">${esc(t("删掉 config.yaml 里这个应用的设置 (级别和名单), 改用全局的; talk-name 权限保持不变。"))}</span></div>` : ""}</div>`;
 
   h += `<div class="pad"><div class="lists">
-    <b>forward</b><div><div class="note">${esc(t("总是去宿主 (宿主没有时退回沙箱)"))}</div>${p.forward_unused ? `<div class="note warn">${esc(t("级别 {0} 不使用这张名单。", p.level))}</div>` : ""}${tags(p.forward, "forward", p)}${addSpawn("forward")}</div>
-    <b>local</b><div><div class="note">${esc(t("总是留在沙箱, 优先于 forward"))}</div>${tags(p.local, "local", p)}${addSpawn("local")}</div>
-    <b>shims</b><div><div class="note">${esc(t("在沙箱里放一个同名入口, 任何进程调用都去宿主"))}</div>${tags(p.shims, "shims", p)}${addSpawn("shims")}</div></div>
+    <b>forward</b><div><div class="note">${esc(t("总是去宿主 (宿主没有时退回沙箱)"))}</div>${p.forward_unused ? `<div class="note warn">${esc(t("级别 {0} 不使用这张名单。", p.level))}</div>` : ""}${tags(p.forward, "forward", p, edit)}${edit ? addSpawn("forward") : ""}</div>
+    <b>local</b><div><div class="note">${esc(t("总是留在沙箱, 优先于 forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addSpawn("local") : ""}</div>
+    <b>shims</b><div><div class="note">${esc(t("在沙箱里放一个同名入口, 任何进程调用都去宿主"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addSpawn("shims") : ""}</div></div>
     <div class="legend">${esc(t("✓ 宿主上找到 · ✗ 宿主上没找到 · ? 还没运行过 · 虚线: 继承自全局"))}</div></div>`;
 
   h += `<div class="pad"><b>${esc(t("命令会去哪"))}</b>
@@ -457,24 +468,51 @@ function st(s) {
 }
 
 function addSpawn(kind) {
-  return `<form class="add" data-spawnadd="${kind}"><input placeholder="${esc(t("名字"))}" spellcheck="false"><button class="btn small">${esc(t("生成命令"))}</button></form>`;
+  return `<form class="add" data-spawnadd="${kind}"><input placeholder="${esc(t("名字"))}" spellcheck="false" ${busy ? "disabled" : ""}><button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
 }
 
 function spawnGlobalCard(p) {
-  let h = `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("没有这个文件, 用缺省设置"))})</span>`}`;
-  for (const x of p.problems || []) h += `<div class="note err">${esc(x)}</div>`;
-  if (p.newer) h += `<div class="note warn">${esc(t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。"))}</div>`;
+  const edit = p.editable && !busy;
+  let h = `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("没有这个文件, 用缺省设置; 第一次修改时创建"))})</span>`}
+    ${spawnMessage()}${spawnProblems(p)}</div>`;
   const none = `<span class="note">${esc(t("(空)"))}</span>`;
-  h += `</div><div class="pad"><div class="kv">
-    <span>default</span><span><code><b>${esc(p.default)}</b></code> <span class="note">${esc(t("有权限但没有单独配置的应用用这一级"))}</span></span>
+  h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>default</b> · ${esc(t("有权限但没有单独配置的应用用这一级"))}</div>${levelCards(p, p.default, edit)}</div>
+    <div class="pad"><div class="lists">
+    <b>shims</b><div><div class="note">${esc(t("在沙箱里放一个同名入口, 任何进程调用都去宿主"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addSpawn("shims") : ""}</div>
+    <b>local</b><div><div class="note">${esc(t("总是留在沙箱, 优先于 forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addSpawn("local") : ""}</div></div></div>
+    <div class="pad"><div class="kv">
     <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
     <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
     <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>shims</span><span>${tags(p.shims, "shims", p)}</span>
-    <span>local</span><span>${tags(p.local, "local", p)}</span>
-    <span>${esc(t("单独配置的应用:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(没有)"))}</span></div></div>
-    <div class="cmd"><code>${esc(p.command)} level=${esc(p.default)}</code><button class="btn small" data-copy="${esc(p.command + " level=" + p.default)}">${esc(t("复制"))}</button></div>`;
-  return card("spawn", esc(t("flatpark-spawn 全局设置 (只读)")), h, `<a data-open="spawn">${esc(t("说明"))}</a>`);
+    <span>${esc(t("单独配置的应用:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(没有)"))}</span></div>
+    <div class="note">${esc(t("查找路径在 config.yaml 里手动编辑。"))}</div></div>`;
+  return card("spawn", esc(t("flatpark-spawn 全局设置")), h, `<a data-open="spawn">${esc(t("说明"))}</a>`);
+}
+
+// spawnMsg is what the last change of the panel said: when it takes
+// effect, or why it was not made. It stays until another page is opened.
+let spawnMsg = null;
+function spawnMessage() {
+  if (!spawnMsg) return "";
+  return `<div class="banner${spawnMsg.err ? " err" : " info"}">${spawnMsg.lines.map((l, i) => i ? `<div class="note${l.warn ? " warn" : ""}">${esc(l.text)}</div>` : `<b>${esc(l.text)}</b>`).join("")}</div>`;
+}
+
+// effectLines words spawnconf's Effect (no backend text: the fields).
+function effectLines(eff, name) {
+  if (!eff.changed && !eff.permission) return [{ text: t("没有改动: config.yaml 里已经是这样了。") }];
+  const who = eff.global ? t("跟随全局设置的应用") : name;
+  const out = [];
+  if (eff.switched_on) out.push({ text: t("flatpark-spawn 已为 {0} 打开, 重启后生效。", who) });
+  else if (eff.switched_off) out.push({ text: t("flatpark-spawn 已为 {0} 关闭, 重启后生效。", who) });
+  else if (eff.restart) out.push({ text: t("已保存; 需要重启 {0} 才生效。", who) });
+  else if (eff.narrower) out.push({ text: t("已保存; 最长约 30 秒生效, 重启 {0} 立即生效。", who) });
+  else if (eff.wider) out.push({ text: t("已保存; {0} 下一次调用时生效。", who) });
+  else if (eff.changed) out.push({ text: t("已保存。") });
+  if (eff.permission === "granted") out.push({ text: t("已授予 talk-name org.freedesktop.Flatpak。") });
+  if (eff.permission === "revoked") out.push({ text: t("已收回 talk-name org.freedesktop.Flatpak。") });
+  if (!eff.changed && eff.permission) out.unshift({ text: t("权限已与级别一致。") });
+  if (eff.still_reaches) out.push({ text: t("{0} 仍然能访问 org.freedesktop.Flatpak (整个会话总线或通配名字), 仍能在宿主上执行命令。", name), warn: true });
+  return out;
 }
 
 // ---------- intro ----------
@@ -554,6 +592,71 @@ async function reset() {
   renderDetail();
 }
 
+// ask shows a question in the page (WebKitGTK under Wails is not sure to
+// show the native confirm()); resolves true for ok.
+function ask(title, body, ok) {
+  return new Promise((resolve) => {
+    const d = $("#dlg");
+    d.innerHTML = `<h2>${esc(title)}</h2>${body}<div class="row"><button class="btn" data-ans="no">${esc(t("取消"))}</button><button class="btn primary" data-ans="yes">${esc(ok)}</button></div>`;
+    const done = (v) => { d.close(); resolve(v); };
+    d.querySelector('[data-ans="no"]').onclick = () => done(false);
+    d.querySelector('[data-ans="yes"]').onclick = () => done(true);
+    d.oncancel = () => resolve(false);
+    d.showModal();
+    d.querySelector('[data-ans="no"]').focus();
+  });
+}
+
+const SPAWN_ERR = {
+  conflict: () => t("config.yaml 或 override 在外部被修改, 已按磁盘重新读取, 这次修改没有写入。"),
+  layout: () => t("这处写法无法自动修改, 请手动编辑 config.yaml。"),
+  invalid: () => t("config.yaml 有错误, 无法修改; 请先修正文件。"),
+};
+
+// spawnSet makes a change of the flatpark-spawn panel. A change that would
+// give the app the talk-name (the backend's preview says so) is asked
+// about first: that step, not the level, is what leaves the sandbox.
+async function spawnSet(e) {
+  if (!detail || !detail.spawn || busy) return;
+  e.stamp = detail.spawn.stamp;
+  e.revision = detail.revision || "";
+  const key = detail.key, name = detail.app ? detail.app.name : "";
+  if (detail.app && e.op === "level") {
+    let p;
+    try { p = await call("PreviewSpawn", key, e); } catch (err) { toast(String(err.message || err), true); return; }
+    if (p.grants && !await ask(t("让 {0} 离开沙箱?", name),
+      `<p>${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</p>
+       <p>${esc(t("FlatPark 管家会把级别设为 {0}, 并在 {1} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。", e.level, name))}</p>`,
+      t("离开沙箱, 设为 {0}", e.level))) return;
+  }
+  busy = true;
+  renderDetail();
+  let r;
+  try {
+    r = await call("SetSpawn", key, e);
+  } catch (err) {
+    r = { error: String(err.message || err) };
+  } finally {
+    busy = false;
+  }
+  if (r.detail && sel === key) detail = r.detail;
+  if (r.code === "permission") {
+    spawnMsg = { err: true, lines: [{ text: t("config.yaml 已修改, 但 talk-name 权限没有改。") }, { text: r.error }, { text: t("可以点「修正」重试。") }] };
+  } else if (r.error) {
+    const text = SPAWN_ERR[r.code] ? SPAWN_ERR[r.code]() : t("没有修改: {0}", r.error);
+    spawnMsg = { err: true, lines: [{ text }] };
+    toast(text, true);
+  } else if (r.effect) {
+    spawnMsg = { err: false, lines: effectLines(r.effect, name) };
+  }
+  if (!r.error && detail.app) edited.add(key);
+  // The list's level tags and warnings: a change of the global settings
+  // can change every row.
+  try { apps = await call("List"); } catch { /* keep the old list */ }
+  renderList();
+  renderDetail();
+}
+
 async function setPortal(id, value) {
   if (!detail || busy) return;
   busy = true;
@@ -612,7 +715,7 @@ function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-f],[data-portal],[data-revert],[data-revoke],[data-level],[data-copy],[data-spawncmd],[data-menu],[data-fold],[data-nav],[data-only],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-f],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (!el) return;
   const d = el.dataset;
@@ -638,11 +741,8 @@ document.addEventListener("click", async (ev) => {
   if (d.portal !== undefined && el.tagName === "BUTTON") return setPortal(d.portal, d.value);
   if (d.revert) return apply({ op: "revert", entry: d.revert, name: d.name });
   if (d.revoke) return apply({ op: "revoke", entry: d.revoke, name: d.name });
-  if (d.level && detail && detail.spawn) { spawnPick = d.level; spawnCmd = ""; renderDetail(); return; }
-  if (d.spawncmd && detail && detail.spawn) { spawnCmd = `${detail.spawn.command} ${d.spawncmd}`; renderDetail(); return; }
-  if (d.copy !== undefined) {
-    try { await Clipboard.SetText(d.copy); toast(t("已复制")); } catch (e) { toast(String(e.message || e), true); }
-  }
+  if (d.spawnlevel) return spawnSet({ op: "level", level: d.spawnlevel });
+  if (d.spawnop && el.tagName === "BUTTON") return spawnSet({ op: d.spawnop, list: d.list || "", name: d.name || "" });
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -664,9 +764,7 @@ document.addEventListener("submit", (ev) => {
   const v = input.value;
   if (!v.trim()) return;
   if (f.dataset.spawnadd && detail && detail.spawn) {
-    spawnCmd = `${detail.spawn.command} ${f.dataset.spawnadd}+=${v.trim()}`;
-    renderDetail();
-    return;
+    return spawnSet({ op: "add", list: f.dataset.spawnadd, name: v.trim() });
   }
   if (f.dataset.add) {
     const entry = f.dataset.add;

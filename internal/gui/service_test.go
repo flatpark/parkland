@@ -206,4 +206,25 @@ func TestServiceFlow(t *testing.T) {
 	if _, err := s.Route(d.Key, core.RouteQuery{Command: "git"}); err != nil {
 		t.Error(err)
 	}
+
+	// The flatpark-spawn settings on the global page, and the codes the
+	// page words its messages by.
+	g, _ := s.Detail("global")
+	sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "listed", Stamp: g.Spawn.Stamp})
+	if sr.Error != "" || sr.Effect == nil || !sr.Effect.Global || sr.Detail.Spawn.Default != "listed" {
+		t.Errorf("default: %+v", sr)
+	}
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "full", Stamp: g.Spawn.Stamp}); sr.Code != "conflict" || sr.Detail == nil {
+		t.Errorf("stale: %+v", sr)
+	}
+	os.WriteFile(sp.Config, []byte("default: !!str full\n"), 0o644)
+	g, _ = s.Detail("global")
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: g.Spawn.Stamp}); sr.Code != "layout" {
+		t.Errorf("layout: %+v", sr)
+	}
+	os.WriteFile(sp.Config, []byte("default: [\n"), 0o644)
+	g, _ = s.Detail("global")
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: g.Spawn.Stamp}); sr.Code != "invalid" || g.Spawn.Editable {
+		t.Errorf("invalid: %+v", sr)
+	}
 }

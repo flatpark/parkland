@@ -7,7 +7,9 @@
   {"name": "flathub-app-changes-zh", "start": "user/com.tencent.WeChat", "js": "document.querySelector('[data-only]').click()"},
   {"name": "portals-zh", "start": "user/app.zen_browser.zen", "js": "document.getElementById('sec-portals').scrollIntoView()"},
   {"name": "global-zh", "start": "global"},
-  {"name": "spawn-zh", "data": "fixture", "start": "user/org.example.Spawned", "js": "document.querySelector('[data-level=full]').click(); setTimeout(() => document.getElementById('sec-spawn').scrollIntoView(), 100)"},
+  {"name": "spawn-zh", "data": "fixture", "start": "user/org.example.Spawned", "js": "document.querySelector('[data-spawnlevel=explicit]').click(); setTimeout(() => document.getElementById('sec-spawn').scrollIntoView(), 300)"},
+  {"name": "spawn-confirm-zh", "data": "fixture", "start": "user/org.example.Spawned", "js": "document.getElementById('sec-spawn').scrollIntoView(); document.querySelector('[data-spawnlevel=full]').click()"},
+  {"name": "spawn-global-zh", "data": "fixture", "start": "global", "js": "document.getElementById('sec-spawn').scrollIntoView()"},
   {"name": "spawn-lists-en", "data": "fixture", "lang": "en", "start": "user/org.example.Spawned", "js": "document.querySelector('.lists').scrollIntoView()"},
   {"name": "intro-zh", "start": "intro"}
 ]
