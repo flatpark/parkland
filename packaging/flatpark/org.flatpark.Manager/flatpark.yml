@@ -1,0 +1,34 @@
+# Draft for registry/org.flatpark.Manager/ in flatpark/flatpark: copy this
+# directory there as it is (see README.md, Release). The version, URLs and
+# sha256 in the manifest and metainfo are placeholders until the first
+# release; the update job pins them from then on.
+id: org.flatpark.Manager
+name: FlatPark Manager
+summary: Permissions of every installed Flatpak app, in one place
+website: https://github.com/flatpark/manager
+source_url: https://github.com/flatpark/manager
+build:
+  manifest: org.flatpark.Manager.yml
+  branch: stable
+  mode: extra-data
+  arches: [x86_64, aarch64]
+catalog:
+  category: System
+  # FlatPark's own app, like org.flatpark.Cellar. Needs its row in
+  # docs/reference/upstream-approvals.md, added with this directory.
+  upstream_approved: true
+  tags:
+    - Permissions
+    - Flatseal
+    - Sandbox
+    - Override
+update:
+  command: ./resolve-update.sh
+policy:
+  proprietary: false
+  dangerous_permissions:
+    # Not one of the audit's sandbox escapes, but one in effect: an app that
+    # writes user overrides can give any app, itself included, any
+    # permission, which is what a permission editor is for (Flatseal has the
+    # same grant). Declared so the page and the review say so.
+    - --filesystem=xdg-data/flatpak/overrides:create

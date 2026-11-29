@@ -1,0 +1,75 @@
+id: org.flatpark.Manager
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+# The release asset is the whole app: one Wails v3 (Go + GTK 4 / WebKitGTK 6)
+# binary, built by the release workflow of flatpark/manager on Debian sid,
+# which links nothing newer than org.gnome.Platform//51 has.
+command: org.flatpark.Manager
+separate-locales: false
+build-options:
+  no-debuginfo: true
+# The default profile of flatpark/manager's DESIGN.md (自身权限): what
+# Flatseal has, without org.freedesktop.Flatpak. The management profile
+# (package management, second version) is not granted here: the user turns
+# it on in the app, which writes an override of its own.
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # User overrides, read and written: the app's purpose. Writing them can give
+  # any app any permission (declared in flatpark.yml).
+  - --filesystem=xdg-data/flatpak/overrides:create
+  # Installed apps of the user and the system installation, read-only: their
+  # metadata (the manifest's permissions), names and icons.
+  - --filesystem=xdg-data/flatpak/app:ro
+  - --filesystem=/var/lib/flatpak/app:ro
+  # System overrides, shown read-only.
+  - --filesystem=/var/lib/flatpak/overrides:ro
+  # flatpark-spawn's config.yaml (the panel edits it) and the status files
+  # its host side writes. flatpak has no xdg-state location, so the state
+  # directory is named by its default path.
+  - --filesystem=xdg-config/flatpark-spawn:create
+  - --filesystem=~/.local/state/flatpark-spawn:ro
+  # Portal permissions (Background, Notifications, Camera, Location…) in the
+  # permission store, as Flatseal reads and writes them.
+  - --talk-name=org.freedesktop.impl.portal.PermissionStore
+
+modules:
+  - name: manager
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 apply_extra.sh /app/bin/apply_extra
+      # apply_extra stages the release binary at /app/extra/org.flatpark.Manager.
+      - ln -s /app/extra/org.flatpark.Manager /app/bin/org.flatpark.Manager
+      - install -Dm644 org.flatpark.Manager.desktop /app/share/applications/org.flatpark.Manager.desktop
+      - install -Dm644 org.flatpark.Manager.metainfo.xml /app/share/metainfo/org.flatpark.Manager.metainfo.xml
+      - install -Dm644 org.flatpark.Manager.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Manager.svg
+    sources:
+      # BEGIN MANAGED EXTRA-DATA
+      # Placeholders until the first release (v0.1.0): the update job writes
+      # the real sha256 and size.
+      - type: extra-data
+        filename: org.flatpark.Manager
+        only-arches:
+          - x86_64
+        url: https://github.com/flatpark/manager/releases/download/v0.1.0/org.flatpark.Manager-x86_64
+        sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+        size: 0
+      - type: extra-data
+        filename: org.flatpark.Manager
+        only-arches:
+          - aarch64
+        url: https://github.com/flatpark/manager/releases/download/v0.1.0/org.flatpark.Manager-aarch64
+        sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+        size: 0
+      # END MANAGED EXTRA-DATA
+      - type: file
+        path: apply_extra.sh
+      - type: file
+        path: org.flatpark.Manager.desktop
+      - type: file
+        path: org.flatpark.Manager.metainfo.xml
+      - type: file
+        path: org.flatpark.Manager.svg
