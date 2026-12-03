@@ -220,7 +220,7 @@ func contains(xs []string, x string) bool {
 
 // accessRows are the filesystem permissions in effect, resolved.
 func (m *Manager) accessRows(st *perms.Stack, h diskuse.Host) []AccessRow {
-	var out []AccessRow
+	out := []AccessRow{}
 	for _, e := range st.Entries() {
 		if e.Item.Kind != perms.KindFilesystem || !e.State.Present || e.State.Value == "none" ||
 			e.Item.Name == perms.HostReset {

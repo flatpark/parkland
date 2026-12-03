@@ -2,8 +2,12 @@
 
 `org.flatpark.Manager`: a Flatpak permission centre. It edits the
 permissions of any installed app, from any remote, the way Flatseal does,
-and adds the flatpark-spawn panel (FlatPark's grouped optional permissions
-come next). See [DESIGN.md](DESIGN.md) for the plan.
+and adds FlatPark's suggested permissions (`flatpark::option::*` in an
+app's metainfo) as switches and the flatpark-spawn panel. Each app has a
+Permissions, a Disk (sizes, data in `~/.var/app`, the directories it can
+reach) and an About tab (description, links, releases, newer versions on
+its remote); the global page lists left-over data and runtimes. Apps can
+be uninstalled once the management profile is on (see below). See [DESIGN.md](DESIGN.md) for the plan.
 
 ## Install
 
@@ -29,7 +33,20 @@ flatpak run org.flatpark.Manager --app <app-id>  # on that app's page; a
 flatpak run org.flatpark.Manager --dump          # the app list as JSON, no window
 flatpak run org.flatpark.Manager --dump --app <app-id>   # one app's page
 flatpak run org.flatpark.Manager --dump --app global     # the global page
+flatpak run org.flatpark.Manager --dump --app <app-id> --no-disk  # without
+                                                 # measuring the Disk tab
 ```
+
+With `--app`, the page's Disk tab is measured before printing (`.disk`;
+sizes count each inode once, like `du -sb`).
+
+**Management profile.** Uninstalling runs `flatpak-spawn --host flatpak
+uninstall …`, which needs `--talk-name=org.freedesktop.Flatpak`. The
+manager does not ship with it: the uninstall dialog (or the ⋯ menu) turns
+the profile on by writing that talk-name into the manager's own user
+override, and it takes effect when the manager restarts; the ⋯ menu turns
+it off again (the entry is deleted). With it on, the manager can run
+commands on the host.
 
 `--dump` prints what the window would show (in the sandbox, with the
 sandbox's permissions), so it checks paths and permissions:
@@ -71,7 +88,9 @@ other and nothing else changes.
 | `internal/ghash` | GLib `GHashTable` bucket order, so files come out in flatpak's order |
 | `internal/installs` | finds installations (user, system, `installations.d`), lists apps (metadata, origin, name, icon, extensions), running instances |
 | `internal/perms` | permission catalogue; manifest + overrides → effective permissions with provenance; user override writer; `flatpak override` flag parser |
-| `internal/portal` | portal permissions in the permission store (Background, Notifications, Microphone, Speakers, Camera, Location) over D-Bus |
+| `internal/appinfo` | AppStream metainfo (description, links, releases), FlatPark's `flatpark::` keys, remotes' catalogues streamed and indexed, AppStream vercmp |
+| `internal/diskuse` | directory sizes as `du -sb` counts them (inode dedup, cancellable, background runner with a session cache), where filesystem permissions point, left-over data, runtimes |
+| `internal/portal` | portal permissions in the permission store (Background, Notifications, Microphone, Speakers, Camera, Location) over D-Bus; OpenURI's OpenDirectory |
 | `internal/core` | what the window shows and does, without the window: app list, pages, edits, global page, portals, flatpark-spawn panel, `--dump` |
 | `internal/gui` | the service the page calls (thin over `core`) and the page itself (`assets/`: plain HTML, JS, CSS; no build step) |
 | `gui_on.go` | Wails wiring (cgo; left out with `-tags nogui`) |

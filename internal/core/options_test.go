@@ -215,7 +215,6 @@ func TestOptions(t *testing.T) {
 	if _, err := f.m.SetOption(optKey, "nope", true, d.Revision); err == nil {
 		t.Error("unknown slug")
 	}
-	writeDumps(t, f.m, optKey, GlobalKey)
 }
 
 func TestAbout(t *testing.T) {
@@ -244,7 +243,6 @@ func TestAbout(t *testing.T) {
 	if a := d.About; len(a.Newer) != 1 || a.Newer[0].Version != "1.3.0" || a.Newer[0].Description.En[0].Text != "Printers." {
 		t.Errorf("newer %+v", a.Newer)
 	}
-	writeDumps(t, f.m, optKey)
 }
 
 func mapsEqual(a, b map[string]string) bool {

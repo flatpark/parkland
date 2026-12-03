@@ -1,7 +1,7 @@
 // FlatPark Manager's page. All data and every change go through the Go
 // service (internal/gui.Service → internal/core); this file only lays it
 // out. Text is written in Chinese and translated by t() (i18n.js).
-import { Call, Events } from "/wails/runtime.js";
+import { Call, Events, Clipboard } from "/wails/runtime.js";
 import { t, setLang, getLang, reason } from "./i18n.js";
 
 const S = "github.com/flatpark/manager/internal/gui.Service.";
@@ -23,7 +23,19 @@ let env = {};
 let apps = [];
 let sel = null;      // row key, "global" or INTRO
 let detail = null;   // the shown page
-let filter = { q: "", flatpark: false, changed: false };
+// The list's search and filters (kept for the session, not saved):
+// within a group any selected value matches, the groups must all match.
+let filter = { q: "", remote: new Set(), runtime: new Set(), status: new Set() };
+let filterOpen = false;
+// The tab of an app page and of the global page; kept when another app is
+// opened.
+let tab = "perm", gtab = "perm";
+// The Disk tabs' data (loaded when the tab is shown; asked again while a
+// measurement runs) and the management profile.
+let disk = null, diskKey = null, diskTimer = 0;
+let mgmt = null;
+// Suggestions whose ? is open.
+const openHelp = new Set();
 // The page's own view state: groups folded away, and "only what differs".
 const folded = new Set(["effective"]);
 let onlyChanged = false;
@@ -125,12 +137,39 @@ const GROUPS = {
 
 // ---------- the list ----------
 
+// STATUS are the status filters: label and test.
+const STATUS = {
+  changed: { label: "改过权限", test: (a) => a.has_override },
+  spawn: { label: "用了 flatpark-spawn", test: (a) => a.spawn },
+  options: { label: "有 FlatPark 建议权限", test: (a) => a.has_options },
+  warn: { label: "有 ⚠", test: (a) => (a.warnings || []).length > 0 },
+  user: { label: "用户安装", test: (a) => a.install_kind === "user" },
+  system: { label: "系统安装", test: (a) => a.install_kind === "system" },
+};
+const isFlatParkRemote = (r) => r === "flatpark" || /^flatpark-pr\d+$/.test(r);
+// runtimeKey is an app's runtime as the filter groups it: id//branch.
+function runtimeKey(a) {
+  const p = (a.runtime || "").split("/");
+  return p.length === 3 ? `${p[0]}//${p[2]}` : a.runtime || "";
+}
+const remoteOf = (a) => a.origin || t("本地");
+
 function shown() {
   const q = filter.q.trim().toLowerCase();
+  const st = [...filter.status];
   return apps.filter((a) =>
-    (!filter.flatpark || a.flatpark) &&
-    (!filter.changed || a.has_override) &&
-    (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q) || (a.origin || "").toLowerCase().includes(q)));
+    (!filter.remote.size || filter.remote.has(remoteOf(a))) &&
+    (!filter.runtime.size || filter.runtime.has(runtimeKey(a))) &&
+    (!st.length || st.some((k) => STATUS[k] && STATUS[k].test(a))) &&
+    (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q) ||
+      (a.developer || "").toLowerCase().includes(q) || (a.origin || "").toLowerCase().includes(q)));
+}
+
+// counts groups the apps by a key, in the order the popover lists them.
+function counts(key, first) {
+  const m = new Map();
+  for (const a of apps) { const k = key(a); if (k) m.set(k, (m.get(k) || 0) + 1); }
+  return [...m].sort((x, y) => (first ? (first(y[0]) - first(x[0])) : 0) || y[1] - x[1] || x[0].localeCompare(y[0]));
 }
 
 const WARN = {
@@ -164,14 +203,35 @@ function renderList() {
   loadIcons();
 }
 
+// renderFilters draws the filter button with its popover, and the chosen
+// conditions as tags that can be taken off one by one.
 function renderFilters() {
-  $("#filters").innerHTML = `<button class="chip" data-f="flatpark" aria-pressed="${filter.flatpark}">FlatPark</button>
-    <button class="chip" data-f="changed" aria-pressed="${filter.changed}">${esc(t("改过权限"))}</button><span class="count"></span>`;
+  const n = filter.remote.size + filter.runtime.size + filter.status.size;
+  const group = (title, kind, items) => `<div class="fgroup"><div class="ftitle">${esc(title)}</div>${items.map(([v, label, c]) =>
+    `<label class="fopt"><input type="checkbox" data-fk="${kind}" data-fv="${esc(v)}" ${filter[kind].has(v) ? "checked" : ""}><span>${esc(label)}</span><span class="fc">${c}</span></label>`).join("")}</div>`;
+  let pop = "";
+  if (filterOpen) {
+    const remotes = counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
+    const runtimes = counts(runtimeKey).map(([r, c]) => [r, r, c]);
+    const status = Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length]);
+    pop = `<div class="fpop" role="dialog">${group("Remote", "remote", remotes)}${group("Runtime", "runtime", runtimes)}${group(t("状态"), "status", status)}
+      <div class="fnote note">${esc(t("组内任一项符合即可, 各组都要符合。"))}</div></div>`;
+  }
+  const tags = [];
+  for (const kind of ["remote", "runtime", "status"]) {
+    for (const v of filter[kind]) {
+      const label = kind === "status" ? t(STATUS[v].label) : v;
+      tags.push(`<span class="ftag">${esc(label)}<button data-unf="${kind}" data-fv="${esc(v)}" title="${esc(t("去掉这个条件"))}">×</button></span>`);
+    }
+  }
+  $("#filters").innerHTML = `<div class="frow"><button class="chip" data-fopen aria-expanded="${filterOpen}" aria-pressed="${n > 0}">${esc(t("筛选"))}${n ? ` <b>${n}</b>` : ""}</button>
+    <span class="count"></span>${n ? `<button class="linkbtn" data-fclear>${esc(t("清除"))}</button>` : ""}</div>${pop}${tags.length ? `<div class="ftags">${tags.join("")}</div>` : ""}`;
 }
 
 // ---------- pages ----------
 
 async function select(key) {
+  if (sel !== key) { disk = null; diskKey = null; openHelp.clear(); }
   sel = key;
   spawnMsg = null; routeRes = null;
   routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" };
@@ -185,7 +245,10 @@ async function select(key) {
     return;
   }
   renderDetail();
+  if (currentTab() === "disk") loadDisk(true);
 }
+
+const currentTab = () => (detail && detail.global ? gtab : tab);
 
 function renderDetail() {
   const d = detail;
@@ -195,6 +258,12 @@ function renderDetail() {
   main.innerHTML = d.global ? globalPage(d) : appPage(d);
   main.scrollTop = scroll;
   loadIcons();
+}
+
+// tabsBar is the row of tabs under a page's header.
+function tabsBar(list, cur) {
+  return `<div class="tabs" role="tablist">${list.map(([id, label]) =>
+    `<button role="tab" data-tab="${id}" aria-selected="${id === cur}">${esc(label)}</button>`).join("")}</div>`;
 }
 
 // card is a section of a page: a heading that folds it away (the state is
@@ -228,26 +297,46 @@ function permSections(d, global) {
   return s;
 }
 
-function appPage(d) {
+// fmtBytes writes a size the way file managers do (powers of 1000).
+function fmtBytes(n) {
+  if (n == null) return "";
+  const u = ["B", "kB", "MB", "GB", "TB"];
+  let i = 0, x = n;
+  while (x >= 1000 && i < u.length - 1) { x /= 1000; i++; }
+  return (i ? x.toFixed(x < 10 ? 1 : 0) : String(x)) + " " + u[i];
+}
+
+const kindLabel = (k) => (k === "user" ? t("用户安装") : t("系统安装"));
+
+function appHead(d) {
   const a = d.app;
-  let h = `<div class="page"><div class="head">${iconHTML(a.key)}
+  const self = a.id === "org.flatpark.Manager";
+  const ver = [a.version, a.branch].filter(Boolean).join(" · ");
+  return `<div class="head">${iconHTML(a.key)}
     <div class="grow"><h1>${esc(a.name)}</h1>
-    <div class="meta"><code>${esc(a.id)}</code>${a.flatpark ? `<span class="badge fp">FlatPark</span>` : ""}
-      <span>${esc(t("来源"))} ${esc(a.origin || t("本地"))}</span><span>${esc(a.installation)}</span><span>${esc(a.branch)}</span>
+    <div class="meta">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${a.flatpark ? `<span class="badge fp">FlatPark</span>` : ""}
+      ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(t("来源"))} ${esc(a.origin || t("本地"))}</span><span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
       ${d.has_override ? `<span class="badge mod">${esc(t("已改"))}</span>` : ""}</div></div>
     <div class="actions">
-      <button class="btn" data-act="appstream">${esc(t("在软件中心查看"))}</button>
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除这个应用的用户 override"))}">${esc(t("恢复默认"))}</button>
+      <button class="btn danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("FlatPark 管家不能卸载自己; 请用软件中心或 flatpak uninstall。") : t("从这台电脑上卸载这个应用"))}">${esc(t("卸载"))}</button>
     </div></div>`;
+}
+
+function appPage(d) {
+  const a = d.app;
+  let h = `<div class="page">` + appHead(d);
+  h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")], ["about", t("关于")]], tab);
+  if (tab === "disk") return h + diskTab(d) + `</div>`;
+  if (tab === "about") return h + aboutTab(d) + `</div>`;
   if (a.running) h += `<div class="banner"><b>${esc(t("需要重启 {0} 才生效", a.name))}</b><div class="note">${esc(t("应用正在运行, 权限在它启动时就定了。"))}</div></div>`;
   else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info">${esc(t("改动在 {0} 下次启动时生效; 如果它正在运行, 需要重启它。", a.name))} <span class="note">${esc(t("(在沙箱里看不到其他应用是否在运行)"))}</span></div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak 读不了这个文件, 应用会无法启动:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("这个应用还有系统级 override (管理员设置, 这里只读); 用户级的设置排在它后面, 会盖过它。"))}</div>`;
-  const sections = [];
-  if (d.spawn) sections.push(["spawn", "flatpark-spawn", d.spawn.mismatch ? "⚠" : 0]);
-  sections.push(...permSections(d, false), ["portals", t("门户"), 0], ["effective", t("生效权限"), 0]);
-  h += secnav(sections, false) + legend(false);
+  if (d.options && d.options.length && !onlyChanged) h += optionsCard(d);
   if (d.spawn && !onlyChanged) h += spawnCard(d.spawn, a);
+  const sections = [...permSections(d, false), ["portals", t("门户"), 0], ["effective", t("生效权限"), 0]];
+  h += `<h2 class="part" id="all-perms">${esc(t("全部权限"))}</h2>` + secnav(sections, false) + legend(false);
   h += groupsHTML(d.groups, false);
   if (!onlyChanged) h += portalsCard(d.portals);
   h += effectiveCard(d);
@@ -258,6 +347,8 @@ function globalPage(d) {
   let h = `<div class="page"><div class="head"><div class="grow"><h1>${esc(t("全局"))}</h1>
     <div class="meta">${esc(t("用户级的全局 override, 作用于所有应用; 单个应用的设置排在它后面。"))} <code>${esc(d.override_path)}</code></div></div>
     <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("恢复默认"))}</button></div></div>`;
+  h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")]], gtab);
+  if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   for (const e of d.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
   const sections = permSections(d, true);
   if (d.spawn) sections.push(["spawn", "flatpark-spawn", 0]);
@@ -273,6 +364,37 @@ function globalPage(d) {
   h += card("system", esc(t("系统级全局 override (只读)")), sys);
   h += effectiveCard(d);
   return h + `</div>`;
+}
+
+// ---------- FlatPark suggestions ----------
+
+const SOURCE = {
+  manifest: "manifest", "system-global": "系统级全局 override", "system-app": "系统级 override",
+  "user-global": "全局 override", "user-app": "你的 override",
+};
+const sourceName = (s) => (s === "manifest" ? "manifest" : t(SOURCE[s] || s));
+
+// optionsCard is the packager's suggested permissions, one switch each:
+// on when every flag is in effect, half on when some are.
+function optionsCard(d) {
+  const rows = d.options.map((o) => {
+    const title = L(o.title), help = L(o.help);
+    const open = openHelp.has(o.slug);
+    const missing = o.flags.filter((f) => !f.on).map((f) => f.flag);
+    const below = o.flags.filter((f) => f.on && f.below);
+    let state = "";
+    if (o.state === "partial") state = `<div class="note warn">${esc(t("部分生效, 还缺: {0}", missing.join(" ")))}</div>`;
+    if (o.state === "on" && !o.can_turn_off && below.length) state = `<div class="ro">${esc(t("由 {0} 提供, 这里关不掉。", [...new Set(below.map((f) => sourceName(f.source)))].join("、")))}</div>`;
+    const detail = open ? `<div class="ohelp">${help ? `<p>${esc(help)}</p>` : ""}<div class="oflags">${o.flags.map((f) =>
+      `<div><code>${esc(f.flag)}</code> ${o.valid ? (f.on ? `<span class="badge o-user-added">${esc(t("已生效"))}</span> <span class="note">${esc(sourceName(f.source))}</span>` : `<span class="badge">${esc(t("未生效"))}</span>`) : ""}</div>`).join("")}</div></div>` : "";
+    const sw = o.valid
+      ? `<label class="switch${o.state === "partial" ? " partial" : ""}" title="${esc(o.state === "partial" ? t("部分生效") : "")}"><input type="checkbox" data-option="${esc(o.slug)}" ${o.state === "on" ? "checked" : ""} ${busy ? "disabled" : ""}><span></span></label>`
+      : "";
+    return `<div class="item${o.valid ? "" : " off"}"><div class="txt">
+      <div class="label">${esc(title)}<button class="qmark" data-help="${esc(o.slug)}" aria-expanded="${open}" title="${esc(help || o.flags.map((f) => f.flag).join(" "))}">?</button></div>
+      ${o.valid ? "" : `<div class="why">${esc(t("这条建议写错了, 不能使用: {0}", o.error))}</div>`}${state}${detail}</div>${sw}</div>`;
+  }).join("");
+  return card("options", esc(t("FlatPark 建议")), `<div class="pad note">${esc(t("打包者建议的可选权限。打开会写进你的 override; 关闭会删掉这几条, 回到默认 (不写否定)。"))}</div>` + rows, "", false);
 }
 
 function groupsHTML(groups, global) {
@@ -415,7 +537,22 @@ function levelCards(p, current, edit) {
   return `<div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === current ? " cur" : ""}${edit ? "" : " ro"}" ${edit && l.id !== current ? `data-spawnlevel="${l.id}"` : ""} role="radio" aria-checked="${l.id === current}" aria-disabled="${!edit}">
     <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}><div class="lname">${l.id}</div>
     <div class="lines"><div>${esc(t("正常操作会到宿主的部分:"))} ${esc(L(l.host))}</div><div class="m">${esc(t("应用里的恶意代码能做什么:"))} ${esc(L(l.malicious))}</div></div>
+    ${p.suggested && p.suggested.level === l.id ? `<span class="badge sug" title="${esc(t("打包者建议的级别"))}">${esc(t("建议"))}</span>` : ""}
     ${l.id === current ? `<span class="badge fp">${esc(t("当前"))}</span>` : ""}</div>`).join("")}</div>`;
+}
+
+// spawnSuggestion is the packager's flatpark-spawn suggestion from the
+// app's metainfo (flatpark::spawn::*), with a button that opens the
+// confirmation prefilled with it while the app is off.
+function spawnSuggestion(p, edit) {
+  const s = p.suggested;
+  if (!s) return "";
+  const lists = [["forward", s.forward], ["local", s.local], ["shims", s.shims]].filter(([, v]) => v && v.length)
+    .map(([k, v]) => `<b>${k}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
+  const note = L(s.note);
+  return `<div class="suggest"><div><span class="badge sug">${esc(t("打包者建议"))}</span>${s.level ? ` ${esc(t("级别"))} <code><b>${esc(s.level)}</b></code>` : ""}${lists ? " · " + lists : ""}</div>
+    ${note ? `<div class="note">${esc(note)}</div>` : ""}${(s.problems || []).map((x) => `<div class="note warn">${esc(x)}</div>`).join("")}
+    ${edit && p.level === "off" && s.level && s.level !== "off" ? `<div class="btnrow"><button class="btn small" data-spawnsuggest>${esc(t("按建议开启"))}</button></div>` : ""}</div>`;
 }
 
 function spawnCard(p, a) {
@@ -431,7 +568,7 @@ function spawnCard(p, a) {
       : t("给这个应用配置了级别 {0}, 但它没有 talk-name, 所以实际等于 off。「修正」会授予 org.freedesktop.Flatpak (talk)。", p.level))}</span>
       <button class="btn small" data-spawnop="fix" ${edit ? "" : "disabled"}>${esc(t("修正"))}</button></div>`;
   }
-  h += spawnMessage() + spawnProblems(p) + `</div>`;
+  h += spawnMessage() + spawnProblems(p) + spawnSuggestion(p, edit) + `</div>`;
 
   h += `<div class="pad">${levelCards(p, p.level, edit)}
     ${p.own ? `<div class="btnrow"><button class="btn small" data-spawnop="follow-global" ${edit ? "" : "disabled"}>${esc(t("清除应用级设置, 跟随全局"))}</button>
@@ -515,6 +652,279 @@ function effectLines(eff, name) {
   return out;
 }
 
+// ---------- about ----------
+
+// blocks lays out a description (paragraphs and lists, plain text from the
+// backend) in the page's language, English when there is no Chinese.
+function blocks(desc) {
+  if (!desc) return "";
+  const b = (getLang() === "en" ? desc.en : desc.zh && desc.zh.length ? desc.zh : desc.en) || [];
+  return b.map((x) => x.kind === "p" ? `<p>${esc(x.text)}</p>`
+    : `<${x.kind === "ol" ? "ol" : "ul"}>${(x.items || []).map((li) => `<li>${esc(li)}</li>`).join("")}</${x.kind === "ol" ? "ol" : "ul"}>`).join("");
+}
+
+const URLS = {
+  homepage: "官网", bugtracker: "问题反馈", help: "帮助", donation: "捐赠", translate: "翻译",
+  "vcs-browser": "源码", faq: "常见问题", contact: "联系", contribute: "参与",
+};
+
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString(getLang() === "en" ? "en" : "zh-CN", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function releaseHTML(r, open, extra) {
+  const body = blocks(r.description);
+  return `<details class="rel"${open ? " open" : ""}><summary><b>${esc(r.version)}</b>${r.date ? `<span class="note">${esc(r.date)}</span>` : ""}
+    ${r.type && r.type !== "stable" ? `<span class="badge">${esc(r.type)}</span>` : ""}${extra}</summary>
+    <div class="desc">${body || `<p class="note">${esc(t("没有更新说明。"))}</p>`}</div></details>`;
+}
+
+function aboutTab(d) {
+  const ab = d.about;
+  if (!ab) return "";
+  let h = "";
+  if (ab.newer && ab.newer.length) {
+    h += `<div class="banner info"><b>${esc(t("有新版本 {0}", ab.newer[0].version))}</b> <span class="note">${esc(t("remote {0} 上有比已安装的 {1} 更新的版本。", ab.origin, ab.version))}</span></div>`;
+  }
+  const summary = L(ab.summary);
+  let desc = summary ? `<p class="summary">${esc(summary)}</p>` : "";
+  desc += blocks(ab.description) || `<p class="note">${esc(ab.metainfo ? t("metainfo 里没有描述。") : t("这个应用没有 metainfo 文件。"))}</p>`;
+  if (ab.metainfo_error) desc += `<p class="note err">${esc(ab.metainfo_error)}</p>`;
+  const kv = [];
+  if (ab.developer) kv.push([t("开发者"), esc(ab.developer)]);
+  if (ab.project_license) kv.push([t("许可证"), `<code>${esc(ab.project_license)}</code>`]);
+  if ((ab.categories || []).length) kv.push([t("分类"), ab.categories.map((c) => `<span class="badge">${esc(c)}</span>`).join(" ")]);
+  if (kv.length) desc += `<div class="kv">${kv.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div>`;
+  h += card("about-desc", esc(t("描述")), `<div class="pad prose">${desc}</div>`, "", false);
+
+  const links = (ab.urls || []).map((u) => `<button class="btn small" data-url="${esc(u.url)}" title="${esc(u.url)}">${esc(URLS[u.type] ? t(URLS[u.type]) : u.type)}</button>`);
+  links.push(`<button class="btn small" data-act="appstream">${esc(t("在软件中心查看"))}</button>`);
+  h += card("about-links", esc(t("链接")), `<div class="pad btnrow">${links.join("")}</div>`, "", false);
+
+  const inst = [[t("ref"), `<code>${esc(ab.ref)}</code>`], [t("commit"), `<code>${esc(ab.commit || "")}</code>`],
+    [t("来源"), esc(ab.origin || t("本地"))], [t("安装"), esc(ab.installation)], [t("安装时间"), esc(fmtDate(ab.installed))]];
+  if (ab.runtime) inst.push(["runtime", `<code>${esc(ab.runtime)}</code>`]);
+  inst.push([t("运行"), `<span class="cmdline"><code>${esc(ab.run_command)}</code><button class="btn small" data-copy="${esc(ab.run_command)}">${esc(t("复制"))}</button></span>`]);
+  h += card("about-install", esc(t("安装信息")), `<div class="pad"><div class="kv">${inst.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div></div>`, "", false);
+
+  const rel = [];
+  for (const r of ab.newer || []) rel.push(releaseHTML(r, false, `<span class="badge warn">${esc(t("未安装"))}</span>`));
+  (ab.releases || []).forEach((r, i) => rel.push(releaseHTML(r, i === 0, i === 0 ? `<span class="badge fp">${esc(t("已安装"))}</span>` : "")));
+  h += card("about-releases", esc(t("更新记录")), rel.length ? `<div class="pad rels">${rel.join("")}</div>` : `<div class="pad note">${esc(t("metainfo 里没有更新记录。"))}</div>`, "", false);
+  return h;
+}
+
+// ---------- disk ----------
+
+// loadDisk asks for the shown page's Disk tab (start: begin measuring)
+// and asks again while something is being measured.
+async function loadDisk(start) {
+  clearTimeout(diskTimer);
+  if (!detail) return;
+  const key = detail.key;
+  try {
+    disk = detail.global ? await call("GlobalDisk", start) : await call("AppDisk", key, start);
+    diskKey = key;
+  } catch (e) {
+    disk = { error: String(e.message || e) };
+    diskKey = key;
+  }
+  if (!detail || detail.key !== key || currentTab() !== "disk") return;
+  renderDetail();
+  if (disk && disk.running) diskTimer = setTimeout(() => { if (detail && detail.key === key && currentTab() === "disk") loadDisk(false); }, 600);
+}
+
+// sizeOf is a measurement in a few words.
+function sizeOf(m) {
+  if (!m || !m.state) return `<span class="note">${esc(t("未统计"))}</span>`;
+  if (m.state === "error") return `<span class="note err" title="${esc(m.error)}">${esc(t("统计失败"))}</span>`;
+  if (m.state === "running") return `<span class="note"><span class="spin"></span>${esc(t("统计中 {0}", fmtBytes(m.size.bytes)))}</span>`;
+  const u = m.size.unreadable ? ` <span class="note warn" title="${esc(t("有 {0} 个目录读不了, 没有算进去", m.size.unreadable))}">⚠</span>` : "";
+  return `<b title="${esc(t("{0} 字节, {1} 个文件; 实际占用 {2}", m.size.bytes, m.size.files, fmtBytes(m.size.allocated)))}">${esc(fmtBytes(m.size.bytes))}</b>${u}`;
+}
+
+const MODE = { ro: "只读", rw: "读写", create: "可创建" };
+const mgmtNote = () => `<span class="note">${esc(t("需要管理档"))}</span>`;
+
+function bars(items, total) {
+  const max = Math.max(1, ...items.map((x) => x.bytes));
+  return `<div class="bars">${items.map((x) => `<div class="bar"${x.key ? ` data-diskapp="${esc(x.key)}" role="button" tabindex="0"` : ""}>
+    <span class="bl" title="${esc(x.title || x.label)}">${esc(x.label)}</span><span class="bt"><span style="width:${(100 * x.bytes / max).toFixed(1)}%"></span></span>
+    <span class="bv">${esc(fmtBytes(x.bytes))}</span></div>`).join("")}</div>`;
+}
+
+function diskTab(d) {
+  const x = disk && diskKey === d.key ? disk : null;
+  if (!x) return `<div class="pad note">${esc(t("正在读取"))}</div>`;
+  if (x.error) return `<div class="banner err">${esc(x.error)}</div>`;
+  const refresh = `<button class="btn small" data-act="disk-refresh" ${x.running ? "disabled" : ""}>${esc(t("重新计算"))}</button>`;
+  let h = `<div class="btnrow right">${x.running ? `<span class="note"><span class="spin"></span>${esc(t("正在后台统计"))}</span>` : ""}${refresh}</div>`;
+
+  let app = `<div class="pad"><div class="kv"><span>${esc(t("部署目录"))}</span><span>${sizeOf(x.deploy)} <code class="path">${esc(x.deploy.path)}</code></span>`;
+  if (x.runtime) {
+    const r = x.runtime;
+    app += `<span>runtime</span><span><code>${esc(r.ref)}</code> ${r.missing ? `<span class="note warn">${esc(t("没有安装在能看到的安装里"))}</span>` : sizeOf(r) +
+      ` <span class="note">${esc(r.shared_with ? t("与另外 {0} 个应用共用", r.shared_with) : t("只有这个应用在用"))}</span>`}</span>`;
+  }
+  app += `</div><div class="note">${esc(t("按 inode 去重统计 (和 du -sb 一样), ostree 的硬链接不重复算。"))}</div></div>`;
+  h += card("disk-app", esc(t("应用本身")), app, "", false);
+
+  let data;
+  if (!x.data_exists) data = `<div class="pad note">${esc(t("还没有数据目录 (应用没运行过, 或数据已删除)。"))} <code>${esc(x.data.path)}</code></div>`;
+  else {
+    data = `<div class="pad"><div class="kv"><span>${esc(t("总大小"))}</span><span>${sizeOf(x.data)} <code class="path">${esc(x.data.path)}</code></span></div>`;
+    if (x.data.state === "done" && (x.data.children || []).length) data += bars(x.data.children.slice(0, 12).map((c) => ({ label: c.name, bytes: c.size.bytes })));
+    data += `<div class="btnrow"><button class="btn small" data-opendir="${esc(x.data.path)}">${esc(t("打开"))}</button>
+      <button class="btn small" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("清空缓存"))}</button><button class="btn small danger" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("删除数据"))}</button>${mgmtNote()}</div></div>`;
+  }
+  h += card("disk-data", esc(t("数据目录")), data, "", false);
+
+  let acc = "";
+  if (x.user_dirs_guessed) acc += `<div class="pad note">${esc(t("读不到宿主的 user-dirs.dirs, xdg-download 等目录按默认名字推测。"))}</div>`;
+  const access = x.access || [];
+  if (!access.length) acc += `<div class="pad note">${esc(t("这个应用没有文件系统权限, 只能通过门户访问你选择的文件。"))}</div>`;
+  acc += access.map((r) => {
+    let size;
+    if (r.host) size = `<span class="note">${esc(t("只列不算"))}</span>`;
+    else if (r.unset) size = `<span class="note">${esc(t("这个目录没有设置, flatpak 不共享"))}</span>`;
+    else if (!r.readable) size = `<span class="note" title="${esc(t("FlatPark 管家自己读不到这个路径"))}">${esc(t("需要管理档才能统计"))}</span>`;
+    else if (r.measure) size = sizeOf(r.measure);
+    else size = `<button class="btn small" data-measure="${esc(r.path)}">${esc(t("计算"))}</button>`;
+    return `<div class="item"><div class="txt"><div class="label"><code>${esc(r.display)}</code><span class="badge mode">${esc(t(MODE[r.mode] || r.mode))}</span>${provBadges(r.prov, false)}</div>
+      ${r.path ? `<div class="desc"><code class="path">${esc(r.path)}</code>${r.guessed ? ` <span class="badge warn">${esc(t("推测"))}</span>` : ""}</div>` : ""}</div><div class="sz">${size}</div></div>`;
+  }).join("");
+  h += card("disk-access", esc(t("能访问的目录")), acc, "", false);
+  return h;
+}
+
+function globalDiskTab() {
+  const x = disk && diskKey === "global" ? disk : null;
+  if (!x) return `<div class="pad note">${esc(t("正在读取"))}</div>`;
+  if (x.error) return `<div class="banner err">${esc(x.error)}</div>`;
+  let h = `<div class="btnrow right">${x.running ? `<span class="note"><span class="spin"></span>${esc(t("正在后台统计"))}</span>` : ""}<button class="btn small" data-act="disk-refresh" ${x.running ? "disabled" : ""}>${esc(t("重新计算"))}</button></div>`;
+  let va = `<div class="pad"><div class="kv"><span>${esc(t("总占用"))}</span><span>${sizeOf(x.var_app)} <code class="path">${esc(x.var_app.path)}</code></span></div>`;
+  if (x.var_app_error) va += `<div class="note err">${esc(x.var_app_error)}</div>`;
+  const sized = (x.apps || []).filter((a) => a.sized && a.installed);
+  if (sized.length) va += bars(sized.slice(0, 20).map((a) => ({ label: a.name || a.id, title: a.id, bytes: a.size.bytes, key: a.key })));
+  va += `<div class="note">${esc(t("点一行打开那个应用的磁盘页。"))}</div></div>`;
+  h += card("gdisk-apps", esc(t("应用数据 (~/.var/app)")), va, "", false);
+
+  let left = `<div class="pad note">${esc(t("~/.var/app 里没有对应已安装应用的目录 (所有能看到的安装里都没有这个 id)。"))}</div>`;
+  if ((x.uncertain || []).length) left += `<div class="pad note warn">${esc(t("有些安装看不到 (installations.d), 这里列的应用可能装在那里。"))}</div>`;
+  if (!x.leftovers.length) left += `<div class="pad note">${esc(t("没有残留数据。"))}</div>`;
+  left += (x.leftovers || []).map((a) => `<div class="item"><div class="txt"><div class="label"><code>${esc(a.id)}</code></div>
+    <div class="desc">${esc(t("最后修改: {0}", fmtDate(a.modified)))}</div></div>
+    <div class="sz">${a.sized ? `<b>${esc(fmtBytes(a.size.bytes))}</b>` : sizeOf(x.var_app)}</div>
+    <div class="ctl"><button class="btn small" data-opendir="${esc(a.path)}">${esc(t("打开"))}</button><button class="btn small danger" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("删除"))}</button></div></div>`).join("");
+  if (x.leftovers.length) left += `<div class="pad">${mgmtNote()}</div>`;
+  h += card("gdisk-left", esc(t("残留数据")), left, x.leftovers.length ? `<span class="badge mod n">${x.leftovers.length}</span>` : "", false);
+
+  const rts = (x.runtimes || []).map((r) => `<div class="item"><div class="txt"><div class="label"><code>${esc(r.ref)}</code>
+    ${r.unused ? `<span class="badge warn">${esc(t("未使用"))}</span>` : ""}${r.extension_of ? `<span class="badge">${esc(t("扩展"))}</span>` : ""}</div>
+    <div class="desc">${esc(r.installation)} · ${esc(r.extension_of ? t("扩展 {0}", r.extension_of) : r.used_by.length ? t("{0} 个应用在用", r.used_by.length) : t("没有应用在用"))}</div></div>
+    <div class="sz">${sizeOf(r)}</div></div>`).join("");
+  h += card("gdisk-runtimes", esc(t("Runtime")), (rts || `<div class="pad note">${esc(t("没有找到 runtime。"))}</div>`) +
+    `<div class="pad">${mgmtNote()} <span class="note">${esc(t("(删除未使用的 runtime)"))}</span></div>`, "", false);
+  return h;
+}
+
+// ---------- uninstall ----------
+
+let uninst = null; // { info, deleteData, running, result }
+
+async function openUninstall() {
+  if (!detail || !detail.app) return;
+  try {
+    uninst = { info: await call("UninstallInfo", detail.key), deleteData: false, running: false, result: null };
+  } catch (e) { toast(String(e.message || e), true); return; }
+  renderUninstall();
+  const d = $("#dlg");
+  d.oncancel = (ev) => { if (uninst && uninst.running) ev.preventDefault(); else uninst = null; };
+  if (!d.open) d.showModal();
+  const c = d.querySelector('[data-ans="no"]');
+  if (c) c.focus();
+  pollUninstall();
+}
+
+// pollUninstall keeps the data size in the dialog current while it is
+// being measured.
+function pollUninstall() {
+  const u = uninst;
+  if (!u || !u.info.data_exists || u.info.data.state !== "running") return;
+  setTimeout(async () => {
+    if (uninst !== u || u.running || u.result) return;
+    try { u.info = await call("UninstallInfo", u.info.key); } catch { return; }
+    if (uninst === u) { renderUninstall(); pollUninstall(); }
+  }, 600);
+}
+
+function renderUninstall() {
+  const u = uninst;
+  if (!u) return;
+  const i = u.info, m = i.management;
+  let h = `<h2>${esc(t("卸载 {0}?", i.name))}</h2><div class="kv">
+    <span>ref</span><span><code>${esc(i.ref)}</code></span>
+    <span>${esc(t("安装"))}</span><span>${esc(kindLabel(i.install_kind))} (${esc(i.installation)})</span></div>`;
+  if (i.self) {
+    h += `<p>${esc(t("FlatPark 管家不能卸载自己; 请用软件中心或 flatpak uninstall。"))}</p><div class="row"><button class="btn" data-ans="no">${esc(t("关闭"))}</button></div>`;
+    $("#dlg").innerHTML = h;
+    return;
+  }
+  if (u.result) {
+    const r = u.result;
+    h += `<div class="banner ${r.ok ? "info" : "err"}"><b>${esc(r.ok ? t("已卸载。") : t("卸载失败 (退出码 {0})", r.code))}</b>${r.error && !r.ok ? `<div class="note">${esc(r.error)}</div>` : ""}</div>
+      <pre class="output">${esc("$ " + (r.command || []).join(" ") + "\n" + (r.output || ""))}</pre>
+      ${r.ok && i.running ? `<p class="note">${esc(t("{0} 正在运行, 要等它退出后才真正消失。", i.name))}</p>` : ""}
+      <div class="row"><button class="btn primary" data-ans="done">${esc(t("关闭"))}</button></div>`;
+    $("#dlg").innerHTML = h;
+    return;
+  }
+  const size = i.data_exists ? (i.data.state === "done" ? fmtBytes(i.data.size.bytes) : i.data.state === "running" ? t("统计中 {0}", fmtBytes(i.data.size.bytes)) : "") : "";
+  h += `<label class="check"><input type="checkbox" data-deldata ${u.deleteData ? "checked" : ""} ${i.data_exists ? "" : "disabled"} ${u.running ? "disabled" : ""}>
+    <span>${esc(t("同时删除数据 ({0})", "~/.var/app/" + i.id))}${u.deleteData && i.data_exists ? ` <b class="err">${esc(size)}</b>` : ""}${i.data_exists ? "" : ` <span class="note">${esc(t("(没有数据目录)"))}</span>`}</span></label>`;
+  if (u.deleteData) h += `<p class="note warn">${esc(t("数据删除后无法恢复: 设置、登录状态、本地文件都会丢失。"))}</p>`;
+  if (i.install_kind === "system") h += `<p class="note">${esc(t("系统安装: 宿主会弹出管理员认证。"))}</p>`;
+  if (i.running) h += `<p class="note">${esc(t("{0} 正在运行; flatpak 允许卸载, 它要退出后才真正消失。", i.name))}</p>`;
+  if (!m.active) {
+    h += `<div class="banner"><b>${esc(t("卸载需要管理档"))}</b>
+      <div class="note">${esc(t("管理档给 FlatPark 管家加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</div>
+      ${m.requested ? `<div class="note warn">${esc(t("已经开启, 重启 FlatPark 管家后生效。"))}</div>`
+        : `<div class="btnrow"><button class="btn small" data-mgmt="on">${esc(t("开启管理档"))}</button></div>`}</div>`;
+  }
+  h += `<div class="row"><button class="btn" data-ans="no" ${u.running ? "disabled" : ""}>${esc(t("取消"))}</button>
+    <button class="btn danger-fill" data-ans="uninstall" ${m.active && !u.running ? "" : "disabled"}>${esc(u.running ? t("正在卸载") : t("卸载"))}</button></div>`;
+  $("#dlg").innerHTML = h;
+}
+
+async function runUninstall() {
+  const u = uninst;
+  if (!u || u.running) return;
+  u.running = true;
+  renderUninstall();
+  let r;
+  try { r = await call("Uninstall", u.info.key, u.deleteData); } catch (e) { r = { error: String(e.message || e), code: -1 }; }
+  u.running = false;
+  u.result = { ok: !!r.ok, code: r.code ?? -1, output: r.output || "", command: r.command || [], error: r.error || "" };
+  if (r.list) {
+    apps = r.list;
+    icons.delete(u.info.key);
+    renderList();
+    if (r.ok && r.next !== u.info.key) u.next = r.next || "global";
+  }
+  renderUninstall();
+}
+
+async function setMgmt(on) {
+  const cur = mgmt || await call("Management");
+  const r = await call("SetManagement", on, cur.revision);
+  mgmt = r.management;
+  if (r.error) toast(r.conflict ? t("文件已在外部修改, 已按磁盘重新读取, 这次修改没有写入。") : r.error, true);
+  else toast(on ? t("管理档已开启, 重启 FlatPark 管家后生效。") : t("管理档已关闭, 重启 FlatPark 管家后生效。"));
+  if (uninst) { uninst.info.management = mgmt; renderUninstall(); }
+}
+
 // ---------- intro ----------
 
 function renderIntro() {
@@ -572,6 +982,29 @@ async function apply(edit) {
   renderDetail();
 }
 
+// setOption turns a FlatPark suggestion on or off.
+async function setOption(slug, on) {
+  if (!detail || busy) return;
+  const o = (detail.options || []).find((x) => x.slug === slug);
+  // A half-on switch is turned on.
+  if (o && o.state === "partial") on = true;
+  busy = true;
+  try {
+    const r = await call("SetOption", detail.key, slug, on, detail.revision);
+    if (r.detail) detail = r.detail;
+    if (!r.error) edited.add(detail.key);
+    if (r.conflict) toast(t("文件已在外部修改, 已按磁盘重新读取, 这次修改没有写入。"), true);
+    else if (r.below) toast(t("这组权限由下层 (manifest、系统级或全局 override) 提供, 这里关不掉。"), true);
+    else if (r.error) toast(t("没有修改: {0}", r.error), true);
+  } catch (e) {
+    toast(String(e.message || e), true);
+  } finally {
+    busy = false;
+  }
+  patchRow();
+  renderDetail();
+}
+
 // patchRow updates the list row of the shown app from its page.
 function patchRow() {
   if (detail && detail.app) {
@@ -607,6 +1040,35 @@ function ask(title, body, ok) {
   });
 }
 
+// askSpawn is the question before an app leaves the sandbox, prefilled
+// with the packager's suggestion (level, and names to add) when the app's
+// metainfo makes one. Resolves {level, add: [[list, name]…]} or null.
+function askSpawn(name, level, p) {
+  const s = p.suggested || {};
+  const have = new Set([...(p.forward || []), ...(p.local || []), ...(p.shims || [])].filter((n) => !n.removed).map((n) => n.name));
+  const names = [];
+  for (const list of ["forward", "local", "shims"]) for (const n of s[list] || []) if (!have.has(n)) names.push([list, n]);
+  return new Promise((resolve) => {
+    const d = $("#dlg");
+    const opts = p.levels.filter((l) => l.id !== "off").map((l) => `<option value="${l.id}" ${l.id === level ? "selected" : ""}>${l.id}${l.id === s.level ? " · " + t("建议") : ""}</option>`).join("");
+    d.innerHTML = `<h2>${esc(t("让 {0} 离开沙箱?", name))}</h2>
+      <p>${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</p>
+      <p>${esc(t("FlatPark 管家会把级别设为所选的一级, 并在 {0} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。", name))}</p>
+      <label class="check">${esc(t("级别"))} <select data-dlglevel>${opts}</select></label>
+      ${s.note ? `<p class="note">${esc(t("打包者建议"))}: ${esc(L(s.note))}</p>` : ""}
+      ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("同时加上建议的名单: {0}", names.map(([l, n]) => l + " " + n).join(", ")))}</span></label>` : ""}
+      <div class="row"><button class="btn" data-ans="no">${esc(t("取消"))}</button><button class="btn primary" data-ans="yes">${esc(t("离开沙箱, 设为 {0}", level))}</button></div>`;
+    const sel = d.querySelector("[data-dlglevel]"), yes = d.querySelector('[data-ans="yes"]');
+    sel.onchange = () => { yes.textContent = t("离开沙箱, 设为 {0}", sel.value); };
+    const done = (v) => { d.close(); resolve(v); };
+    d.querySelector('[data-ans="no"]').onclick = () => done(null);
+    yes.onclick = () => { const cb = d.querySelector("[data-dlgnames]"); done({ level: sel.value, add: cb && cb.checked ? names : [] }); };
+    d.oncancel = () => resolve(null);
+    d.showModal();
+    d.querySelector('[data-ans="no"]').focus();
+  });
+}
+
 const SPAWN_ERR = {
   conflict: () => t("config.yaml 或 override 在外部被修改, 已按磁盘重新读取, 这次修改没有写入。"),
   layout: () => t("这处写法无法自动修改, 请手动编辑 config.yaml。"),
@@ -621,13 +1083,16 @@ async function spawnSet(e) {
   e.stamp = detail.spawn.stamp;
   e.revision = detail.revision || "";
   const key = detail.key, name = detail.app ? detail.app.name : "";
+  let extra = [];
   if (detail.app && e.op === "level") {
     let p;
     try { p = await call("PreviewSpawn", key, e); } catch (err) { toast(String(err.message || err), true); return; }
-    if (p.grants && !await ask(t("让 {0} 离开沙箱?", name),
-      `<p>${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</p>
-       <p>${esc(t("FlatPark 管家会把级别设为 {0}, 并在 {1} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。", e.level, name))}</p>`,
-      t("离开沙箱, 设为 {0}", e.level))) return;
+    if (p.grants) {
+      const got = await askSpawn(name, e.level, detail.spawn);
+      if (!got) return;
+      e.level = got.level;
+      extra = got.add;
+    }
   }
   busy = true;
   renderDetail();
@@ -648,6 +1113,12 @@ async function spawnSet(e) {
     toast(text, true);
   } else if (r.effect) {
     spawnMsg = { err: false, lines: effectLines(r.effect, name) };
+  }
+  // The packager's suggested names, when the confirmation asked for them.
+  for (const [list, name] of r.error ? [] : extra) {
+    try { r = await call("SetSpawn", key, { op: "add", list, name, stamp: r.detail.spawn.stamp, revision: r.detail.revision || "" }); } catch { break; }
+    if (r.detail && sel === key) detail = r.detail;
+    if (r.error) { toast(t("没有修改: {0}", r.error), true); break; }
   }
   if (!r.error && detail.app) edited.add(key);
   // The list's level tags and warnings: a change of the global settings
@@ -693,6 +1164,7 @@ async function refocus() {
     renderDetail();
     toast(t("文件在外部被修改, 已重新读取"));
   }
+  if (detail && currentTab() === "disk") loadDisk(true);
   if (key && key !== "global" && !apps.some((a) => a.key === key)) {
     toast(t("这个应用已被卸载"));
     sel = null;
@@ -702,11 +1174,18 @@ async function refocus() {
   renderList();
 }
 
-function openMenu() {
+async function openMenu() {
   const m = $("#menu");
   const b = $("#menu-btn").getBoundingClientRect();
+  try { mgmt = await call("Management"); } catch { /* keep */ }
+  let prof = "";
+  if (mgmt && mgmt.in_sandbox) {
+    prof = mgmt.requested ? `<button data-menu="mgmt-off">${esc(t("关闭管理档"))}</button>` : `<button data-menu="mgmt-on">${esc(t("开启管理档"))}</button>`;
+    if (mgmt.restart) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理档的改动在重启 FlatPark 管家后生效"))}</div>`;
+    else if (mgmt.active) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理档已开启: 本应用能在宿主上执行命令"))}</div>`;
+  }
   m.innerHTML = `<button data-menu="intro">${esc(t("说明"))}</button><button data-menu="global">${esc(t("全局"))}</button>
-    <button data-menu="rescan">${esc(t("重新读取"))}</button><div class="note" style="padding:4px 10px">${esc(t("版本 {0} · flatpak {1}", env.version, env.flatpak_version || "?"))}</div>`;
+    <button data-menu="rescan">${esc(t("重新读取"))}</button><hr>${prof}<div class="note" style="padding:4px 10px">${esc(t("版本 {0} · flatpak {1}", env.version, env.flatpak_version || "?"))}</div>`;
   m.style.left = b.left + "px";
   m.style.top = b.bottom + 4 + "px";
   m.hidden = false;
@@ -715,14 +1194,52 @@ function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-f],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-copy],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-ans],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
+  if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
   const d = el.dataset;
+  if (d.ans !== undefined) {
+    if (!uninst) return; // other dialogs set their own handlers
+    if (d.ans === "uninstall") return runUninstall();
+    const next = uninst.next;
+    uninst = null;
+    $("#dlg").close();
+    if (d.ans === "done" && next) return select(next);
+    return;
+  }
+  if (d.tab) {
+    if (detail && detail.global) gtab = d.tab; else tab = d.tab;
+    renderDetail();
+    if (d.tab === "disk") loadDisk(true);
+    return;
+  }
+  if (d.fopen !== undefined) { filterOpen = !filterOpen; renderFilters(); renderList(); return; }
+  if (d.fclear !== undefined) { filter.remote.clear(); filter.runtime.clear(); filter.status.clear(); renderFilters(); renderList(); return; }
+  if (d.unf) { filter[d.unf].delete(d.fv); renderFilters(); renderList(); return; }
+  if (d.help) { openHelp.has(d.help) ? openHelp.delete(d.help) : openHelp.add(d.help); renderDetail(); return; }
+  if (d.measure) {
+    try { disk = await call("DiskMeasure", detail.key, d.measure); } catch (e) { toast(String(e.message || e), true); }
+    return loadDisk(false);
+  }
+  if (d.opendir) return call("OpenDir", d.opendir).catch((e) => toast(t("打不开: {0}", String(e.message || e)), true));
+  if (d.url) return call("Open", d.url).catch((e) => toast(String(e.message || e), true));
+  if (d.copy) {
+    try { await Clipboard.SetText(d.copy); toast(t("已复制")); } catch (e) { toast(String(e.message || e), true); }
+    return;
+  }
+  if (d.diskapp) { tab = "disk"; return select(d.diskapp); }
+  if (d.mgmt) return setMgmt(d.mgmt === "on");
+  if (d.spawnsuggest !== undefined && detail && detail.spawn && detail.spawn.suggested) return spawnSet({ op: "level", level: detail.spawn.suggested.level });
   if (el.id === "global-btn") return select("global");
   if (el.id === "menu-btn") return openMenu();
   if (d.menu === "intro") return select(INTRO);
   if (d.menu === "global") return select("global");
+  if (d.menu === "mgmt-off") return setMgmt(false);
+  if (d.menu === "mgmt-on") {
+    if (await ask(t("开启管理档?"), `<p>${esc(t("管理档给 FlatPark 管家加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</p><p>${esc(t("现在用于卸载应用; 重启 FlatPark 管家后生效, 随时可以在这个菜单里关掉。"))}</p>`, t("开启管理档"))) return setMgmt(true);
+    return;
+  }
   if (d.menu === "rescan") { await refocus(); if (sel && sel !== INTRO) select(sel); return; }
   if (d.key) return select(d.key);
   if (d.fold) { folded.has(d.fold) ? folded.delete(d.fold) : folded.add(d.fold); renderDetail(); return; }
@@ -733,9 +1250,13 @@ document.addEventListener("click", async (ev) => {
     if (s) s.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
-  if (d.f) { filter[d.f] = !filter[d.f]; renderFilters(); renderList(); return; }
   if (d.open) return call("Open", DOCS[d.open][getLang() === "en" ? "en" : "zh"]).catch((e) => toast(String(e.message || e), true));
   if (d.act === "reset") return reset();
+  if (d.act === "uninstall") return openUninstall();
+  if (d.act === "disk-refresh") {
+    try { await call("DiskRefresh", detail.key); } catch (e) { toast(String(e.message || e), true); }
+    return loadDisk(false);
+  }
   if (d.act === "appstream" && detail && detail.app) return call("Open", "appstream:" + detail.app.id).catch((e) => toast(String(e.message || e), true));
   if (d.act === "intro-done") { await call("IntroSeen"); env.intro_seen = true; const first = shown()[0]; return first ? select(first.key) : select("global"); }
   if (d.portal !== undefined && el.tagName === "BUTTON") return setPortal(d.portal, d.value);
@@ -747,11 +1268,20 @@ document.addEventListener("click", async (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".row")) { ev.preventDefault(); select(ev.target.id === "global-btn" ? "global" : ev.target.dataset.key); }
-  if (ev.key === "Escape") $("#menu").hidden = true;
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("[data-diskapp]")) { ev.preventDefault(); tab = "disk"; select(ev.target.dataset.diskapp); }
+  if (ev.key === "Escape") { $("#menu").hidden = true; if (filterOpen) { filterOpen = false; renderFilters(); renderList(); } }
 });
 
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.dataset.fk) {
+    const set = filter[el.dataset.fk];
+    el.checked ? set.add(el.dataset.fv) : set.delete(el.dataset.fv);
+    renderFilters(); renderList();
+    return;
+  }
+  if (el.dataset.deldata !== undefined && uninst) { uninst.deleteData = el.checked; renderUninstall(); return; }
+  if (el.dataset.option) return setOption(el.dataset.option, el.checked);
   if (el.dataset.toggle) return apply({ op: "toggle", entry: el.dataset.toggle, on: el.checked });
   if (el.dataset.set) return apply({ op: "set", entry: el.dataset.set, name: el.dataset.name, value: el.value });
 });

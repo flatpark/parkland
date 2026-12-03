@@ -18,11 +18,11 @@ const dir = process.argv[2];
 const lang = process.argv[3] || "zh";
 const assets = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "internal", "gui", "assets");
 const list = JSON.parse(fs.readFileSync(path.join(dir, "list.json"))).apps;
-const pages = {};
+const pages = {}, disks = {};
 for (const f of fs.readdirSync(dir)) {
   if (f === "list.json") continue;
-  const d = JSON.parse(fs.readFileSync(path.join(dir, f))).app;
-  if (d) pages[d.key] = d;
+  const j = JSON.parse(fs.readFileSync(path.join(dir, f)));
+  if (j.app) { pages[j.app.key] = j.app; if (j.disk) disks[j.app.key] = j.disk; }
 }
 
 // The stub DOM.
@@ -34,6 +34,7 @@ function el(sel) {
       placeholder: "", title: "",
       addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
       getBoundingClientRect: () => ({ left: 0, bottom: 0 }),
+      showModal() { this.open = true; }, close() { this.open = false; }, focus() {}, open: false,
     };
   }
   return els[sel];
@@ -68,6 +69,17 @@ const Call = {
       case "Route": return { argv: ["git"], where: "host", target: "git", reason: "the host has it", level: "fallback", sandbox_has: false, host_has: true };
       case "PreviewSpawn": return { grants: false, effect: { changed: true } };
       case "SetSpawn": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
+      case "SetOption": return { detail: structuredClone(pages[args[0]]) };
+      case "AppDisk": return disks[args[0]] || { key: args[0], deploy: { path: "/x" }, data: { path: "/d" }, data_exists: false, access: [] };
+      case "GlobalDisk": return disks.global || { var_app: { path: "/v" }, apps: [], leftovers: [], runtimes: [] };
+      case "DiskRefresh": return null;
+      case "Management": return { active: false, requested: false, in_sandbox: true, revision: "" };
+      case "UninstallInfo": {
+        const p = pages[args[0]];
+        return { key: args[0], id: p.app.id, name: p.app.name, ref: p.about ? p.about.ref : "app/x", installation: p.app.installation,
+          install_kind: p.app.install_kind, self: p.app.id === "org.flatpark.Manager", data_path: "/d", data_exists: true,
+          data: { state: "done", size: { bytes: 1234 } }, management: { active: false }, command: [], command_delete_data: [] };
+      }
     }
     return {};
   },
@@ -77,8 +89,8 @@ const Events = { On: (name, f) => { if (name === "select") selectHandler = f; } 
 
 // app.js imports /wails/runtime.js; load a copy that takes the stubs.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fpm-smoke-"));
-globalThis.__wails = { Call, Events };
-fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events } = globalThis.__wails;\n");
+globalThis.__wails = { Call, Events, Clipboard: { SetText: async () => {} } };
+fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events, Clipboard } = globalThis.__wails;\n");
 fs.copyFileSync(path.join(assets, "i18n.js"), path.join(tmp, "i18n.js"));
 fs.writeFileSync(path.join(tmp, "app.js"),
   fs.readFileSync(path.join(assets, "app.js"), "utf8").replace('from "/wails/runtime.js"', 'from "./runtime.js"'));
@@ -105,7 +117,22 @@ for (const key of [...Object.keys(pages), "\u0000intro"]) {
     if (!h.includes(lang === "en" ? "Saved;" : "已保存;")) { bad++; console.log("BAD spawn effect", key); }
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
   }
-  const html = els["#main"].innerHTML;
+  let html = els["#main"].innerHTML;
+  // The other tabs (Disk, About; the global page has Disk), then back.
+  if (pages[key]) {
+    for (const tabId of pages[key].global ? ["disk"] : ["disk", "about"]) {
+      await fire("click", { tab: tabId });
+      const h = els["#main"].innerHTML;
+      if (!h.includes(`aria-selected="true">`)) { bad++; console.log("BAD tab", key, tabId); }
+      html += h;
+    }
+    if (!pages[key].global) {
+      await fire("click", { act: "uninstall" });
+      html += els["#dlg"].innerHTML;
+      if (!els["#dlg"].innerHTML.includes("data-ans")) { bad++; console.log("BAD uninstall dialog", key); }
+    }
+    await fire("click", { tab: "perm" });
+  }
   n++;
   const why = !html ? "empty" : html.includes("banner err") && !pages[key]?.errors?.length ? "error banner"
     : html.includes("undefined") ? "undefined" : html.includes("[object Object]") ? "[object Object]"

@@ -245,5 +245,4 @@ func TestGlobalDisk(t *testing.T) {
 	if gd, ok := dump.Disk.(*GlobalDisk); !ok || len(gd.Leftovers) != 2 {
 		t.Errorf("dump %+v", dump.Disk)
 	}
-	writeDumps(t, f.m, "user/org.example.Plain", GlobalKey)
 }
