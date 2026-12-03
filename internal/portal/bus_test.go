@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -244,4 +245,49 @@ func realStore(t *testing.T, addr string) string {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return data
+}
+
+// fakeOpenURI records OpenDirectory calls: the directory the descriptor
+// names, and whether it was opened read-only.
+type fakeOpenURI struct {
+	mu   sync.Mutex
+	dirs []string
+	ro   []bool
+}
+
+func (f *fakeOpenURI) OpenDirectory(parent string, fd dbus.UnixFD, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
+	path, _ := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd))
+	fl, _, _ := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
+	syscall.Close(int(fd))
+	f.mu.Lock()
+	f.dirs = append(f.dirs, path)
+	f.ro = append(f.ro, int(fl)&syscall.O_ACCMODE == syscall.O_RDONLY)
+	f.mu.Unlock()
+	return "/org/freedesktop/portal/desktop/request/1_1/t", nil
+}
+
+func TestOpenDirectory(t *testing.T) {
+	addr := privateBus(t)
+	conn, err := dbus.Connect(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	f := &fakeOpenURI{}
+	if err := conn.Export(f, DesktopPath, OpenURIIface); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := conn.RequestName(DesktopBusName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.RequestNameReplyPrimaryOwner {
+		t.Fatalf("name: %v %v", r, err)
+	}
+	dir := t.TempDir()
+	if err := OpenDirectory(addr, dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.dirs) != 1 || f.dirs[0] != dir || !f.ro[0] {
+		t.Errorf("calls %v read-only %v", f.dirs, f.ro)
+	}
+	if err := OpenDirectory(addr, filepath.Join(dir, "none")); err == nil {
+		t.Error("missing directory")
+	}
 }
