@@ -35,6 +35,17 @@ finish-args:
   # Portal permissions (Background, Notifications, Camera, Location…) in the
   # permission store, as Flatseal reads and writes them.
   - --talk-name=org.freedesktop.impl.portal.PermissionStore
+  # Disk and About tabs, read-only: app data in ~/.var/app (sizes,
+  # left-over data; deleting needs the management profile), runtimes
+  # (sizes, which apps use them), the remotes' AppStream catalogues (newer
+  # releases). The management profile (uninstalling) is not here: the user
+  # turns it on, and the app writes --talk-name=org.freedesktop.Flatpak
+  # into its own user override.
+  - --filesystem=~/.var/app:ro
+  - --filesystem=xdg-data/flatpak/runtime:ro
+  - --filesystem=/var/lib/flatpak/runtime:ro
+  - --filesystem=xdg-data/flatpak/appstream:ro
+  - --filesystem=/var/lib/flatpak/appstream:ro
 
 modules:
   - name: manager
