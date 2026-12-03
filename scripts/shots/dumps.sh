@@ -3,7 +3,9 @@
 #   host/     this machine's apps, read-only, through the nogui binary
 #             (make build); nothing is written anywhere but $1
 #   fixture/  the isolated installations of internal/core's tests, which
-#             have an app with a flatpark-spawn panel
+#             have apps with FlatPark suggestions and a flatpark-spawn
+#             panel, left-over data and runtimes (TestFixtureDumps)
+# Pages are dumped with their Disk tab measured (reading only).
 set -eu
 out=$1
 bin=${BIN:-dist/org.flatpark.Manager-nogui}
@@ -16,5 +18,5 @@ for id in $(jq -r '.apps[].id' "$out/host/list.json" | sort -u) global; do
     mv "$out/host/page.json" "$out/host/$key.json"
 done
 FPM_DUMP_DIR="$(cd "$out/fixture" && pwd)" CGO_ENABLED=0 FPM_SKIP_HOST=1 \
-    ${GO:-go} test -tags nogui -count=1 -run TestSpawnPanel ./internal/core/ >/dev/null
+    ${GO:-go} test -tags nogui -count=1 -run TestFixtureDumps ./internal/core/ >/dev/null
 echo "dumps: $(ls "$out/host" | wc -l) host pages, $(ls "$out/fixture" | wc -l) fixture pages"

@@ -11,10 +11,11 @@ const pages = new Map();
 const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(u + ": " + r.status); return r.json(); };
 let list = null;
 const getList = async () => (list ??= (await json(base + "list.json")).apps);
-async function page(key) {
-  if (!pages.has(key)) pages.set(key, (await json(base + key.replaceAll("/", "_") + ".json")).app);
+async function dump(key) {
+  if (!pages.has(key)) pages.set(key, await json(base + key.replaceAll("/", "_") + ".json"));
   return structuredClone(pages.get(key));
 }
+const page = async (key) => (await dump(key)).app;
 
 const handlers = {
   async Env() {
@@ -42,6 +43,23 @@ const handlers = {
     return { argv: ["git", "status"], where: "host", target: "git", reason: "the host has it", level: "fallback",
       sandbox_has: false, host_has: true, asked_host: true };
   },
+  async SetOption(key) { return { detail: await page(key) }; },
+  // The Disk tabs: the measurements --dump made.
+  async AppDisk(key) { return (await dump(key)).disk; },
+  async GlobalDisk() { return (await dump("global")).disk; },
+  async DiskMeasure(key) { return (await dump(key)).disk; },
+  async DiskRefresh() {},
+  async OpenDir() {},
+  async Management() { return { active: false, requested: false, in_sandbox: true, revision: "" }; },
+  async SetManagement() { return { management: { active: false, requested: true, in_sandbox: true, restart: true } }; },
+  // The uninstall dialog without the management profile (nothing runs).
+  async UninstallInfo(key) {
+    const d = await dump(key), a = d.app.app;
+    return { key, id: a.id, name: a.name, ref: d.app.about.ref, installation: a.installation, install_kind: a.install_kind,
+      self: a.id === "org.flatpark.Manager", data_path: d.disk ? d.disk.data.path : "", data_exists: !!(d.disk && d.disk.data_exists),
+      data: d.disk ? d.disk.data : {}, management: { active: false, requested: false, in_sandbox: true }, command: [], command_delete_data: [] };
+  },
+  async Uninstall() { return { error: "not in screenshots", code: "management" }; },
   async IntroSeen() {},
   async Open() {},
 };
