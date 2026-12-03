@@ -37,6 +37,13 @@ func (m *Manager) Detail(key string) (*Detail, error) {
 	if a.HasExtension(SpawnExtension) {
 		d.Spawn = m.spawnPanel(a, st, cfg)
 	}
+	d.About = m.about(a)
+	if info, err := m.metainfo(a); err == nil {
+		d.Options = optionRows(info, st)
+		if d.Spawn != nil {
+			d.Spawn.Suggested = info.Spawn
+		}
+	}
 	m.remember(d)
 	return d, nil
 }

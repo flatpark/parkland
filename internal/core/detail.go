@@ -36,6 +36,10 @@ type Detail struct {
 	SystemOverride bool         `json:"system_override,omitempty"`
 	Portals        *PortalPanel `json:"portals,omitempty"`
 	Spawn          *SpawnPanel  `json:"spawn,omitempty"`
+	// About is the app's About tab; Options its FlatPark suggestions
+	// (flatpark::option::*, none for most apps).
+	About   *About      `json:"about,omitempty"`
+	Options []OptionRow `json:"options,omitempty"`
 	// System is the global page's read-only system-level global override
 	// (it applies to system-wide installed apps only).
 	System *SystemGlobal `json:"system,omitempty"`

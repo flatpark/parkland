@@ -10,6 +10,7 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
+	"github.com/flatpark/manager/internal/appinfo"
 	"github.com/flatpark/manager/internal/installs"
 	"github.com/flatpark/manager/internal/perms"
 )
@@ -138,6 +139,9 @@ type SpawnPanel struct {
 	// what was read, sent back with a change (SpawnEdit.Stamp).
 	Editable bool   `json:"editable"`
 	Stamp    string `json:"stamp"`
+	// Suggested is the packager's suggestion from the app's metainfo
+	// (flatpark::spawn::*), nil none.
+	Suggested *appinfo.SpawnHint `json:"suggested,omitempty"`
 
 	Level string `json:"level"`
 	// Source: "apps.<id>" or "default". Own: the file has an apps.<id> for

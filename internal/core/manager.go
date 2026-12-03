@@ -208,14 +208,23 @@ type AppRow struct {
 	Name         string `json:"name"`
 	Origin       string `json:"origin"`
 	Installation string `json:"installation"` // user, system, system (<id>)
-	Branch       string `json:"branch"`
-	Arch         string `json:"arch"`
-	Icon         string `json:"-"` // file path
-	HasIcon      bool   `json:"has_icon"`
-	FlatPark     bool   `json:"flatpark"`
-	HasOverride  bool   `json:"has_override"`
-	Spawn        bool   `json:"spawn"`
-	SpawnLevel   string `json:"spawn_level,omitempty"`
+	// InstallKind is user or system (the default or an installations.d one).
+	InstallKind string `json:"install_kind"`
+	// Runtime is the [Application] runtime ref (id/arch/branch).
+	Runtime string `json:"runtime,omitempty"`
+	// Developer and Version come from the metainfo ("" none).
+	Developer string `json:"developer,omitempty"`
+	Version   string `json:"version,omitempty"`
+	// HasOptions: the metainfo has FlatPark suggestions (flatpark::option::*).
+	HasOptions  bool   `json:"has_options,omitempty"`
+	Branch      string `json:"branch"`
+	Arch        string `json:"arch"`
+	Icon        string `json:"-"` // file path
+	HasIcon     bool   `json:"has_icon"`
+	FlatPark    bool   `json:"flatpark"`
+	HasOverride bool   `json:"has_override"`
+	Spawn       bool   `json:"spawn"`
+	SpawnLevel  string `json:"spawn_level,omitempty"`
 	// SpawnActive: the app has the permission and a level above off, so
 	// requests reach the host at all (without the permission flatpark-spawn
 	// does nothing, whatever the level says).
@@ -265,6 +274,13 @@ func (m *Manager) row(a *installs.App, remotes map[string]map[string]string, run
 	r := AppRow{Key: rowKey(a), ID: a.ID, Name: a.Name, Origin: a.Origin, Installation: a.Installation.Name(),
 		Branch: a.Branch, Arch: a.Arch, Icon: a.Icon, HasIcon: a.Icon != "", Running: running[a.ID]}
 	r.FlatPark = IsFlatPark(a.Origin, remotes[a.Installation.Path][a.Origin])
+	r.InstallKind, r.Runtime = "system", a.Runtime
+	if a.Installation.IsUser() {
+		r.InstallKind = "user"
+	}
+	if info, err := m.metainfo(a); err == nil {
+		r.Developer, r.Version, r.HasOptions = info.Developer, info.Version(), len(info.Options) > 0
+	}
 	st := m.stack(a)
 	r.HasOverride = st.HasUserOverride()
 	if len(st.Errors()) > 0 {

@@ -145,6 +145,19 @@ func result(d *core.Detail, err error) Result {
 // Apply makes an edit (written at once).
 func (s *Service) Apply(key string, e core.Edit) Result { return result(s.m.Apply(key, e)) }
 
+// SetOption turns a FlatPark suggestion on or off. Below: the suggestion
+// is given by a lower layer and cannot be turned off here.
+func (s *Service) SetOption(key, slug string, on bool, revision string) OptionResult {
+	d, err := s.m.SetOption(key, slug, on, revision)
+	return OptionResult{Result: result(d, err), Below: errors.Is(err, core.ErrProvidedBelow)}
+}
+
+// OptionResult is a page after SetOption.
+type OptionResult struct {
+	Result
+	Below bool `json:"below,omitempty"`
+}
+
 // Reset restores an app's (or the global page's) defaults.
 func (s *Service) Reset(key string) Result { return result(s.m.Reset(key)) }
 

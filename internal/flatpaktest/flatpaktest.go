@@ -178,6 +178,9 @@ type App struct {
 	Metadata string // full metadata file; [Application] is required
 	Desktop  string // optional export/share/applications/<id>.desktop
 	Icon     []byte // optional export/share/icons/hicolor/64x64/apps/<id>.png
+	// Files are more files of the build, by path relative to it
+	// (files/share/metainfo/<id>.metainfo.xml, …).
+	Files map[string]string
 }
 
 // Install builds app into a local repo and installs it into the user
@@ -213,6 +216,11 @@ func (e *Env) Install(t testing.TB, app App, system bool) {
 		d := filepath.Join(build, "export", "share", "icons", "hicolor", "64x64", "apps")
 		must(os.MkdirAll(d, 0o755))
 		must(os.WriteFile(filepath.Join(d, app.ID+".png"), app.Icon, 0o644))
+	}
+	for rel, content := range app.Files {
+		p := filepath.Join(build, filepath.FromSlash(rel))
+		must(os.MkdirAll(filepath.Dir(p), 0o755))
+		must(os.WriteFile(p, []byte(content), 0o644))
 	}
 	repo := filepath.Join(e.Root, "repo")
 	e.MustRun(t, "build-export", "--arch=x86_64", repo, build, app.Branch)

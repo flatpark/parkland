@@ -371,3 +371,7 @@ func ResetOverride(path string) error {
 	}
 	return err
 }
+
+// FlagsFor is the `flatpak override` spelling of an item in a state (nil
+// when there is none, e.g. a bus name's "see").
+func FlagsFor(it Item, st State) ([]string, error) { return flagsFor(it, st) }

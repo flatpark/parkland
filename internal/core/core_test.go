@@ -50,6 +50,17 @@ directory=lib/flatpark-spawn
 version=1
 `
 
+// spawnMetainfo carries the packager's flatpark-spawn suggestion.
+const spawnMetainfo = `<component type="desktop-application"><id>org.example.Spawned</id><name>Spawned</name>
+<summary>An editor that runs tools on the host</summary>
+<custom>
+  <value key="flatpark::spawn::level">listed</value>
+  <value key="flatpark::spawn::forward">git gh node</value>
+  <value key="flatpark::spawn::shims">nvim</value>
+  <value key="flatpark::spawn::note">Extensions run git through the host so credential helpers work.</value>
+  <value key="flatpark::spawn::note::zh_CN">扩展经宿主运行 git, 凭据助手才能用。</value>
+</custom></component>`
+
 const sysMeta = `[Application]
 name=org.example.Sys
 runtime=org.freedesktop.Platform/x86_64/26.08
@@ -92,7 +103,8 @@ func newFixture(t *testing.T) *fixture {
 	fp := flatpaktest.New(t)
 	fp.Install(t, flatpaktest.App{ID: "org.example.Plain", Metadata: plainMeta,
 		Desktop: "[Desktop Entry]\nType=Application\nName=Plain App\nName[zh_CN]=普通应用\nIcon=org.example.Plain\n"}, false)
-	fp.Install(t, flatpaktest.App{ID: "org.example.Spawned", Metadata: spawnMeta}, false)
+	fp.Install(t, flatpaktest.App{ID: "org.example.Spawned", Metadata: spawnMeta,
+		Files: map[string]string{"files/share/metainfo/org.example.Spawned.metainfo.xml": spawnMetainfo}}, false)
 	fp.Install(t, flatpaktest.App{ID: "org.example.Sys", Metadata: sysMeta}, true)
 	env := map[string]string{}
 	for _, kv := range fp.Environ() {
@@ -407,6 +419,10 @@ func TestPortalPanel(t *testing.T) {
 
 func TestSpawnPanel(t *testing.T) {
 	f := newFixture(t)
+	if d, _ := f.m.Detail("user/org.example.Spawned"); d.Spawn == nil || d.Spawn.Suggested == nil ||
+		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note.Zh == "" {
+		t.Errorf("suggestion %+v", d.Spawn)
+	}
 	os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755)
 	cfg := `# my settings
 default: explicit
