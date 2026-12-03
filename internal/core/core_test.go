@@ -571,7 +571,7 @@ func writeDumps(t *testing.T, m *Manager, keys ...string) {
 		return
 	}
 	write := func(name, app string) {
-		d, err := m.MakeDump(app)
+		d, err := m.MakeDumpWith(app, DumpOptions{Disk: app != ""})
 		if err != nil {
 			t.Fatal(err)
 		}

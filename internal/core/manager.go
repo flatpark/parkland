@@ -21,6 +21,7 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
+	"github.com/flatpark/manager/internal/diskuse"
 	"github.com/flatpark/manager/internal/installs"
 	"github.com/flatpark/manager/internal/keyfile"
 	"github.com/flatpark/manager/internal/perms"
@@ -52,6 +53,11 @@ type Options struct {
 	Spawn *spawnconf.Paths
 	// Languages is the lookup order for translated app names.
 	Languages []string
+	// Run runs host commands (uninstall); nil: ExecRunner.
+	Run Runner
+	// SelfInfo is the sandbox's own info file (default /.flatpak-info),
+	// read for the management profile.
+	SelfInfo string
 }
 
 // Manager holds the last listing; its methods are safe for concurrent use.
@@ -63,6 +69,9 @@ type Manager struct {
 	spawn     spawnconf.Paths
 	langs     []string
 	paths     perms.OverridePaths
+	disk      *diskuse.Runner
+	run       Runner
+	selfInfo  string
 
 	mu       sync.Mutex
 	apps     []*installs.App // the listed branch of each (installation, id)
@@ -88,7 +97,10 @@ func New(o Options) *Manager {
 		o.Spawn = &p
 	}
 	m := &Manager{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
-		spawn: *o.Spawn, langs: o.Languages}
+		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, selfInfo: o.SelfInfo}
+	if m.selfInfo == "" {
+		m.selfInfo = installs.SandboxInfoPath
+	}
 	if m.portals == nil && m.portalErr == nil {
 		m.portalErr = errors.New("no permission store")
 	}

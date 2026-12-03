@@ -2,6 +2,7 @@ package gui
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
@@ -226,5 +228,74 @@ func TestServiceFlow(t *testing.T) {
 	g, _ = s.Detail("global")
 	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: g.Spawn.Stamp}); sr.Code != "invalid" || g.Spawn.Editable {
 		t.Errorf("invalid: %+v", sr)
+	}
+}
+
+// TestServiceDiskAndUninstall: the Disk tab's calls, opening only data
+// directories, and uninstall through an injected runner (nothing runs).
+func TestServiceDiskAndUninstall(t *testing.T) {
+	flatpaktest.Skip(t)
+	fp := flatpaktest.New(t)
+	fp.Install(t, flatpaktest.App{ID: "org.example.Disk", Metadata: "[Application]\nname=org.example.Disk\nruntime=org.freedesktop.Platform/x86_64/26.08\n"}, false)
+	env := map[string]string{}
+	for _, kv := range fp.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	data := filepath.Join(fp.Home, ".var", "app", "org.example.Disk")
+	os.MkdirAll(filepath.Join(data, "config"), 0o755)
+	os.WriteFile(filepath.Join(data, "config", "x"), []byte("hello"), 0o644)
+	os.MkdirAll(filepath.Join(fp.Home, ".var", "app", "org.example.Gone"), 0o755)
+	var ran [][]string
+	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	m := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
+		FlatpakVersion: "1.18.6", Spawn: &sp,
+		Run: func(_ context.Context, argv []string) (string, int, error) {
+			ran = append(ran, argv)
+			return "done\n", 0, nil
+		}})
+	s := NewService(m, "test", "")
+	var opened []string
+	s.OpenDirectory = func(p string) error { opened = append(opened, p); return nil }
+
+	key := "user/org.example.Disk"
+	if _, err := s.AppDisk(key, true); err != nil {
+		t.Fatal(err)
+	}
+	s.GlobalDisk(true)
+	for i := 0; i < 200; i++ {
+		d, _ := s.AppDisk(key, false)
+		g := s.GlobalDisk(false)
+		if !d.Running && !g.Running {
+			if d.Data.Size.Bytes != 5 || len(g.Leftovers) != 1 || g.Leftovers[0].ID != "org.example.Gone" {
+				t.Errorf("disk %+v leftovers %+v", d.Data, g.Leftovers)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := s.DiskRefresh(core.GlobalKey); err != nil {
+		t.Error(err)
+	}
+	if err := s.OpenDir(data); err != nil || len(opened) != 1 || opened[0] != data {
+		t.Errorf("open %v %v", err, opened)
+	}
+	for _, bad := range []string{"/etc", fp.Home, filepath.Join(data, "config")} {
+		if err := s.OpenDir(bad); err == nil {
+			t.Errorf("opened %s", bad)
+		}
+	}
+	if len(opened) != 1 {
+		t.Errorf("opened %v", opened)
+	}
+
+	// Outside a sandbox the host's flatpak runs directly (here: the stub).
+	u, err := s.UninstallInfo(key)
+	if err != nil || !u.Management.Active || !u.DataExists {
+		t.Fatalf("info %+v %v", u, err)
+	}
+	r := s.Uninstall(key, false)
+	if r.Error != "" || !r.OK || len(ran) != 1 || strings.Join(ran[0], " ") != "flatpak uninstall -y --noninteractive --user app/org.example.Disk/x86_64/stable" || len(r.List) != 1 {
+		t.Errorf("uninstall %+v ran %v", r, ran)
 	}
 }

@@ -6,6 +6,7 @@
 package gui
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/flatpark/manager/internal/core"
 	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/manager/internal/portal"
 )
 
 // AppID is the Flatpak id; it is also the single-instance bus name's
@@ -33,6 +35,9 @@ type Service struct {
 	OpenURL func(string) error
 	// ConfigDir keeps the manager's own state (intro-seen).
 	ConfigDir string
+	// OpenDirectory shows a directory in the file manager (the portal's
+	// OpenDirectory; tests replace it).
+	OpenDirectory func(string) error
 
 	mu    sync.Mutex
 	start string // the page to open first, from --app
@@ -41,7 +46,8 @@ type Service struct {
 // NewService wraps a manager; start is an app id, row key or "global".
 func NewService(m *core.Manager, version, start string) *Service {
 	dir, _ := os.UserConfigDir()
-	s := &Service{m: m, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "flatpark-manager")}
+	s := &Service{m: m, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "flatpark-manager"),
+		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p) }}
 	s.SetStart(start)
 	return s
 }
@@ -297,4 +303,90 @@ func AppArg(args []string) string {
 		}
 	}
 	return ""
+}
+
+// AppDisk is an app's Disk tab; start begins the measurements that run
+// without asking. The page asks again while Running.
+func (s *Service) AppDisk(key string, start bool) (*core.AppDisk, error) {
+	return s.m.AppDisk(key, start)
+}
+
+// GlobalDisk is the global Disk tab.
+func (s *Service) GlobalDisk(start bool) *core.GlobalDisk { return s.m.GlobalDiskPage(start) }
+
+// DiskMeasure measures one directory an app may reach, on request.
+func (s *Service) DiskMeasure(key, path string) (*core.AppDisk, error) {
+	return s.m.DiskMeasure(key, path)
+}
+
+// DiskRefresh measures a Disk tab again (key "global": the global one).
+func (s *Service) DiskRefresh(key string) error { return s.m.DiskRefresh(key) }
+
+// OpenDir shows a data directory of ~/.var/app in the file manager.
+func (s *Service) OpenDir(path string) error {
+	p, err := s.m.OpenablePath(path)
+	if err != nil {
+		return err
+	}
+	if s.OpenDirectory == nil {
+		return errors.New("no file manager")
+	}
+	return s.OpenDirectory(p)
+}
+
+// Management is the management profile's state.
+func (s *Service) Management() core.Management { return s.m.Management() }
+
+// ManagementResult is the profile after a change.
+type ManagementResult struct {
+	Management core.Management `json:"management"`
+	Error      string          `json:"error,omitempty"`
+	Conflict   bool            `json:"conflict,omitempty"`
+}
+
+// SetManagement turns the management profile on or off (in the manager's
+// own override; it takes effect at the next start).
+func (s *Service) SetManagement(on bool, revision string) ManagementResult {
+	mg, err := s.m.SetManagement(on, revision)
+	r := ManagementResult{Management: mg}
+	if err != nil {
+		r.Error, r.Conflict = err.Error(), errors.Is(err, core.ErrConflict)
+	}
+	return r
+}
+
+// UninstallInfo is the uninstall dialog's data.
+func (s *Service) UninstallInfo(key string) (*core.UninstallInfo, error) {
+	return s.m.UninstallInfo(key)
+}
+
+// UninstallReply is what an uninstall did, with the list afterwards. Code
+// is self or management when it was refused before running anything.
+type UninstallReply struct {
+	*core.UninstallResult
+	List  []core.AppRow `json:"list,omitempty"`
+	Error string        `json:"error,omitempty"`
+	Code  string        `json:"code,omitempty"`
+}
+
+// Uninstall runs the host's flatpak uninstall (deleteData: with
+// --delete-data) and rescans.
+func (s *Service) Uninstall(key string, deleteData bool) UninstallReply {
+	r, err := s.m.Uninstall(context.Background(), key, deleteData)
+	rep := UninstallReply{UninstallResult: r}
+	switch {
+	case errors.Is(err, core.ErrSelf):
+		rep.Code = "self"
+	case errors.Is(err, core.ErrNoManagement):
+		rep.Code = "management"
+	}
+	if err != nil {
+		rep.Error = err.Error()
+		return rep
+	}
+	if r.Error != "" {
+		rep.Error = r.Error
+	}
+	rep.List = s.m.List()
+	return rep
 }

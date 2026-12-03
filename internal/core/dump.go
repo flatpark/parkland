@@ -1,9 +1,11 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
+	"time"
 )
 
 // Dump is what `--dump` prints: the data the window would show, for
@@ -21,6 +23,18 @@ type Dump struct {
 	PortalError    string             `json:"portal_error,omitempty"`
 	// App is the page of --app <id>; Global with --app global.
 	App *Detail `json:"app,omitempty"`
+	// Disk is the page's Disk tab (an AppDisk, or GlobalDisk for the
+	// global page), measured before printing; DiskError when it could not
+	// be finished.
+	Disk      any    `json:"disk,omitempty"`
+	DiskError string `json:"disk_error,omitempty"`
+}
+
+// DumpOptions say what else --dump collects.
+type DumpOptions struct {
+	// Disk measures the page's Disk tab and waits for it (with --app).
+	Disk    bool
+	Timeout time.Duration // for Disk; 0 means 30 minutes
 }
 
 // DumpInstallation is one installation looked in.
@@ -32,7 +46,10 @@ type DumpInstallation struct {
 
 // MakeDump collects the dump; app is "" (the list) or an app id, row key
 // or GlobalKey (that page).
-func (m *Manager) MakeDump(app string) (*Dump, error) {
+func (m *Manager) MakeDump(app string) (*Dump, error) { return m.MakeDumpWith(app, DumpOptions{}) }
+
+// MakeDumpWith is MakeDump with options.
+func (m *Manager) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
 	d := &Dump{InSandbox: m.env.InSandbox, FlatpakVersion: m.version, UserDir: m.paths.UserDir,
 		SystemDir: m.paths.SystemDir, SpawnConfig: m.spawn.Config, SpawnState: m.spawn.State,
 		Problems: m.Problems()}
@@ -52,6 +69,17 @@ func (m *Manager) MakeDump(app string) (*Dump, error) {
 		return nil, err
 	}
 	d.App = det
+	if o.Disk {
+		if o.Timeout == 0 {
+			o.Timeout = 30 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
+		defer cancel()
+		d.Disk, err = m.DiskNow(ctx, det.Key)
+		if err != nil {
+			d.DiskError = err.Error()
+		}
+	}
 	return d, nil
 }
 

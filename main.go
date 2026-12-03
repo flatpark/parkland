@@ -19,9 +19,12 @@ const usage = `FlatPark Manager (org.flatpark.Manager) %s
 Usage:
   org.flatpark.Manager [--app <id>]         open the window (on <id>'s page);
                                             a running window switches to it
-  org.flatpark.Manager --dump [--app <id>]  print what the window shows as JSON
+  org.flatpark.Manager --dump [--app <id>] [--no-disk]
+                                            print what the window shows as JSON
                                             (the app list, or one app's page;
-                                            --app global for the global page)
+                                            --app global for the global page;
+                                            a page's Disk tab is measured
+                                            first unless --no-disk)
   org.flatpark.Manager --version
 `
 
@@ -30,6 +33,7 @@ func main() {
 	fs.Usage = func() { fmt.Fprintf(os.Stderr, usage, version) }
 	app := fs.String("app", "", "")
 	dump := fs.Bool("dump", false, "")
+	noDisk := fs.Bool("no-disk", false, "")
 	showVersion := fs.Bool("version", false, "")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -45,7 +49,7 @@ func main() {
 	case *showVersion:
 		fmt.Println(version)
 	case *dump:
-		if err := runDump(*app); err != nil {
+		if err := runDump(*app, !*noDisk); err != nil {
 			fmt.Fprintln(os.Stderr, "org.flatpark.Manager:", err)
 			os.Exit(1)
 		}
@@ -70,10 +74,10 @@ func newManager() (*core.Manager, func()) {
 	return core.New(opts), func() { store.Close() }
 }
 
-func runDump(app string) error {
+func runDump(app string, disk bool) error {
 	m, done := newManager()
 	defer done()
-	d, err := m.MakeDump(app)
+	d, err := m.MakeDumpWith(app, core.DumpOptions{Disk: disk})
 	if err != nil {
 		return err
 	}
