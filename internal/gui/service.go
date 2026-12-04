@@ -35,8 +35,9 @@ type Service struct {
 	OpenURL func(string) error
 	// ConfigDir keeps Parkland's own state (intro-seen).
 	ConfigDir string
-	// OpenDirectory shows a directory in the file manager (the portal's
-	// OpenDirectory; tests replace it).
+	// OpenDirectory opens a directory in the file manager
+	// (portal.OpenDirectory; the window sets one that passes an activation
+	// token, tests replace it).
 	OpenDirectory func(string) error
 
 	mu    sync.Mutex
@@ -47,7 +48,7 @@ type Service struct {
 func NewService(p *core.Parkland, version, start string) *Service {
 	dir, _ := os.UserConfigDir()
 	s := &Service{p: p, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "parkland"),
-		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p) }}
+		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p, "") }}
 	s.SetStart(start)
 	return s
 }
