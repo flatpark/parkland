@@ -8,17 +8,23 @@
 </head>
 <body>
 <aside>
-  <div class="brand">
+  <div class="brand" style="--wails-draggable:drag">
     <img src="logo.svg" alt="">
     <span id="title"></span>
-    <button class="icon-btn" id="menu-btn" aria-haspopup="menu"></button>
+    <button class="icon-btn" id="menu-btn" aria-haspopup="menu" style="--wails-draggable:no-drag"></button>
   </div>
   <div class="search"><input id="q" type="search" autocomplete="off" spellcheck="false"></div>
   <div class="filters" id="filters"></div>
   <nav class="list" id="list" aria-label="apps"></nav>
   <div class="sys"><div class="row" id="global-btn" role="button" tabindex="0"></div></div>
 </aside>
-<main id="main"></main>
+<div class="content">
+  <header class="topbar" id="top" style="--wails-draggable:drag">
+    <span class="top-title" id="top-title"></span>
+    <button class="winclose" id="winclose" style="--wails-draggable:no-drag"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </header>
+  <main id="main"></main>
+</div>
 <dialog id="dlg"></dialog>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div id="toast" role="status"></div>

@@ -38,7 +38,10 @@ svg.ico { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: rou
 /* ── sidebar ─────────────────────────────────────────────────────────── */
 aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; }
-.brand { padding: 16px 10px 8px 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px;
+/* The brand row and the bar over the content are the window's title bar
+   (titlebar.go hides GTK's): both 46px high, as a GNOME header bar is, and
+   they drag the window (--wails-draggable). */
+.brand { height: 46px; flex: none; padding: 0 8px 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px;
   display: flex; gap: 8px; align-items: center; }
 .brand img { width: 24px; height: 24px; }
 .brand span { flex: 1; min-width: 0; }
@@ -115,8 +118,23 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .dot.mod { background: var(--warn); }
 
 /* ── main ────────────────────────────────────────────────────────────── */
-main { flex: 1; min-width: 0; overflow: auto; }
-.page { max-width: 960px; margin: 0 auto; padding: 24px 32px 64px; }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The bar over the content: flat until the page scrolls under it, then a
+   line, and the page's name once its heading has gone. */
+.topbar { height: 46px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
+  padding: 0 48px; border-bottom: 1px solid transparent; transition: border-color .15s; }
+.topbar.scrolled { border-bottom-color: var(--line); }
+.top-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  opacity: 0; transition: opacity .15s; }
+.topbar.titled .top-title { opacity: 1; }
+/* GNOME's close button: a round grey button with a cross. */
+.winclose { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
+  border: none; border-radius: 50%; display: grid; place-items: center; color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent); }
+.winclose:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.winclose:active { background: color-mix(in srgb, var(--text) 24%, transparent); }
+main { flex: 1; min-height: 0; overflow: auto; }
+.page { max-width: 960px; margin: 0 auto; padding: 4px 32px 64px; }
 .head { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
 .head > .ico { width: 52px; height: 52px; border-radius: 10px; }
 .head .grow { flex: 1; min-width: 220px; }

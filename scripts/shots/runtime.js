@@ -73,3 +73,4 @@ export const Call = {
 };
 export const Events = { On() {} };
 export const Clipboard = { SetText: async () => {} };
+export const Window = { Close: async () => {}, ToggleMaximise: async () => {} };

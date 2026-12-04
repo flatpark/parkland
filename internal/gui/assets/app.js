@@ -1,7 +1,7 @@
 // Parkland's page. All data and every change go through the Go
 // service (internal/gui.Service → internal/core); this file only lays it
 // out. Text is written in Chinese and translated by t() (i18n.js).
-import { Call, Events, Clipboard } from "/wails/runtime.js";
+import { Call, Events, Clipboard, Window } from "/wails/runtime.js";
 import { t, setLang, getLang, reason } from "./i18n.js";
 
 const S = "github.com/flatpark/parkland/internal/gui.Service.";
@@ -1365,6 +1365,27 @@ document.addEventListener("submit", (ev) => {
   }
 });
 
+// ---------- title bar ----------
+// GTK's title bar is hidden (titlebar.go): the brand row and the bar over
+// the content drag the window (--wails-draggable), a double click on them
+// maximises it, as on a GNOME header bar (Wails does that only on macOS),
+// and the bar has the close button. The bar gets a line once the page
+// scrolls under it, and the page's name once its heading has scrolled away.
+const draggable = (el) => getComputedStyle(el).getPropertyValue("--wails-draggable").trim() === "drag";
+function topBar() {
+  const main = $("#main"), top = $("#top"), h1 = main.querySelector("h1");
+  top.classList.toggle("scrolled", main.scrollTop > 0);
+  const gone = !!h1 && h1.getBoundingClientRect().bottom <= main.getBoundingClientRect().top;
+  if (gone) $("#top-title").textContent = h1.textContent;
+  top.classList.toggle("titled", gone);
+}
+$("#main").addEventListener("scroll", topBar, { passive: true });
+new MutationObserver(topBar).observe($("#main"), { childList: true });
+for (const bar of [$(".brand"), $("#top")]) {
+  bar.addEventListener("dblclick", (ev) => { if (draggable(ev.target)) Window.ToggleMaximise(); });
+}
+$("#winclose").addEventListener("click", () => Window.Close());
+
 $("#q").addEventListener("input", (ev) => { filter.q = ev.target.value; renderList(); });
 window.addEventListener("focus", refocus);
 Events.On("select", (ev) => { const key = ev.data; if (key) select(key); });
@@ -1378,6 +1399,8 @@ async function start() {
   $("#title").textContent = t("Parkland");
   $("#menu-btn").textContent = "⋯";
   $("#menu-btn").title = t("菜单");
+  $("#winclose").title = t("关闭");
+  $("#winclose").setAttribute("aria-label", t("关闭"));
   $("#q").placeholder = t("搜索应用");
   $("#global-btn").innerHTML = `<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>${esc(t("全局"))}</span>`;
   renderFilters();
