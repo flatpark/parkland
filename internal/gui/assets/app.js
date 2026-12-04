@@ -388,16 +388,17 @@ function globalPage(d) {
   let h = `<div class="page"><div class="head">${GLOBAL_TILE("gtile big")}<div class="grow"><h1>${esc(t("全局设置"))}</h1>
     <div class="meta">${esc(t("用户级全局 override, 作用于所有应用; 单个应用的设置优先于此。"))} <code>${esc(d.override_path)}</code></div></div>
     <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("恢复默认"))}</button></div></div>`;
-  h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"]], gtab);
+  const tabs = [["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"]];
+  if (d.spawn) tabs.push(["spawn", "flatpark-spawn"]);
+  h += tabsBar(tabs, gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
+  if (gtab === "spawn" && d.spawn) return h + spawnGlobalCard(d.spawn) + `</div>`;
   for (const e of d.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
   const sections = permSections(d, true);
-  if (d.spawn) sections.push(["spawn", "flatpark-spawn", 0]);
   sections.push(["system", t("系统级"), 0], ["effective", t("生效权限"), 0]);
   h += secnav(sections, true) + legend(true);
   h += groupsHTML(d.groups, true);
-  if (d.spawn && !onlyChanged) h += spawnGlobalCard(d.spawn);
   const s = d.system;
   let sys = `<div class="pad note">${esc(t("由管理员设置, 仅作用于系统级安装的应用。"))} <code>${esc(s.path)}</code></div>`;
   if (s.error) sys += `<div class="pad note err">${esc(s.error)}</div>`;
@@ -650,9 +651,13 @@ function addSpawn(kind) {
   return `<form class="add" data-spawnadd="${kind}"><input placeholder="${esc(t("名称"))}" spellcheck="false" ${busy ? "disabled" : ""}><button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
 }
 
+// spawnGlobalCard is the global flatpark-spawn tab. Without the extension
+// installed the settings do nothing: a note says so and it is greyed out.
 function spawnGlobalCard(p) {
-  const edit = p.editable && !busy;
-  let h = `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("文件不存在, 使用默认设置; 首次修改时创建"))})</span>`}
+  const edit = p.editable && p.installed && !busy;
+  let h = p.installed ? "" : `<div class="pad"><div class="banner">${esc(t("未安装 flatpark-spawn 扩展 (org.flatpark.Spawn), 此处设置不会生效。安装声明了该扩展的应用时会自动安装。"))}</div></div>`;
+  h += `<div class="${p.installed ? "" : "spawn-off"}">`;
+  h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("文件不存在, 使用默认设置; 首次修改时创建"))})</span>`}
     ${spawnMessage()}${spawnProblems(p)}</div>`;
   const none = `<span class="note">${esc(t("(空)"))}</span>`;
   h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>default</b> · ${esc(t("适用于有权限但未单独配置的应用"))}</div>${levelCards(p, p.default, edit)}</div>
@@ -664,7 +669,7 @@ function spawnGlobalCard(p) {
     <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
     <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
     <span>${esc(t("已单独配置的应用:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(无)"))}</span></div>
-    <div class="note">${esc(t("查找路径需在 config.yaml 中手动编辑。"))}</div></div>`;
+    <div class="note">${esc(t("查找路径需在 config.yaml 中手动编辑。"))}</div></div></div>`;
   return card("spawn", esc(t("flatpark-spawn 全局设置")), h, `<a data-open="spawn">${esc(t("文档"))}</a>`);
 }
 

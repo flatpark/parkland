@@ -166,7 +166,10 @@ type SpawnPanel struct {
 	Active   bool        `json:"active"`
 	Status   SpawnStatus `json:"status"`
 
-	// Global settings (the global page).
+	// Global settings (the global page). Installed: the extension
+	// (runtime/org.flatpark.Spawn) is deployed in some installation; without
+	// it the settings do nothing and the page shows them greyed out.
+	Installed         bool     `json:"installed"`
 	UseLoginShellPath bool     `json:"use_login_shell_path,omitempty"`
 	IncludePath       []string `json:"include_path,omitempty"`
 	ExcludePath       []string `json:"exclude_path,omitempty"`
@@ -269,6 +272,7 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 	s.fill(panel)
 	panel.Level = string(s.cfg.Default)
 	panel.Source = "default"
+	panel.Installed = p.spawnInstalled()
 	panel.UseLoginShellPath = s.cfg.UseLoginShellPath
 	panel.IncludePath, panel.ExcludePath = s.cfg.IncludePath, s.cfg.ExcludePath
 	panel.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)
@@ -279,6 +283,21 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 	}
 	slices.Sort(panel.Apps)
 	return panel
+}
+
+// spawnInstalled: some installation has the extension deployed
+// (runtime/org.flatpark.Spawn/<arch>/<branch>/active), as installing an app
+// that declares it pulls it in.
+func (p *Parkland) spawnInstalled() bool {
+	for _, in := range p.Installations() {
+		m, _ := filepath.Glob(filepath.Join(in.Path, "runtime", SpawnExtension, "*", "*", "active"))
+		for _, d := range m {
+			if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // RouteQuery asks where a command line would go. SandboxHas and HostHas
