@@ -1,10 +1,10 @@
 # Draft for registry/org.flatpark.Parkland/ in flatpark/flatpark: copy this
-# directory there as it is (see README.md, Release). The version, URLs and
+# directory there as it is at the first release. The version, URLs and
 # sha256 in the manifest and metainfo are placeholders until the first
 # release; the update job pins them from then on.
 id: org.flatpark.Parkland
 name: Parkland
-summary: Permissions of every installed Flatpak app, in one place
+summary: Flatpak permissions and apps, in one place
 website: https://github.com/flatpark/parkland
 source_url: https://github.com/flatpark/parkland
 build:
@@ -20,6 +20,7 @@ catalog:
   tags:
     - Permissions
     - Flatseal
+    - Warehouse
     - Sandbox
     - Override
 update:

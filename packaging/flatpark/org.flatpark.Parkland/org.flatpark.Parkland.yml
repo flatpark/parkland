@@ -9,10 +9,10 @@ command: org.flatpark.Parkland
 separate-locales: false
 build-options:
   no-debuginfo: true
-# The default profile of flatpark/parkland's DESIGN.md (自身权限): what
-# Flatseal has, without org.freedesktop.Flatpak. The management profile
-# (package management, second version) is not granted here: the user turns
-# it on in the app, which writes an override of its own.
+# The default profile: what Flatseal has, plus read-only views for the Disk
+# and About tabs, without org.freedesktop.Flatpak. The management profile
+# (uninstalling) is not granted here: the user turns it on in the app, which
+# writes --talk-name=org.freedesktop.Flatpak into its own user override.
 finish-args:
   - --share=ipc
   - --socket=wayland

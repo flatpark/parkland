@@ -8,11 +8,11 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 command: org.flatpark.Parkland
-# The default profile of DESIGN.md (自身权限): Flatseal's reach, without
-# org.freedesktop.Flatpak. Writing user overrides is itself a way out of the
-# sandbox (the app could grant itself anything), as it is for Flatseal; the
-# management profile of the second version is switched on by the user and
-# written as an override of the app's own.
+# The default profile: Flatseal's reach, without org.freedesktop.Flatpak.
+# Writing user overrides is itself a way out of the sandbox (the app could
+# grant itself anything), as it is for Flatseal; the management profile
+# (uninstalling) is switched on by the user and written as an override of
+# the app's own.
 finish-args:
   - --share=ipc
   - --socket=wayland
@@ -25,7 +25,7 @@ finish-args:
   - --filesystem=/var/lib/flatpak/app:ro
   # System overrides, shown read-only.
   - --filesystem=/var/lib/flatpak/overrides:ro
-  # Not --filesystem=xdg-run/.flatpak:ro (DESIGN.md): inside a sandbox that
+  # Not --filesystem=xdg-run/.flatpak:ro: inside a sandbox that
   # path is flatpak's symlink to the sandbox's own instance directory, and
   # bwrap refuses to start the app ("Can't mount on symlink destination").
   # Other apps' running instances cannot be seen from the default profile.
