@@ -9,8 +9,8 @@ command: org.flatpark.Parkland
 separate-locales: false
 build-options:
   no-debuginfo: true
-# The default profile: what Flatseal has, plus read-only views for the Disk
-# and About tabs, without org.freedesktop.Flatpak. The management profile
+# The default mode: what Flatseal has, plus read-only views for the Disk
+# and About tabs, without org.freedesktop.Flatpak. The management mode
 # (uninstalling, deleting) is not granted here: the user turns it on in the app, which
 # writes --talk-name=org.freedesktop.Flatpak into its own user override.
 finish-args:
@@ -36,9 +36,9 @@ finish-args:
   # permission store, as Flatseal reads and writes them.
   - --talk-name=org.freedesktop.impl.portal.PermissionStore
   # Disk and About tabs, read-only: app data in ~/.var/app (sizes,
-  # left-over data; deleting needs the management profile), runtimes
+  # left-over data; deleting needs the management mode), runtimes
   # (sizes, which apps use them), the remotes' AppStream catalogues (newer
-  # releases). The management profile (uninstalling) is not here: the user
+  # releases). The management mode (uninstalling) is not here: the user
   # turns it on, and the app writes --talk-name=org.freedesktop.Flatpak
   # into its own user override.
   - --filesystem=~/.var/app:ro

@@ -16,8 +16,8 @@ import (
 
 // Uninstalling an app (DESIGN.md, 卸载): the host's flatpak does it,
 // through `flatpak-spawn --host`, which needs the talk-name
-// org.freedesktop.Flatpak — the management profile. Parkland turns the
-// profile on by writing that talk-name into its own user override (the
+// org.freedesktop.Flatpak — the management mode. Parkland turns the
+// mode on by writing that talk-name into its own user override (the
 // same writer as every other edit); it takes effect when Parkland
 // restarts.
 
@@ -66,7 +66,7 @@ func UninstallCommand(a *installs.App, deleteData bool) []string {
 	return append(argv, InstallationFlag(a.Installation), a.Ref())
 }
 
-// Management is the state of the management profile.
+// Management is the state of the management mode.
 type Management struct {
 	// Active: the running Parkland has the talk-name (it can run host
 	// commands now).
@@ -76,7 +76,7 @@ type Management struct {
 	// by another layer).
 	Requested bool `json:"requested"`
 	// InSandbox: false when Parkland runs outside Flatpak (host commands
-	// then run directly, no profile needed).
+	// then run directly, no mode needed).
 	InSandbox bool `json:"in_sandbox"`
 	// OverridePath is Parkland's own user override.
 	OverridePath string `json:"override_path"`
@@ -117,7 +117,7 @@ func (p *Parkland) selfStack() *perms.Stack {
 	return perms.LoadStack(SelfID, meta, false, p.paths)
 }
 
-// Management says whether the management profile is on.
+// Management says whether the management mode is on.
 func (p *Parkland) Management() Management {
 	path := p.paths.UserAppOverridePath(SelfID)
 	mg := Management{InSandbox: p.env.InSandbox, OverridePath: path, Revision: fingerprint(path)}
@@ -134,7 +134,7 @@ func (p *Parkland) Management() Management {
 	return mg
 }
 
-// SetManagement turns the management profile on (the talk-name in the
+// SetManagement turns the management mode on (the talk-name in the
 // Parkland's own user override) or off (that entry deleted). revision is
 // Management.Revision as shown.
 func (p *Parkland) SetManagement(on bool, revision string) (Management, error) {
@@ -191,8 +191,8 @@ type UninstallInfo struct {
 var ErrSelf = errors.New("Parkland does not uninstall itself; use a software centre or flatpak uninstall")
 
 // ErrNoManagement: uninstalling, deleting and measuring on the host need
-// the management profile.
-var ErrNoManagement = errors.New("this needs the management profile (talk-name org.freedesktop.Flatpak)")
+// the management mode.
+var ErrNoManagement = errors.New("this needs management mode (talk-name org.freedesktop.Flatpak)")
 
 // UninstallInfo is the dialog's data; the data directory is measured in
 // the background (asked again while it runs).

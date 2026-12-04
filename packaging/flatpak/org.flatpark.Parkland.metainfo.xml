@@ -30,8 +30,8 @@
     </ul>
     <p>Open it on an app's page from a terminal or a link with <code>flatpak run org.flatpark.Parkland --app &lt;app-id&gt;</code>.</p>
     <p xml:lang="zh-Hans">从终端或链接直接打开某个应用的页面：<code>flatpak run org.flatpark.Parkland --app &lt;应用 id&gt;</code>。</p>
-    <p>Permissions: it reads the installed apps and runtimes (read-only), reads and writes your user overrides, reads system overrides, edits flatpark-spawn's configuration, reads and writes portal permissions in the permission store, and reads app data in ~/.var/app to measure it; the same reach as Flatseal. Writing overrides can give any app, this one included, any permission. Out of the box it does not get org.freedesktop.Flatpak and runs no command on the host; uninstalling apps, deleting app data and uninstalling unused runtimes need the management profile, which you turn on in the app and which adds that permission to Parkland's own override.</p>
-    <p xml:lang="zh-Hans">权限：读取已安装的应用和 runtime（只读）、读写你的用户级 override、读取系统级 override、编辑 flatpark-spawn 的配置、读写 permission store 里的门户权限、读取 ~/.var/app 里的应用数据以统计大小，与 Flatseal 相当。能写 override 就能给任何应用（包括它自己）任何权限。默认不拿 org.freedesktop.Flatpak，不在宿主上执行命令；卸载需要「管理档」，由你在应用里开启，它会把这项权限写进 Parkland 自己的 override。</p>
+    <p>Permissions: it reads the installed apps and runtimes (read-only), reads and writes your user overrides, reads system overrides, edits flatpark-spawn's configuration, reads and writes portal permissions in the permission store, and reads app data in ~/.var/app to measure it; the same reach as Flatseal. Writing overrides can give any app, this one included, any permission. Out of the box it does not get org.freedesktop.Flatpak and runs no command on the host; uninstalling apps, deleting app data and uninstalling unused runtimes need management mode, which you turn on in the app and which adds that permission to Parkland's own override.</p>
+    <p xml:lang="zh-Hans">权限：读取已安装的应用和 runtime（只读）、读写你的用户级 override、读取系统级 override、编辑 flatpark-spawn 的配置、读写 permission store 里的门户权限、读取 ~/.var/app 里的应用数据以统计大小，与 Flatseal 相当。能写 override 就能给任何应用（包括它自己）任何权限。默认不拿 org.freedesktop.Flatpak，不在宿主上执行命令；卸载需要「管理模式」，由你在应用里开启，它会把这项权限写进 Parkland 自己的 override。</p>
   </description>
   <launchable type="desktop-id">org.flatpark.Parkland.desktop</launchable>
   <categories>
@@ -82,6 +82,25 @@
   </screenshots>
   <!-- PLACEHOLDER: the first release's version and date. -->
   <releases>
+    <release version="0.2.0" date="2026-12-04">
+      <url>https://github.com/flatpark/parkland/releases/tag/v0.2.0</url>
+      <description>
+        <p>Disk clean-up, a GNOME-style title bar and a tidier page.</p>
+        <p xml:lang="zh-Hans">磁盘清理、GNOME 风格标题栏与界面整理。</p>
+        <ul>
+          <li>Delete an app's data or cache, left-over data and unused runtimes (in management mode).</li>
+          <li xml:lang="zh-Hans">可删除应用的数据或缓存、残留数据和未使用的 runtime（需开启管理模式）。</li>
+          <li>The window's title bar is drawn by the page, as a GNOME header bar.</li>
+          <li xml:lang="zh-Hans">标题栏改由页面绘制，与 GNOME 标题栏一致。</li>
+          <li>The open app stays in sight: highlighted in the list, its name and marks pinned while the page scrolls.</li>
+          <li xml:lang="zh-Hans">当前应用在列表中突出显示，页面滚动时名称和标签固定在顶栏。</li>
+          <li>Each app's remote at the right of its list row; a new icon for the global settings.</li>
+          <li xml:lang="zh-Hans">列表右侧统一显示应用来源 remote；全局设置换用新图标。</li>
+          <li>Plainer, more formal Chinese text throughout.</li>
+          <li xml:lang="zh-Hans">中文措辞全面改为简练正式的表述。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-01">
       <url>https://github.com/flatpark/parkland/releases/tag/v0.1.0</url>
     </release>

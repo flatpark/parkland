@@ -56,7 +56,7 @@ type Options struct {
 	// Run runs host commands (uninstall); nil: ExecRunner.
 	Run Runner
 	// SelfInfo is the sandbox's own info file (default /.flatpak-info),
-	// read for the management profile.
+	// read for the management mode.
 	SelfInfo string
 }
 

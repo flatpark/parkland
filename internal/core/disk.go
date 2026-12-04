@@ -18,7 +18,7 @@ import (
 // and kept for the session; a page asks again while something is running
 // and shows the running totals. Deleting (data, caches, left-over data,
 // unused runtimes) and measuring what Parkland cannot read go through the
-// host and need the management profile (manage.go).
+// host and need the management mode (manage.go).
 
 // Measured is one measured path.
 type Measured struct {
@@ -70,7 +70,7 @@ type AppDisk struct {
 	// directories are their default names.
 	UserDirsGuessed bool `json:"user_dirs_guessed,omitempty"`
 	Running         bool `json:"running"`
-	// Management is the profile the page's delete actions need.
+	// Management is the mode the page's delete actions need.
 	Management Management `json:"management"`
 	// Self: Parkland's own page (its data is not deleted from here).
 	Self bool `json:"self,omitempty"`
@@ -95,7 +95,7 @@ type AccessRow struct {
 	Prov    Prov   `json:"prov"`
 	diskuse.Target
 	// Readable: Parkland can read it (and so measure it); otherwise
-	// measuring needs the management profile.
+	// measuring needs the management mode.
 	Readable bool `json:"readable"`
 	// Auto: measured without asking (readable, and not the whole home).
 	Auto    bool      `json:"auto,omitempty"`
@@ -115,7 +115,7 @@ type GlobalDisk struct {
 	Uncertain []string     `json:"uncertain,omitempty"`
 	Runtimes  []RuntimeRow `json:"runtimes"`
 	Running   bool         `json:"running"`
-	// Management is the profile the page's delete actions need.
+	// Management is the mode the page's delete actions need.
 	Management Management `json:"management"`
 }
 

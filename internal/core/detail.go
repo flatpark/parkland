@@ -287,7 +287,7 @@ func buildGroups(s *perms.Stack, version string, mode pageMode) []Group {
 		if len(vals) == 0 {
 			continue
 		}
-		id, label := "a11y-bus", Text{"Accessibility bus names", "无障碍总线名字"}
+		id, label := "a11y-bus", Text{"Accessibility bus names", "无障碍总线名称"}
 		if kind == perms.KindPolicy {
 			id, label = "policy", Text{"Generic policies", "通用策略 ([Policy …])"}
 		}

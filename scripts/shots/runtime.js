@@ -52,7 +52,7 @@ const handlers = {
   async OpenDir() {},
   async Management() { return { active: false, requested: false, in_sandbox: true, revision: "" }; },
   async SetManagement() { return { management: { active: false, requested: true, in_sandbox: true, restart: true } }; },
-  // The uninstall dialog without the management profile (nothing runs).
+  // The uninstall dialog without the management mode (nothing runs).
   async UninstallInfo(key) {
     const d = await dump(key), a = d.app.app;
     return { key, id: a.id, name: a.name, ref: d.app.about.ref, installation: a.installation, install_kind: a.install_kind,
