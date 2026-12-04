@@ -49,7 +49,6 @@ const REASONS = {
 };
 
 export const EN = {
-  "FlatPark 管家": "FlatPark Manager",
   "菜单": "Menu",
   "搜索应用": "Search apps",
   "全局": "Global",
@@ -151,8 +150,8 @@ export const EN = {
   // spawn
   "生效级别": "Level in force",
   "没有单独配置, 用全局 default": "not configured for this app: the global default",
-  "config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。":
-    "config.yaml has keys this version does not know, probably written by a newer flatpark-spawn; please update FlatPark Manager.",
+  "config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 Parkland 。":
+    "config.yaml has keys this version does not know, probably written by a newer flatpark-spawn; please update Parkland.",
   "配置有错误, 宿主侧按 explicit 运行。": "The file has an error; the host side runs at level explicit.",
   "配置有错误, 宿主侧按缺省设置运行。": "The file has an error; the host side runs with the defaults.",
   "宿主侧上次运行: {0} (flatpark-spawn {1}, 级别 {2})": "Host side last ran: {0} (flatpark-spawn {1}, level {2})",
@@ -193,7 +192,7 @@ export const EN = {
   "单独配置的应用:": "Apps with an entry:",
 
   // intro
-  "欢迎使用 FlatPark 管家": "Welcome to FlatPark Manager",
+  "欢迎使用 Parkland": "Welcome to Parkland",
   "这里管所有已安装应用的权限, 不分来源 (Flathub、FlatPark、其他 remote、本地安装包)。改动立即写入你的用户级 override, 和 flatpak override 写出的完全一样; 应用下次启动时生效。":
     "This manages the permissions of every installed app, from any source (Flathub, FlatPark, other remotes, local bundles). Changes go straight into your user override, exactly as flatpak override writes it, and apply the next time the app starts.",
   "权限的光谱": "The spectrum of permissions",
@@ -290,9 +289,9 @@ export const EN = {
   "{0} 正在运行; flatpak 允许卸载, 它要退出后才真正消失。": "{0} is running; flatpak uninstalls it anyway, and it is really gone once it quits.",
   "{0} 正在运行, 要等它退出后才真正消失。": "{0} is running; it is really gone once it quits.",
   "FlatPark 建议": "Suggested by FlatPark",
-  "FlatPark 管家不能卸载自己; 请用软件中心或 flatpak uninstall。": "FlatPark Manager does not uninstall itself; use a software centre or flatpak uninstall.",
-  "FlatPark 管家会把级别设为所选的一级, 并在 {0} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。": "FlatPark Manager sets the chosen level and adds --talk-name=org.freedesktop.Flatpak to the override of {0}; setting it back to off takes that away again.",
-  "FlatPark 管家自己读不到这个路径": "FlatPark Manager cannot read this path itself",
+  "Parkland 不能卸载自己; 请用软件中心或 flatpak uninstall。": "Parkland does not uninstall itself; use a software centre or flatpak uninstall.",
+  "Parkland 会把级别设为所选的一级, 并在 {0} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。": "Parkland sets the chosen level and adds --talk-name=org.freedesktop.Flatpak to the override of {0}; setting it back to off takes that away again.",
+  "Parkland 自己读不到这个路径": "Parkland cannot read this path itself",
   "metainfo 里没有描述。": "The metainfo has no description.",
   "metainfo 里没有更新记录。": "The metainfo lists no releases.",
   "remote {0} 上有比已安装的 {1} 更新的版本。": "The remote {0} has a newer version than the installed {1}.",
@@ -329,7 +328,7 @@ export const EN = {
   "已复制": "Copied",
   "已安装": "installed",
   "已生效": "in effect",
-  "已经开启, 重启 FlatPark 管家后生效。": "Turned on; it takes effect when FlatPark Manager restarts.",
+  "已经开启, 重启 Parkland 后生效。": "Turned on; it takes effect when Parkland restarts.",
   "帮助": "Help",
   "常见问题": "FAQ",
   "应用数据 (~/.var/app)": "App data (~/.var/app)",
@@ -379,16 +378,16 @@ export const EN = {
   "源码": "Source code",
   "点一行打开那个应用的磁盘页。": "Click a row to open that app's Disk tab.",
   "状态": "Status",
-  "现在用于卸载应用; 重启 FlatPark 管家后生效, 随时可以在这个菜单里关掉。": "It is used for uninstalling apps; it takes effect when FlatPark Manager restarts, and this menu turns it off again.",
+  "现在用于卸载应用; 重启 Parkland 后生效, 随时可以在这个菜单里关掉。": "It is used for uninstalling apps; it takes effect when Parkland restarts, and this menu turns it off again.",
   "用户安装": "user installation",
   "由 {0} 提供, 这里关不掉。": "Given by {0}; it cannot be turned off here.",
   "磁盘": "Disk",
   "筛选": "Filter",
-  "管理档已关闭, 重启 FlatPark 管家后生效。": "Management profile turned off; it takes effect when FlatPark Manager restarts.",
+  "管理档已关闭, 重启 Parkland 后生效。": "Management profile turned off; it takes effect when Parkland restarts.",
   "管理档已开启: 本应用能在宿主上执行命令": "Management profile on: this app can run commands on the host",
-  "管理档已开启, 重启 FlatPark 管家后生效。": "Management profile turned on; it takes effect when FlatPark Manager restarts.",
-  "管理档的改动在重启 FlatPark 管家后生效": "The change of the management profile takes effect when FlatPark Manager restarts",
-  "管理档给 FlatPark 管家加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。": "The management profile gives FlatPark Manager --talk-name=org.freedesktop.Flatpak, in its own override. With it on, this app can run commands on the host.",
+  "管理档已开启, 重启 Parkland 后生效。": "Management profile turned on; it takes effect when Parkland restarts.",
+  "管理档的改动在重启 Parkland 后生效": "The change of the management profile takes effect when Parkland restarts",
+  "管理档给 Parkland 加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。": "The management profile gives Parkland --talk-name=org.freedesktop.Flatpak, in its own override. With it on, this app can run commands on the host.",
   "系统安装": "system installation",
   "系统安装: 宿主会弹出管理员认证。": "System installation: the host asks for an administrator's password.",
   "系统级 override": "a system override",

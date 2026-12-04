@@ -1,8 +1,8 @@
 package core
 
 import (
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/portal"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/portal"
 )
 
 // PortalPanel is an app's portal permissions.
@@ -18,46 +18,46 @@ type PortalRow struct {
 	State portal.State `json:"state"`
 }
 
-func (m *Manager) portalPanel(appID string) *PortalPanel {
-	if m.portals == nil {
-		return &PortalPanel{Error: m.portalErr.Error()}
+func (p *Parkland) portalPanel(appID string) *PortalPanel {
+	if p.portals == nil {
+		return &PortalPanel{Error: p.portalErr.Error()}
 	}
-	all, err := m.portals.All()
+	all, err := p.portals.All()
 	if err != nil {
 		return &PortalPanel{Error: err.Error()}
 	}
-	p := &PortalPanel{}
+	panel := &PortalPanel{}
 	for i, st := range portal.StatesOf(all, appID) {
-		p.Rows = append(p.Rows, PortalRow{Portal: portal.Portals[i], State: st})
+		panel.Rows = append(panel.Rows, PortalRow{Portal: portal.Portals[i], State: st})
 	}
-	return p
+	return panel
 }
 
 // SetPortal stores one portal value (portal.Yes, No or Unset) for an app
 // and returns the panel read back.
-func (m *Manager) SetPortal(key, portalID, value string) (*PortalPanel, error) {
-	a, err := m.find(key)
+func (p *Parkland) SetPortal(key, portalID, value string) (*PortalPanel, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
-	if m.portals == nil {
-		return nil, m.portalErr
+	if p.portals == nil {
+		return nil, p.portalErr
 	}
-	if err := m.portals.Set(a.ID, portalID, value); err != nil {
-		return m.portalPanel(a.ID), err
+	if err := p.portals.Set(a.ID, portalID, value); err != nil {
+		return p.portalPanel(a.ID), err
 	}
-	return m.portalPanel(a.ID), nil
+	return p.portalPanel(a.ID), nil
 }
 
 // RunningKnown reports whether other apps' running instances can be seen.
 // Inside a sandbox $XDG_RUNTIME_DIR/.flatpak is flatpak's link to the
 // sandbox's own instance directory, and the host's cannot be mounted
 // there, so there they cannot.
-func (m *Manager) RunningKnown() bool { return !m.env.InSandbox }
+func (p *Parkland) RunningKnown() bool { return !p.env.InSandbox }
 
-func (m *Manager) runningApps() (map[string]bool, []installs.Problem) {
-	if !m.RunningKnown() {
+func (p *Parkland) runningApps() (map[string]bool, []installs.Problem) {
+	if !p.RunningKnown() {
 		return map[string]bool{}, nil
 	}
-	return installs.RunningApps(m.env)
+	return installs.RunningApps(p.env)
 }

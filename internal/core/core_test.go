@@ -11,9 +11,9 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/portal"
+	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/portal"
 )
 
 const plainMeta = `[Application]
@@ -92,7 +92,7 @@ func (s *mapStore) Set(app, id, v string) error {
 
 type fixture struct {
 	fp    *flatpaktest.Env
-	m     *Manager
+	p     *Parkland
 	spawn spawnconf.Paths
 	store *mapStore
 }
@@ -114,11 +114,11 @@ func newFixture(t *testing.T) *fixture {
 	spawn := spawnconf.Paths{Config: filepath.Join(fp.Root, "spawn", "config.yaml"),
 		State: filepath.Join(fp.Root, "spawn-state")}
 	store := &mapStore{m: map[string]map[string][]string{}}
-	m := New(Options{
+	p := New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
 		FlatpakVersion: "1.18.6", Portals: store, Spawn: &spawn, Languages: []string{"zh_CN", "zh", "C"},
 	})
-	return &fixture{fp: fp, m: m, spawn: spawn, store: store}
+	return &fixture{fp: fp, p: p, spawn: spawn, store: store}
 }
 
 // check compares a page's effective permissions with flatpak's.
@@ -156,7 +156,7 @@ func findValue(d *Detail, entry, name string) *Value {
 
 func TestList(t *testing.T) {
 	f := newFixture(t)
-	rows := f.m.List()
+	rows := f.p.List()
 	var keys []string
 	for _, r := range rows {
 		keys = append(keys, r.Key)
@@ -185,8 +185,8 @@ func TestList(t *testing.T) {
 			t.Errorf("%s: no origin", r.Key)
 		}
 	}
-	if f.m.Resolve("org.example.Sys") != "user/org.example.Sys" {
-		t.Errorf("an app id resolves to %q, want the user installation first", f.m.Resolve("org.example.Sys"))
+	if f.p.Resolve("org.example.Sys") != "user/org.example.Sys" {
+		t.Errorf("an app id resolves to %q, want the user installation first", f.p.Resolve("org.example.Sys"))
 	}
 }
 
@@ -212,7 +212,7 @@ func TestIsFlatPark(t *testing.T) {
 func TestEditsMatchFlatpak(t *testing.T) {
 	f := newFixture(t)
 	key := "user/org.example.Plain"
-	d, err := f.m.Detail(key)
+	d, err := f.p.Detail(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestEditsMatchFlatpak(t *testing.T) {
 	apply := func(e Edit) *Detail {
 		t.Helper()
 		e.Revision = d.Revision
-		nd, err := f.m.Apply(key, e)
+		nd, err := f.p.Apply(key, e)
 		if err != nil {
 			t.Fatalf("%+v: %v", e, err)
 		}
@@ -299,7 +299,7 @@ func TestEditsMatchFlatpak(t *testing.T) {
 	apply(Edit{Op: "toggle", Entry: "share:network", On: false})
 
 	// Refused: the page shows the disk's state with the error.
-	if _, err := f.m.Apply(key, Edit{Op: "revoke", Entry: "persistent", Name: ".plain", Revision: d.Revision}); err == nil {
+	if _, err := f.p.Apply(key, Edit{Op: "revoke", Entry: "persistent", Name: ".plain", Revision: d.Revision}); err == nil {
 		t.Error("revoking a manifest persistent path succeeded")
 	} else {
 		var ee *EditError
@@ -307,11 +307,11 @@ func TestEditsMatchFlatpak(t *testing.T) {
 			t.Errorf("error without a page: %v", err)
 		}
 	}
-	if _, err := f.m.Apply(key, Edit{Op: "add", Entry: "filesystem:other", Value: "../x", Revision: d.Revision}); err == nil {
+	if _, err := f.p.Apply(key, Edit{Op: "add", Entry: "filesystem:other", Value: "../x", Revision: d.Revision}); err == nil {
 		t.Error("invalid path accepted")
 	}
 
-	d, err = f.m.Reset(key)
+	d, err = f.p.Reset(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,8 +325,8 @@ func TestSystemAppAndGlobal(t *testing.T) {
 	f := newFixture(t)
 	f.fp.Override(t, true, "org.example.Sys", nil, "--socket=cups")
 	f.fp.Override(t, true, "", nil, "--filesystem=xdg-documents")
-	f.m.Rescan()
-	d, err := f.m.Detail("system/org.example.Sys")
+	f.p.Rescan()
+	d, err := f.p.Detail("system/org.example.Sys")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestSystemAppAndGlobal(t *testing.T) {
 	if !d.SystemOverride {
 		t.Error("system override not flagged")
 	}
-	nd, err := f.m.Apply(d.Key, Edit{Op: "toggle", Entry: "socket:cups", On: false, Revision: d.Revision})
+	nd, err := f.p.Apply(d.Key, Edit{Op: "toggle", Entry: "socket:cups", On: false, Revision: d.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,24 +346,24 @@ func TestSystemAppAndGlobal(t *testing.T) {
 		t.Error("the system override was touched")
 	}
 
-	g, err := f.m.Detail(GlobalKey)
+	g, err := f.p.Detail(GlobalKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !g.System.Exists || findValue(&Detail{Groups: g.System.Groups}, "filesystem:other", "xdg-documents") == nil {
 		t.Errorf("system global not shown: %+v", g.System)
 	}
-	g, err = f.m.Apply(GlobalKey, Edit{Op: "toggle", Entry: "device:dri", On: true, Revision: g.Revision})
+	g, err = f.p.Apply(GlobalKey, Edit{Op: "toggle", Entry: "device:dri", On: true, Revision: g.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := f.fp.Override(t, false, "", nil, "--device=dri")
-	got, _ := os.ReadFile(f.m.Paths().UserAppOverridePath(""))
+	got, _ := os.ReadFile(f.p.Paths().UserAppOverridePath(""))
 	if string(got) != string(want) {
 		t.Errorf("global override\n%s\nflatpak writes\n%s", got, want)
 	}
 	// The user's global override reaches every app.
-	pd, _ := f.m.Detail("user/org.example.Plain")
+	pd, _ := f.p.Detail("user/org.example.Plain")
 	if r := findRow(pd, "device:dri"); r.Prov.Source != "manifest" {
 		t.Logf("dri source %q", r.Prov.Source)
 	}
@@ -373,17 +373,17 @@ func TestSystemAppAndGlobal(t *testing.T) {
 func TestConflict(t *testing.T) {
 	f := newFixture(t)
 	key := "user/org.example.Plain"
-	d, _ := f.m.Detail(key)
-	if ch := f.m.Changed(key); len(ch) != 0 {
+	d, _ := f.p.Detail(key)
+	if ch := f.p.Changed(key); len(ch) != 0 {
 		t.Errorf("changed before anything happened: %v", ch)
 	}
 	// Someone runs flatpak override meanwhile.
 	f.fp.Override(t, false, "org.example.Plain", nil, "--nosocket=wayland")
-	if ch := f.m.Changed(key); !slices.Contains(ch, d.OverridePath) {
+	if ch := f.p.Changed(key); !slices.Contains(ch, d.OverridePath) {
 		t.Errorf("Changed = %v", ch)
 	}
 	before, _ := os.ReadFile(d.OverridePath)
-	nd, err := f.m.Apply(key, Edit{Op: "toggle", Entry: "device:kvm", On: true, Revision: d.Revision})
+	nd, err := f.p.Apply(key, Edit{Op: "toggle", Entry: "device:kvm", On: true, Revision: d.Revision})
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale edit: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestConflict(t *testing.T) {
 	if nd == nil || findRow(nd, "socket:wayland").On {
 		t.Error("the page returned is not the disk's")
 	}
-	if ch := f.m.Changed(key); len(ch) != 0 {
+	if ch := f.p.Changed(key); len(ch) != 0 {
 		t.Errorf("still changed after reload: %v", ch)
 	}
 }
@@ -402,16 +402,16 @@ func TestConflict(t *testing.T) {
 func TestPortalPanel(t *testing.T) {
 	f := newFixture(t)
 	f.store.m["camera"] = map[string][]string{"org.example.Plain": {"no"}}
-	d, _ := f.m.Detail("user/org.example.Plain")
+	d, _ := f.p.Detail("user/org.example.Plain")
 	if d.Portals == nil || len(d.Portals.Rows) != 6 || d.Portals.Rows[4].State.Value != portal.No {
 		t.Fatalf("portals: %+v", d.Portals)
 	}
-	p, err := f.m.SetPortal(d.Key, "location", portal.Yes)
-	if err != nil || p.Rows[5].State.Value != portal.Yes {
-		t.Errorf("location: %+v %v", p, err)
+	panel, err := f.p.SetPortal(d.Key, "location", portal.Yes)
+	if err != nil || panel.Rows[5].State.Value != portal.Yes {
+		t.Errorf("location: %+v %v", panel, err)
 	}
-	m := New(Options{Env: f.m.env, FlatpakVersion: "1.18.6", Spawn: &f.spawn, PortalError: errors.New("down")})
-	d, _ = m.Detail("user/org.example.Plain")
+	p := New(Options{Env: f.p.env, FlatpakVersion: "1.18.6", Spawn: &f.spawn, PortalError: errors.New("down")})
+	d, _ = p.Detail("user/org.example.Plain")
 	if d.Portals.Error != "down" {
 		t.Errorf("portal error: %+v", d.Portals)
 	}
@@ -419,7 +419,7 @@ func TestPortalPanel(t *testing.T) {
 
 func TestSpawnPanel(t *testing.T) {
 	f := newFixture(t)
-	if d, _ := f.m.Detail("user/org.example.Spawned"); d.Spawn == nil || d.Spawn.Suggested == nil ||
+	if d, _ := f.p.Detail("user/org.example.Spawned"); d.Spawn == nil || d.Spawn.Suggested == nil ||
 		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note.Zh == "" {
 		t.Errorf("suggestion %+v", d.Spawn)
 	}
@@ -440,11 +440,11 @@ apps:
 "config_error":"","shims":[{"name":"nvim","path":"/usr/bin/nvim"},{"name":"fd","missing":true}],
 "forward":[{"name":"git","path":"/usr/bin/git"}]}`), 0o644)
 
-	d, err := f.m.Detail("user/org.example.Spawned")
+	d, err := f.p.Detail("user/org.example.Spawned")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeDumps(t, f.m, "org.example.Spawned", "org.example.Plain", "system/org.example.Sys", GlobalKey)
+	writeDumps(t, f.p, "org.example.Spawned", "org.example.Plain", "system/org.example.Sys", GlobalKey)
 	p := d.Spawn
 	if p == nil {
 		t.Fatal("no spawn panel")
@@ -496,7 +496,7 @@ apps:
 		{RouteQuery{Command: "git status", Level: "off"}, "sandbox", spawnconf.ReasonOff},
 		{RouteQuery{Command: "./run"}, "sandbox", spawnconf.ReasonRelative},
 	} {
-		r, err := f.m.Route(d.Key, c.q)
+		r, err := f.p.Route(d.Key, c.q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -507,11 +507,11 @@ apps:
 
 	// Without the permission, an app-level level is a mismatch.
 	f.fp.Override(t, false, "org.example.Spawned", nil, "--no-talk-name=org.freedesktop.Flatpak")
-	d, _ = f.m.Detail(d.Key)
+	d, _ = f.p.Detail(d.Key)
 	if d.Spawn.TalkName || !d.Spawn.Mismatch || d.Spawn.Active {
 		t.Errorf("without talk-name: %+v", d.Spawn)
 	}
-	for _, r := range f.m.List() {
+	for _, r := range f.p.List() {
 		if r.ID == "org.example.Spawned" && !slices.Contains(r.Warnings, "spawn-talk-name") {
 			t.Errorf("list row lacks the warning: %+v", r)
 		}
@@ -519,11 +519,11 @@ apps:
 
 	// A key a newer flatpark-spawn writes: read-only, with the hint.
 	os.WriteFile(f.spawn.Config, []byte("default: listed\nfuture_key: 1\n"), 0o644)
-	d, _ = f.m.Detail(d.Key)
+	d, _ = f.p.Detail(d.Key)
 	if !d.Spawn.Newer || len(d.Spawn.Problems) == 0 || !d.Spawn.Strict || d.Spawn.Editable {
 		t.Errorf("newer config: %+v", d.Spawn)
 	}
-	g, _ := f.m.Detail(GlobalKey)
+	g, _ := f.p.Detail(GlobalKey)
 	if g.Spawn == nil || g.Spawn.Editable {
 		t.Errorf("global spawn: %+v", g.Spawn)
 	}
@@ -545,15 +545,15 @@ func TestSplitCommand(t *testing.T) {
 
 func TestDump(t *testing.T) {
 	f := newFixture(t)
-	d, err := f.m.MakeDump("")
+	d, err := f.p.MakeDump("")
 	if err != nil || len(d.Apps) != 4 || len(d.Installations) < 2 {
 		t.Fatalf("dump: %+v %v", d, err)
 	}
-	d, err = f.m.MakeDump("org.example.Plain")
+	d, err = f.p.MakeDump("org.example.Plain")
 	if err != nil || d.App == nil || d.App.Key != "user/org.example.Plain" {
 		t.Fatalf("dump --app: %+v %v", d, err)
 	}
-	if _, err := f.m.MakeDump("org.example.Missing"); err == nil {
+	if _, err := f.p.MakeDump("org.example.Missing"); err == nil {
 		t.Error("dump of a missing app succeeded")
 	}
 	var sb strings.Builder
@@ -565,13 +565,13 @@ func TestDump(t *testing.T) {
 // writeDumps writes --dump output of the fixture to $FPM_DUMP_DIR, for
 // scripts/smoke-page.mjs (pages the host may not have, such as a spawn
 // panel).
-func writeDumps(t *testing.T, m *Manager, keys ...string) {
+func writeDumps(t *testing.T, p *Parkland, keys ...string) {
 	dir := os.Getenv("FPM_DUMP_DIR")
 	if dir == "" {
 		return
 	}
 	write := func(name, app string) {
-		d, err := m.MakeDumpWith(app, DumpOptions{Disk: app != ""})
+		d, err := p.MakeDumpWith(app, DumpOptions{Disk: app != ""})
 		if err != nil {
 			t.Fatal(err)
 		}

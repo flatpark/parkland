@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/flatpaktest"
 )
 
 const optID = "org.example.Options"
@@ -75,7 +75,7 @@ func optFixture(t *testing.T) *fixture {
 		Files:   map[string]string{"files/share/metainfo/" + optID + ".metainfo.xml": optMetainfo}}, false)
 	// The network comes from the user's global override, a layer below.
 	f.fp.Override(t, false, "", nil, "--share=network")
-	f.m.Rescan()
+	f.p.Rescan()
 	return f
 }
 
@@ -99,7 +99,7 @@ func option(d *Detail, slug string) OptionRow {
 func TestOptions(t *testing.T) {
 	f := optFixture(t)
 	over := f.fp.OverridePath(optID, false)
-	d, err := f.m.Detail(optKey)
+	d, err := f.p.Detail(optKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestOptions(t *testing.T) {
 	}
 
 	// On: the flag goes into the user override, as flatpak override writes it.
-	d, err = f.m.SetOption(optKey, "speech", true, d.Revision)
+	d, err = f.p.SetOption(optKey, "speech", true, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,10 +136,10 @@ func TestOptions(t *testing.T) {
 	if wantFile := f.fp.Override(t, false, optID, nil, "--socket=pulseaudio"); string(data) != string(wantFile) {
 		t.Errorf("override\n%s\nflatpak writes\n%s", data, wantFile)
 	}
-	d, _ = f.m.Detail(optKey)
+	d, _ = f.p.Detail(optKey)
 
 	// Off: the entry is deleted again (no --nosocket).
-	d, err = f.m.SetOption(optKey, "speech", false, d.Revision)
+	d, err = f.p.SetOption(optKey, "speech", false, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestOptions(t *testing.T) {
 	}
 
 	// Two flags at once; a wider grant made by hand still counts as on.
-	d, err = f.m.SetOption(optKey, "games", true, d.Revision)
+	d, err = f.p.SetOption(optKey, "games", true, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,11 +160,11 @@ func TestOptions(t *testing.T) {
 		t.Errorf("games on: %s", data)
 	}
 	f.fp.Override(t, false, optID, data, "--filesystem=~/Games")
-	d, _ = f.m.Detail(optKey)
+	d, _ = f.p.Detail(optKey)
 	if option(d, "games").State != "on" {
 		t.Errorf("rw covers ro: %+v", option(d, "games"))
 	}
-	d, err = f.m.SetOption(optKey, "games", false, d.Revision)
+	d, err = f.p.SetOption(optKey, "games", false, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestOptions(t *testing.T) {
 
 	// Partial: on adds only what is missing; off deletes only that, and the
 	// global override's network stays.
-	d, err = f.m.SetOption(optKey, "print", true, d.Revision)
+	d, err = f.p.SetOption(optKey, "print", true, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestOptions(t *testing.T) {
 	if option(d, "print").State != "on" || strings.Contains(string(data), "network") || !strings.Contains(string(data), "cups") {
 		t.Errorf("print on: %s", data)
 	}
-	d, err = f.m.SetOption(optKey, "print", false, d.Revision)
+	d, err = f.p.SetOption(optKey, "print", false, d.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestOptions(t *testing.T) {
 
 	// Given below: cannot be turned off here, nothing is written.
 	before, _ := os.ReadFile(over)
-	d2, err := f.m.SetOption(optKey, "net", false, d.Revision)
+	d2, err := f.p.SetOption(optKey, "net", false, d.Revision)
 	if !errors.Is(err, ErrProvidedBelow) || d2 == nil || option(d2, "net").State != "on" {
 		t.Errorf("net off: %v", err)
 	}
@@ -205,21 +205,21 @@ func TestOptions(t *testing.T) {
 
 	// Stale page, invalid suggestion, unknown slug.
 	f.fp.Override(t, false, optID, before, "--socket=x11")
-	if _, err := f.m.SetOption(optKey, "speech", true, d.Revision); !errors.Is(err, ErrConflict) {
+	if _, err := f.p.SetOption(optKey, "speech", true, d.Revision); !errors.Is(err, ErrConflict) {
 		t.Errorf("stale page: %v", err)
 	}
-	d, _ = f.m.Detail(optKey)
-	if _, err := f.m.SetOption(optKey, "broken", true, d.Revision); err == nil || !strings.Contains(err.Error(), "telepathy") {
+	d, _ = f.p.Detail(optKey)
+	if _, err := f.p.SetOption(optKey, "broken", true, d.Revision); err == nil || !strings.Contains(err.Error(), "telepathy") {
 		t.Errorf("broken: %v", err)
 	}
-	if _, err := f.m.SetOption(optKey, "nope", true, d.Revision); err == nil {
+	if _, err := f.p.SetOption(optKey, "nope", true, d.Revision); err == nil {
 		t.Error("unknown slug")
 	}
 }
 
 func TestAbout(t *testing.T) {
 	f := optFixture(t)
-	d, err := f.m.Detail(optKey)
+	d, err := f.p.Detail(optKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestAbout(t *testing.T) {
 <release version="1.3.0" timestamp="1796169600"><description><p>Printers.</p></description></release>
 <release version="1.2.0" timestamp="1795651200"/></releases>
 <bundle type="flatpak">app/`+optID+`/x86_64/stable</bundle></component></components>`), 0o644)
-	d, _ = f.m.Detail(optKey)
+	d, _ = f.p.Detail(optKey)
 	if a := d.About; len(a.Newer) != 1 || a.Newer[0].Version != "1.3.0" || a.Newer[0].Description.En[0].Text != "Printers." {
 		t.Errorf("newer %+v", a.Newer)
 	}

@@ -10,9 +10,9 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/appinfo"
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/appinfo"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // The flatpark-spawn panel: what spawnconf reads from config.yaml and the
@@ -28,8 +28,8 @@ type spawnState struct {
 	err    error
 }
 
-func (m *Manager) loadSpawn() spawnState {
-	c, exists, stamp, err := spawnconf.LoadStamp(m.spawn.Config, m.env.Home)
+func (p *Parkland) loadSpawn() spawnState {
+	c, exists, stamp, err := spawnconf.LoadStamp(p.spawn.Config, p.env.Home)
 	return spawnState{cfg: c, exists: exists, stamp: stamp, err: err}
 }
 
@@ -129,7 +129,7 @@ type SpawnPanel struct {
 	ConfigExists bool   `json:"config_exists"`
 	// Problems: the file cannot be used (with lines); the agent then runs
 	// the defaults, or explicit when Strict. Newer: an unknown key, as a
-	// newer flatpark-spawn would write: update the manager.
+	// newer flatpark-spawn would write: update Parkland.
 	Problems []string `json:"problems,omitempty"`
 	Strict   bool     `json:"strict,omitempty"`
 	Newer    bool     `json:"newer,omitempty"`
@@ -196,29 +196,29 @@ func (s spawnState) fill(p *SpawnPanel) {
 	p.Stamp = s.stamp
 }
 
-func (m *Manager) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *SpawnPanel {
-	p := &SpawnPanel{App: a.ID, ConfigPath: m.spawn.Config}
-	s.fill(p)
+func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *SpawnPanel {
+	panel := &SpawnPanel{App: a.ID, ConfigPath: p.spawn.Config}
+	s.fill(panel)
 	eff := spawnconf.Resolve(s.cfg, a.ID)
 	app, own := s.cfg.Apps[a.ID]
-	p.Own = own
-	p.Level = string(eff.Level)
-	p.Source = "default"
+	panel.Own = own
+	panel.Level = string(eff.Level)
+	panel.Source = "default"
 	if eff.Configured && app.Level != "" {
-		p.Source = "apps." + a.ID
+		panel.Source = "apps." + a.ID
 	}
-	p.TalkName = hasTalkName(st.Effective())
-	p.Mismatch = talkMismatch(eff, p.TalkName)
-	p.Active = p.TalkName && eff.Level != spawnconf.Off
+	panel.TalkName = hasTalkName(st.Effective())
+	panel.Mismatch = talkMismatch(eff, panel.TalkName)
+	panel.Active = panel.TalkName && eff.Level != spawnconf.Off
 
-	status, err := m.spawn.ReadStatus(a.ID)
+	status, err := p.spawn.ReadStatus(a.ID)
 	switch {
 	case err == nil:
-		p.Status = SpawnStatus{Exists: true, Version: status.Version, Updated: status.Updated,
+		panel.Status = SpawnStatus{Exists: true, Version: status.Version, Updated: status.Updated,
 			Level: string(status.Level), ConfigError: status.ConfigError}
 	case errors.Is(err, fs.ErrNotExist):
 	default:
-		p.Status.Error = err.Error()
+		panel.Status.Error = err.Error()
 	}
 	lookup := func(list []spawnconf.Lookup, n *SpawnName) {
 		n.Lookup = "unknown"
@@ -236,12 +236,12 @@ func (m *Manager) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *Sp
 	for _, f := range app.Forward {
 		n := SpawnName{Name: f}
 		lookup(status.Forward, &n)
-		p.Forward = append(p.Forward, n)
+		panel.Forward = append(panel.Forward, n)
 	}
-	p.ForwardUnused = !eff.Level.Intercepts()
-	p.Shims = merged(s.cfg.Shims, app.Shims, eff.Shims, func(n *SpawnName) { lookup(status.Shims, n) })
-	p.Local = merged(s.cfg.Local, app.Local, eff.Local, nil)
-	return p
+	panel.ForwardUnused = !eff.Level.Intercepts()
+	panel.Shims = merged(s.cfg.Shims, app.Shims, eff.Shims, func(n *SpawnName) { lookup(status.Shims, n) })
+	panel.Local = merged(s.cfg.Local, app.Local, eff.Local, nil)
+	return panel
 }
 
 // merged lists an effective list with each name's origin, then the app's
@@ -263,22 +263,22 @@ func merged(global, own, eff []string, look func(*SpawnName)) []SpawnName {
 	return out
 }
 
-func (m *Manager) spawnGlobal() *SpawnPanel {
-	s := m.loadSpawn()
-	p := &SpawnPanel{ConfigPath: m.spawn.Config}
-	s.fill(p)
-	p.Level = string(s.cfg.Default)
-	p.Source = "default"
-	p.UseLoginShellPath = s.cfg.UseLoginShellPath
-	p.IncludePath, p.ExcludePath = s.cfg.IncludePath, s.cfg.ExcludePath
-	p.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)
-	p.Local = merged(nil, s.cfg.Local, s.cfg.Local, nil)
-	p.Forward = []SpawnName{}
+func (p *Parkland) spawnGlobal() *SpawnPanel {
+	s := p.loadSpawn()
+	panel := &SpawnPanel{ConfigPath: p.spawn.Config}
+	s.fill(panel)
+	panel.Level = string(s.cfg.Default)
+	panel.Source = "default"
+	panel.UseLoginShellPath = s.cfg.UseLoginShellPath
+	panel.IncludePath, panel.ExcludePath = s.cfg.IncludePath, s.cfg.ExcludePath
+	panel.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)
+	panel.Local = merged(nil, s.cfg.Local, s.cfg.Local, nil)
+	panel.Forward = []SpawnName{}
 	for id := range s.cfg.Apps {
-		p.Apps = append(p.Apps, id)
+		panel.Apps = append(panel.Apps, id)
 	}
-	slices.Sort(p.Apps)
-	return p
+	slices.Sort(panel.Apps)
+	return panel
 }
 
 // RouteQuery asks where a command line would go. SandboxHas and HostHas
@@ -307,20 +307,20 @@ type RouteResult struct {
 	Error      string   `json:"error,omitempty"`
 }
 
-// runtimeTools are names every runtime's /usr/bin has (the manager cannot
+// runtimeTools are names every runtime's /usr/bin has (Parkland cannot
 // look into the app's runtime).
 var runtimeTools = []string{"sh", "bash", "cat", "ls", "env", "grep", "sed", "awk", "find", "xargs", "cp",
 	"mv", "rm", "mkdir", "ln", "head", "tail", "sort", "tr", "cut", "test", "true", "false", "python3",
 	"perl", "tar", "gzip", "xz", "curl", "which", "id", "uname", "date", "sleep", "kill", "ps"}
 
 // Route previews where a command goes for an app.
-func (m *Manager) Route(key string, q RouteQuery) (RouteResult, error) {
-	a, err := m.find(key)
+func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return RouteResult{}, err
 	}
 	argv := SplitCommand(q.Command)
-	s := m.loadSpawn()
+	s := p.loadSpawn()
 	eff := spawnconf.Resolve(s.cfg, a.ID)
 	if q.Level != "" {
 		l, ok := spawnconf.ParseLevel(q.Level)
@@ -339,7 +339,7 @@ func (m *Manager) Route(key string, q RouteQuery) (RouteResult, error) {
 			eff = spawnconf.Resolve(c, a.ID)
 		}
 	}
-	status, _ := m.spawn.ReadStatus(a.ID)
+	status, _ := p.spawn.ReadStatus(a.ID)
 	bin := filepath.Join(a.DeployDir, "files", "bin")
 	sandboxHas := func(name string) bool {
 		switch q.SandboxHas {
@@ -376,7 +376,7 @@ func (m *Manager) Route(key string, q RouteQuery) (RouteResult, error) {
 	}
 	cwd := q.Cwd
 	if cwd == "" {
-		cwd = m.env.Home
+		cwd = p.env.Home
 	}
 	res := RouteResult{Argv: argv, Level: string(eff.Level)}
 	if len(argv) > 0 {

@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/flatpaktest"
 )
 
 // Files written by GLib's own GKeyFile (through the real flatpak in an

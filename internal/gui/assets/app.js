@@ -1,10 +1,10 @@
-// FlatPark Manager's page. All data and every change go through the Go
+// Parkland's page. All data and every change go through the Go
 // service (internal/gui.Service → internal/core); this file only lays it
 // out. Text is written in Chinese and translated by t() (i18n.js).
 import { Call, Events, Clipboard } from "/wails/runtime.js";
 import { t, setLang, getLang, reason } from "./i18n.js";
 
-const S = "github.com/flatpark/manager/internal/gui.Service.";
+const S = "github.com/flatpark/parkland/internal/gui.Service.";
 const call = (m, ...a) => Call.ByName(S + m, ...a);
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -310,7 +310,7 @@ const kindLabel = (k) => (k === "user" ? t("用户安装") : t("系统安装"));
 
 function appHead(d) {
   const a = d.app;
-  const self = a.id === "org.flatpark.Manager";
+  const self = a.id === "org.flatpark.Parkland";
   const ver = [a.version, a.branch].filter(Boolean).join(" · ");
   return `<div class="head">${iconHTML(a.key)}
     <div class="grow"><h1>${esc(a.name)}</h1>
@@ -319,7 +319,7 @@ function appHead(d) {
       ${d.has_override ? `<span class="badge mod">${esc(t("已改"))}</span>` : ""}</div></div>
     <div class="actions">
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除这个应用的用户 override"))}">${esc(t("恢复默认"))}</button>
-      <button class="btn danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("FlatPark 管家不能卸载自己; 请用软件中心或 flatpak uninstall。") : t("从这台电脑上卸载这个应用"))}">${esc(t("卸载"))}</button>
+      <button class="btn danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("Parkland 不能卸载自己; 请用软件中心或 flatpak uninstall。") : t("从这台电脑上卸载这个应用"))}">${esc(t("卸载"))}</button>
     </div></div>`;
 }
 
@@ -523,7 +523,7 @@ function tags(list, kind, p, edit) {
 function spawnProblems(p) {
   let h = "";
   if (!p.editable) {
-    h += `<div class="banner">${esc(p.newer ? t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 FlatPark 管家。")
+    h += `<div class="banner">${esc(p.newer ? t("config.yaml 里有本版本不认识的键, 可能是更新的 flatpark-spawn 写的; 请更新 Parkland 。")
       : t("config.yaml 有错误, 这里只读; 修正文件后切回窗口会重新读取。"))}
       ${(p.problems || []).map((x) => `<div class="note err">${esc(x)}</div>`).join("")}
       ${!p.newer && (p.problems || []).length ? `<div class="note">${esc(p.strict ? t("配置有错误, 宿主侧按 explicit 运行。") : t("配置有错误, 宿主侧按缺省设置运行。"))}</div>` : ""}</div>`;
@@ -789,7 +789,7 @@ function diskTab(d) {
     let size;
     if (r.host) size = `<span class="note">${esc(t("只列不算"))}</span>`;
     else if (r.unset) size = `<span class="note">${esc(t("这个目录没有设置, flatpak 不共享"))}</span>`;
-    else if (!r.readable) size = `<span class="note" title="${esc(t("FlatPark 管家自己读不到这个路径"))}">${esc(t("需要管理档才能统计"))}</span>`;
+    else if (!r.readable) size = `<span class="note" title="${esc(t("Parkland 自己读不到这个路径"))}">${esc(t("需要管理档才能统计"))}</span>`;
     else if (r.measure) size = sizeOf(r.measure);
     else size = `<button class="btn small" data-measure="${esc(r.path)}">${esc(t("计算"))}</button>`;
     return `<div class="item"><div class="txt"><div class="label"><code>${esc(r.display)}</code><span class="badge mode">${esc(t(MODE[r.mode] || r.mode))}</span>${provBadges(r.prov, false)}</div>
@@ -868,7 +868,7 @@ function renderUninstall() {
     <span>ref</span><span><code>${esc(i.ref)}</code></span>
     <span>${esc(t("安装"))}</span><span>${esc(kindLabel(i.install_kind))} (${esc(i.installation)})</span></div>`;
   if (i.self) {
-    h += `<p>${esc(t("FlatPark 管家不能卸载自己; 请用软件中心或 flatpak uninstall。"))}</p><div class="row"><button class="btn" data-ans="no">${esc(t("关闭"))}</button></div>`;
+    h += `<p>${esc(t("Parkland 不能卸载自己; 请用软件中心或 flatpak uninstall。"))}</p><div class="row"><button class="btn" data-ans="no">${esc(t("关闭"))}</button></div>`;
     $("#dlg").innerHTML = h;
     return;
   }
@@ -889,8 +889,8 @@ function renderUninstall() {
   if (i.running) h += `<p class="note">${esc(t("{0} 正在运行; flatpak 允许卸载, 它要退出后才真正消失。", i.name))}</p>`;
   if (!m.active) {
     h += `<div class="banner"><b>${esc(t("卸载需要管理档"))}</b>
-      <div class="note">${esc(t("管理档给 FlatPark 管家加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</div>
-      ${m.requested ? `<div class="note warn">${esc(t("已经开启, 重启 FlatPark 管家后生效。"))}</div>`
+      <div class="note">${esc(t("管理档给 Parkland 加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</div>
+      ${m.requested ? `<div class="note warn">${esc(t("已经开启, 重启 Parkland 后生效。"))}</div>`
         : `<div class="btnrow"><button class="btn small" data-mgmt="on">${esc(t("开启管理档"))}</button></div>`}</div>`;
   }
   h += `<div class="row"><button class="btn" data-ans="no" ${u.running ? "disabled" : ""}>${esc(t("取消"))}</button>
@@ -921,7 +921,7 @@ async function setMgmt(on) {
   const r = await call("SetManagement", on, cur.revision);
   mgmt = r.management;
   if (r.error) toast(r.conflict ? t("文件已在外部修改, 已按磁盘重新读取, 这次修改没有写入。") : r.error, true);
-  else toast(on ? t("管理档已开启, 重启 FlatPark 管家后生效。") : t("管理档已关闭, 重启 FlatPark 管家后生效。"));
+  else toast(on ? t("管理档已开启, 重启 Parkland 后生效。") : t("管理档已关闭, 重启 Parkland 后生效。"));
   if (uninst) { uninst.info.management = mgmt; renderUninstall(); }
 }
 
@@ -929,7 +929,7 @@ async function setMgmt(on) {
 
 function renderIntro() {
   const zh = getLang() !== "en";
-  $("#main").innerHTML = `<div class="page intro"><h1>${esc(t("欢迎使用 FlatPark 管家"))}</h1>
+  $("#main").innerHTML = `<div class="page intro"><h1>${esc(t("欢迎使用 Parkland"))}</h1>
   <p>${esc(t("这里管所有已安装应用的权限, 不分来源 (Flathub、FlatPark、其他 remote、本地安装包)。改动立即写入你的用户级 override, 和 flatpak override 写出的完全一样; 应用下次启动时生效。"))}</p>
   <h2>${esc(t("权限的光谱"))}</h2>
   <div class="spectrum">
@@ -1053,7 +1053,7 @@ function askSpawn(name, level, p) {
     const opts = p.levels.filter((l) => l.id !== "off").map((l) => `<option value="${l.id}" ${l.id === level ? "selected" : ""}>${l.id}${l.id === s.level ? " · " + t("建议") : ""}</option>`).join("");
     d.innerHTML = `<h2>${esc(t("让 {0} 离开沙箱?", name))}</h2>
       <p>${esc(t("这一步才是离开沙箱: 应用有了 talk-name 之后, 它 (包括它的插件) 能以你的身份在宿主上执行任意命令, 级别只决定它正常操作时有多少落到宿主上。"))}</p>
-      <p>${esc(t("FlatPark 管家会把级别设为所选的一级, 并在 {0} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。", name))}</p>
+      <p>${esc(t("Parkland 会把级别设为所选的一级, 并在 {0} 的 override 里加上 --talk-name=org.freedesktop.Flatpak; 以后调回 off 会收回它。", name))}</p>
       <label class="check">${esc(t("级别"))} <select data-dlglevel>${opts}</select></label>
       ${s.note ? `<p class="note">${esc(t("打包者建议"))}: ${esc(L(s.note))}</p>` : ""}
       ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("同时加上建议的名单: {0}", names.map(([l, n]) => l + " " + n).join(", ")))}</span></label>` : ""}
@@ -1181,7 +1181,7 @@ async function openMenu() {
   let prof = "";
   if (mgmt && mgmt.in_sandbox) {
     prof = mgmt.requested ? `<button data-menu="mgmt-off">${esc(t("关闭管理档"))}</button>` : `<button data-menu="mgmt-on">${esc(t("开启管理档"))}</button>`;
-    if (mgmt.restart) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理档的改动在重启 FlatPark 管家后生效"))}</div>`;
+    if (mgmt.restart) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理档的改动在重启 Parkland 后生效"))}</div>`;
     else if (mgmt.active) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理档已开启: 本应用能在宿主上执行命令"))}</div>`;
   }
   m.innerHTML = `<button data-menu="intro">${esc(t("说明"))}</button><button data-menu="global">${esc(t("全局"))}</button>
@@ -1237,7 +1237,7 @@ document.addEventListener("click", async (ev) => {
   if (d.menu === "global") return select("global");
   if (d.menu === "mgmt-off") return setMgmt(false);
   if (d.menu === "mgmt-on") {
-    if (await ask(t("开启管理档?"), `<p>${esc(t("管理档给 FlatPark 管家加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</p><p>${esc(t("现在用于卸载应用; 重启 FlatPark 管家后生效, 随时可以在这个菜单里关掉。"))}</p>`, t("开启管理档"))) return setMgmt(true);
+    if (await ask(t("开启管理档?"), `<p>${esc(t("管理档给 Parkland 加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</p><p>${esc(t("现在用于卸载应用; 重启 Parkland 后生效, 随时可以在这个菜单里关掉。"))}</p>`, t("开启管理档"))) return setMgmt(true);
     return;
   }
   if (d.menu === "rescan") { await refocus(); if (sel && sel !== INTRO) select(sel); return; }
@@ -1316,8 +1316,8 @@ Events.On("select", (ev) => { const key = ev.data; if (key) select(key); });
 async function start() {
   env = await call("Env");
   setLang(env.lang);
-  document.title = t("FlatPark 管家");
-  $("#title").textContent = t("FlatPark 管家");
+  document.title = t("Parkland");
+  $("#title").textContent = t("Parkland");
   $("#menu-btn").textContent = "⋯";
   $("#menu-btn").title = t("菜单");
   $("#q").placeholder = t("搜索应用");

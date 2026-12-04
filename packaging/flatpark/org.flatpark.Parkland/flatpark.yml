@@ -1,14 +1,14 @@
-# Draft for registry/org.flatpark.Manager/ in flatpark/flatpark: copy this
+# Draft for registry/org.flatpark.Parkland/ in flatpark/flatpark: copy this
 # directory there as it is (see README.md, Release). The version, URLs and
 # sha256 in the manifest and metainfo are placeholders until the first
 # release; the update job pins them from then on.
-id: org.flatpark.Manager
-name: FlatPark Manager
+id: org.flatpark.Parkland
+name: Parkland
 summary: Permissions of every installed Flatpak app, in one place
-website: https://github.com/flatpark/manager
-source_url: https://github.com/flatpark/manager
+website: https://github.com/flatpark/parkland
+source_url: https://github.com/flatpark/parkland
 build:
-  manifest: org.flatpark.Manager.yml
+  manifest: org.flatpark.Parkland.yml
   branch: stable
   mode: extra-data
   arches: [x86_64, aarch64]

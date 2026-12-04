@@ -1,13 +1,13 @@
-# Local test build (make flatpak): packages dist/org.flatpark.Manager (make
+# Local test build (make flatpak): packages dist/org.flatpark.Parkland (make
 # gui) as it is. The published package is FlatPark's
-# registry/org.flatpark.Manager (drafted in packaging/flatpark/), which fetches
+# registry/org.flatpark.Parkland (drafted in packaging/flatpark/), which fetches
 # the release workflow's binary as extra-data; keep the finish-args of the two
 # the same.
-id: org.flatpark.Manager
+id: org.flatpark.Parkland
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
-command: org.flatpark.Manager
+command: org.flatpark.Parkland
 # The default profile of DESIGN.md (自身权限): Flatseal's reach, without
 # org.freedesktop.Flatpak. Writing user overrides is itself a way out of the
 # sandbox (the app could grant itself anything), as it is for Flatseal; the
@@ -51,19 +51,19 @@ finish-args:
   - --filesystem=/var/lib/flatpak/appstream:ro
 
 modules:
-  - name: manager
+  - name: parkland
     buildsystem: simple
     build-commands:
-      - install -Dm755 org.flatpark.Manager /app/bin/org.flatpark.Manager
-      - install -Dm644 org.flatpark.Manager.desktop /app/share/applications/org.flatpark.Manager.desktop
-      - install -Dm644 org.flatpark.Manager.metainfo.xml /app/share/metainfo/org.flatpark.Manager.metainfo.xml
-      - install -Dm644 org.flatpark.Manager.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Manager.svg
+      - install -Dm755 org.flatpark.Parkland /app/bin/org.flatpark.Parkland
+      - install -Dm644 org.flatpark.Parkland.desktop /app/share/applications/org.flatpark.Parkland.desktop
+      - install -Dm644 org.flatpark.Parkland.metainfo.xml /app/share/metainfo/org.flatpark.Parkland.metainfo.xml
+      - install -Dm644 org.flatpark.Parkland.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Parkland.svg
     sources:
       - type: file
-        path: ../../dist/org.flatpark.Manager
+        path: ../../dist/org.flatpark.Parkland
       - type: file
-        path: org.flatpark.Manager.desktop
+        path: org.flatpark.Parkland.desktop
       - type: file
-        path: org.flatpark.Manager.metainfo.xml
+        path: org.flatpark.Parkland.metainfo.xml
       - type: file
-        path: org.flatpark.Manager.svg
+        path: org.flatpark.Parkland.svg

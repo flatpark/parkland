@@ -2,7 +2,7 @@
 // package, gui_on.go, since Wails needs cgo; the page is assets/) over
 // internal/core. The Service the page calls lives here without Wails so it
 // is built and tested with the core packages; it only passes calls through
-// to core.Manager and turns errors into values the page can show.
+// to core.Parkland and turns errors into values the page can show.
 package gui
 
 import (
@@ -17,23 +17,23 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/core"
-	"github.com/flatpark/manager/internal/keyfile"
-	"github.com/flatpark/manager/internal/portal"
+	"github.com/flatpark/parkland/internal/core"
+	"github.com/flatpark/parkland/internal/keyfile"
+	"github.com/flatpark/parkland/internal/portal"
 )
 
 // AppID is the Flatpak id; it is also the single-instance bus name's
 // prefix, which a Flatpak app may own without extra permissions.
-const AppID = "org.flatpark.Manager"
+const AppID = "org.flatpark.Parkland"
 
 // Service is what the page calls.
 type Service struct {
-	m       *core.Manager
+	p       *core.Parkland
 	version string
 	lang    string
 	// OpenURL opens a link outside (the Wails browser manager).
 	OpenURL func(string) error
-	// ConfigDir keeps the manager's own state (intro-seen).
+	// ConfigDir keeps Parkland's own state (intro-seen).
 	ConfigDir string
 	// OpenDirectory shows a directory in the file manager (the portal's
 	// OpenDirectory; tests replace it).
@@ -43,10 +43,10 @@ type Service struct {
 	start string // the page to open first, from --app
 }
 
-// NewService wraps a manager; start is an app id, row key or "global".
-func NewService(m *core.Manager, version, start string) *Service {
+// NewService wraps a core.Parkland; start is an app id, row key or "global".
+func NewService(p *core.Parkland, version, start string) *Service {
 	dir, _ := os.UserConfigDir()
-	s := &Service{m: m, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "flatpark-manager"),
+	s := &Service{p: p, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "parkland"),
 		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p) }}
 	s.SetStart(start)
 	return s
@@ -76,9 +76,9 @@ func (s *Service) SetStart(idOrKey string) string {
 	case idOrKey == core.GlobalKey:
 		key = core.GlobalKey
 	case idOrKey != "":
-		if key = s.m.Resolve(idOrKey); key == "" {
-			s.m.Rescan()
-			key = s.m.Resolve(idOrKey)
+		if key = s.p.Resolve(idOrKey); key == "" {
+			s.p.Rescan()
+			key = s.p.Resolve(idOrKey)
 		}
 	}
 	s.mu.Lock()
@@ -109,8 +109,8 @@ func (s *Service) Env() Env {
 	s.mu.Unlock()
 	_, err := os.Stat(s.introFile())
 	_, sandbox := os.Stat("/.flatpak-info")
-	return Env{Version: s.version, Lang: s.lang, FlatpakVersion: s.m.FlatpakVersion(), InSandbox: sandbox == nil,
-		IntroSeen: err == nil, Start: start, Problems: s.m.Problems()}
+	return Env{Version: s.version, Lang: s.lang, FlatpakVersion: s.p.FlatpakVersion(), InSandbox: sandbox == nil,
+		IntroSeen: err == nil, Start: start, Problems: s.p.Problems()}
 }
 
 // IntroSeen records that the intro page was shown.
@@ -122,10 +122,10 @@ func (s *Service) IntroSeen() error {
 }
 
 // List is the app list.
-func (s *Service) List() []core.AppRow { return s.m.List() }
+func (s *Service) List() []core.AppRow { return s.p.List() }
 
 // Detail is a page.
-func (s *Service) Detail(key string) (*core.Detail, error) { return s.m.Detail(key) }
+func (s *Service) Detail(key string) (*core.Detail, error) { return s.p.Detail(key) }
 
 // Result is a page after an edit, with the edit's error (the page is then
 // the disk's state). Conflict: the file had changed outside.
@@ -149,12 +149,12 @@ func result(d *core.Detail, err error) Result {
 }
 
 // Apply makes an edit (written at once).
-func (s *Service) Apply(key string, e core.Edit) Result { return result(s.m.Apply(key, e)) }
+func (s *Service) Apply(key string, e core.Edit) Result { return result(s.p.Apply(key, e)) }
 
 // SetOption turns a FlatPark suggestion on or off. Below: the suggestion
 // is given by a lower layer and cannot be turned off here.
 func (s *Service) SetOption(key, slug string, on bool, revision string) OptionResult {
-	d, err := s.m.SetOption(key, slug, on, revision)
+	d, err := s.p.SetOption(key, slug, on, revision)
 	return OptionResult{Result: result(d, err), Below: errors.Is(err, core.ErrProvidedBelow)}
 }
 
@@ -165,7 +165,7 @@ type OptionResult struct {
 }
 
 // Reset restores an app's (or the global page's) defaults.
-func (s *Service) Reset(key string) Result { return result(s.m.Reset(key)) }
+func (s *Service) Reset(key string) Result { return result(s.p.Reset(key)) }
 
 // PortalResult is the portal panel after a change.
 type PortalResult struct {
@@ -175,7 +175,7 @@ type PortalResult struct {
 
 // SetPortal stores a portal permission.
 func (s *Service) SetPortal(key, portalID, value string) PortalResult {
-	p, err := s.m.SetPortal(key, portalID, value)
+	p, err := s.p.SetPortal(key, portalID, value)
 	r := PortalResult{Panel: p}
 	if err != nil {
 		r.Error = err.Error()
@@ -199,7 +199,7 @@ type SpawnResult struct {
 // SetSpawn makes a change of the flatpark-spawn panel (config.yaml, and
 // for a change of the level the app's talk-name).
 func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
-	d, eff, err := s.m.SetSpawn(key, e)
+	d, eff, err := s.p.SetSpawn(key, e)
 	r := SpawnResult{Detail: d, Effect: eff}
 	if err == nil {
 		return r
@@ -222,12 +222,12 @@ func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 // PreviewSpawn says what a change would do (whether it grants the
 // talk-name, which the page asks about first), writing nothing.
 func (s *Service) PreviewSpawn(key string, e core.SpawnEdit) (core.SpawnPreview, error) {
-	return s.m.PreviewSpawn(key, e)
+	return s.p.PreviewSpawn(key, e)
 }
 
 // Route previews where a command goes.
 func (s *Service) Route(key string, q core.RouteQuery) (core.RouteResult, error) {
-	return s.m.Route(key, q)
+	return s.p.Route(key, q)
 }
 
 // Refresh is what the page reloads when the window regains focus.
@@ -242,20 +242,20 @@ type Refresh struct {
 // Focus rescans the apps and, when a file of the shown page changed, reads
 // the page again.
 func (s *Service) Focus(key string) Refresh {
-	s.m.Rescan()
-	r := Refresh{List: s.m.List()}
+	s.p.Rescan()
+	r := Refresh{List: s.p.List()}
 	if key == "" {
 		return r
 	}
-	if r.Changed = s.m.Changed(key); len(r.Changed) > 0 {
-		r.Detail, _ = s.m.Detail(key)
+	if r.Changed = s.p.Changed(key); len(r.Changed) > 0 {
+		r.Detail, _ = s.p.Detail(key)
 	}
 	return r
 }
 
 // Icon is an app's icon as a data: URL ("" none).
 func (s *Service) Icon(key string) string {
-	p := s.m.IconPath(key)
+	p := s.p.IconPath(key)
 	if p == "" {
 		return ""
 	}
@@ -308,23 +308,23 @@ func AppArg(args []string) string {
 // AppDisk is an app's Disk tab; start begins the measurements that run
 // without asking. The page asks again while Running.
 func (s *Service) AppDisk(key string, start bool) (*core.AppDisk, error) {
-	return s.m.AppDisk(key, start)
+	return s.p.AppDisk(key, start)
 }
 
 // GlobalDisk is the global Disk tab.
-func (s *Service) GlobalDisk(start bool) *core.GlobalDisk { return s.m.GlobalDiskPage(start) }
+func (s *Service) GlobalDisk(start bool) *core.GlobalDisk { return s.p.GlobalDiskPage(start) }
 
 // DiskMeasure measures one directory an app may reach, on request.
 func (s *Service) DiskMeasure(key, path string) (*core.AppDisk, error) {
-	return s.m.DiskMeasure(key, path)
+	return s.p.DiskMeasure(key, path)
 }
 
 // DiskRefresh measures a Disk tab again (key "global": the global one).
-func (s *Service) DiskRefresh(key string) error { return s.m.DiskRefresh(key) }
+func (s *Service) DiskRefresh(key string) error { return s.p.DiskRefresh(key) }
 
 // OpenDir shows a data directory of ~/.var/app in the file manager.
 func (s *Service) OpenDir(path string) error {
-	p, err := s.m.OpenablePath(path)
+	p, err := s.p.OpenablePath(path)
 	if err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func (s *Service) OpenDir(path string) error {
 }
 
 // Management is the management profile's state.
-func (s *Service) Management() core.Management { return s.m.Management() }
+func (s *Service) Management() core.Management { return s.p.Management() }
 
 // ManagementResult is the profile after a change.
 type ManagementResult struct {
@@ -344,10 +344,10 @@ type ManagementResult struct {
 	Conflict   bool            `json:"conflict,omitempty"`
 }
 
-// SetManagement turns the management profile on or off (in the manager's
+// SetManagement turns the management profile on or off (in Parkland's
 // own override; it takes effect at the next start).
 func (s *Service) SetManagement(on bool, revision string) ManagementResult {
-	mg, err := s.m.SetManagement(on, revision)
+	mg, err := s.p.SetManagement(on, revision)
 	r := ManagementResult{Management: mg}
 	if err != nil {
 		r.Error, r.Conflict = err.Error(), errors.Is(err, core.ErrConflict)
@@ -357,7 +357,7 @@ func (s *Service) SetManagement(on bool, revision string) ManagementResult {
 
 // UninstallInfo is the uninstall dialog's data.
 func (s *Service) UninstallInfo(key string) (*core.UninstallInfo, error) {
-	return s.m.UninstallInfo(key)
+	return s.p.UninstallInfo(key)
 }
 
 // UninstallReply is what an uninstall did, with the list afterwards. Code
@@ -372,7 +372,7 @@ type UninstallReply struct {
 // Uninstall runs the host's flatpak uninstall (deleteData: with
 // --delete-data) and rescans.
 func (s *Service) Uninstall(key string, deleteData bool) UninstallReply {
-	r, err := s.m.Uninstall(context.Background(), key, deleteData)
+	r, err := s.p.Uninstall(context.Background(), key, deleteData)
 	rep := UninstallReply{UninstallResult: r}
 	switch {
 	case errors.Is(err, core.ErrSelf):
@@ -387,6 +387,6 @@ func (s *Service) Uninstall(key string, deleteData bool) UninstallReply {
 	if r.Error != "" {
 		rep.Error = r.Error
 	}
-	rep.List = s.m.List()
+	rep.List = s.p.List()
 	return rep
 }

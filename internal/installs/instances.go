@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // Instance is a sandbox listed in $XDG_RUNTIME_DIR/.flatpak/<id>/.

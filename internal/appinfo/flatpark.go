@@ -8,7 +8,7 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // FlatPark's keys in a metainfo's <custom> (DESIGN.md, FlatPark 的 metainfo
@@ -19,7 +19,7 @@ import (
 //	flatpark::option::<slug>::help[::<lang>]
 //	flatpark::spawn::level|forward|local|shims|note[::<lang>]
 //
-// Keys the manager does not know are ignored (a newer convention).
+// Keys Parkland does not know are ignored (a newer convention).
 
 // Option is one suggested permission.
 type Option struct {
@@ -51,7 +51,7 @@ type keyValue struct{ key, value string }
 var slugRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // grantFlags are the flags an option may use: those that give something.
-// Taking away is the manager's (it deletes the user override's entries).
+// Taking away is Parkland's (it deletes the user override's entries).
 var grantFlags = map[string]bool{
 	"share": true, "socket": true, "device": true, "allow": true, "filesystem": true, "persist": true,
 	"env": true, "talk-name": true, "own-name": true, "system-talk-name": true, "system-own-name": true,
@@ -72,7 +72,7 @@ func ParseOptionFlags(value string) ([]string, *perms.Context, error) {
 			return args, nil, fmt.Errorf("%s: write flags as --name=value", a)
 		}
 		if !grantFlags[name] {
-			return args, nil, fmt.Errorf("%s: only flags that grant a permission are allowed (the manager takes them away itself)", a)
+			return args, nil, fmt.Errorf("%s: only flags that grant a permission are allowed (Parkland takes them away itself)", a)
 		}
 	}
 	c, err := perms.ParseFlags(args...)

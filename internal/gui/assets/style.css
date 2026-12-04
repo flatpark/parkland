@@ -1,6 +1,6 @@
-/* FlatPark Manager's page. The palette, type, spacing and controls are
+/* Parkland's page. The palette, type, spacing and controls are
    cellar's (../cellar/internal/gui/assets/index.html, same author, MIT here),
-   so the two look like one family; the accent is the manager's own green.
+   so the two look like one family; the accent is Parkland's own green.
    Dark follows the system. */
 :root {
   --bg: #f6f5f3; --panel: #ffffff; --side: #efedea; --line: #e2dfda; --soft: #f3f1ee;

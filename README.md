@@ -1,6 +1,6 @@
-# FlatPark 管家 / FlatPark Manager
+# Parkland
 
-`org.flatpark.Manager`: a Flatpak permission centre. It edits the
+`org.flatpark.Parkland`: a Flatpak permission centre. It edits the
 permissions of any installed app, from any remote, the way Flatseal does,
 and adds FlatPark's suggested permissions (`flatpark::option::*` in an
 app's metainfo) as switches and the flatpark-spawn panel. Each app has a
@@ -12,10 +12,10 @@ be uninstalled once the management profile is on (see below). See [DESIGN.md](DE
 ## Install
 
 From FlatPark (once it is listed; the package is drafted in
-`packaging/flatpark/org.flatpark.Manager/`):
+`packaging/flatpark/org.flatpark.Parkland/`):
 
 ```sh
-flatpak install flatpark org.flatpark.Manager
+flatpak install flatpark org.flatpark.Parkland
 ```
 
 Or a local build of this checkout, installed for your user (see Build):
@@ -27,13 +27,13 @@ make flatpak
 Start it:
 
 ```sh
-flatpak run org.flatpark.Manager                 # the window
-flatpak run org.flatpark.Manager --app <app-id>  # on that app's page; a
+flatpak run org.flatpark.Parkland # the window
+flatpak run org.flatpark.Parkland --app <app-id>  # on that app's page; a
                                                  # running window switches to it
-flatpak run org.flatpark.Manager --dump          # the app list as JSON, no window
-flatpak run org.flatpark.Manager --dump --app <app-id>   # one app's page
-flatpak run org.flatpark.Manager --dump --app global     # the global page
-flatpak run org.flatpark.Manager --dump --app <app-id> --no-disk  # without
+flatpak run org.flatpark.Parkland --dump          # the app list as JSON, no window
+flatpak run org.flatpark.Parkland --dump --app <app-id>   # one app's page
+flatpak run org.flatpark.Parkland --dump --app global     # the global page
+flatpak run org.flatpark.Parkland --dump --app <app-id> --no-disk  # without
                                                  # measuring the Disk tab
 ```
 
@@ -41,11 +41,11 @@ With `--app`, the page's Disk tab is measured before printing (`.disk`;
 sizes count each inode once, like `du -sb`).
 
 **Management profile.** Uninstalling runs `flatpak-spawn --host flatpak
-uninstall …`, which needs `--talk-name=org.freedesktop.Flatpak`. The
-manager does not ship with it: the uninstall dialog (or the ⋯ menu) turns
-the profile on by writing that talk-name into the manager's own user
-override, and it takes effect when the manager restarts; the ⋯ menu turns
-it off again (the entry is deleted). With it on, the manager can run
+uninstall …`, which needs `--talk-name=org.freedesktop.Flatpak`. Parkland
+does not ship with it: the uninstall dialog (or the ⋯ menu) turns the
+profile on by writing that talk-name into Parkland's own user
+override, and it takes effect when Parkland restarts; the ⋯ menu turns
+it off again (the entry is deleted). With it on, Parkland can run
 commands on the host.
 
 `--dump` prints what the window would show (in the sandbox, with the
@@ -62,13 +62,13 @@ runs as a Flatpak on `org.gnome.Platform//51`.
 
 ```sh
 make test      # core and service tests, no cgo (see Tests)
-make gui       # dist/org.flatpark.Manager, built in podman (make image first
+make gui       # dist/org.flatpark.Parkland, built in podman (make image first
                # if the image is missing; make gui does it by itself)
 make gui-host  # the same build without podman, on a machine that has the
                # GTK 4 / WebKitGTK 6 -dev packages (what the release workflow runs)
 make flatpak   # make gui, then package dist/ as the local Flatpak
-               # org.flatpark.Manager and install it for this user (--reinstall)
-make build     # dist/org.flatpark.Manager-nogui: no window, --dump works
+               # org.flatpark.Parkland and install it for this user (--reinstall)
+make build     # dist/org.flatpark.Parkland-nogui: no window, --dump works
 make shots     # screenshots of the page in .cache/shots/ (see Tests)
 ```
 
@@ -134,7 +134,7 @@ make lint   # go vet, gofmt, staticcheck if installed
   DOM from `--dump` output (`node`; see its header), to catch errors in the
   page's code without opening a window.
 - `make shots` renders the real page in WebKitGTK 6 on a virtual X server
-  in podman (image `manager-shots`, `scripts/shots/`), answering the page's
+  in podman (image `parkland-shots`, `scripts/shots/`), answering the page's
   calls from `--dump` output: this machine's apps, read through the nogui
   binary (nothing is written), and the isolated fixture of the core tests,
   which has a flatpark-spawn panel. The shots are listed in
@@ -145,10 +145,10 @@ make lint   # go vet, gofmt, staticcheck if installed
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`: `build.yml`
 tests, builds the window for x86_64 and aarch64 in Debian sid (so it links
 nothing newer than `org.gnome.Platform//51` has) and the release job
-publishes `org.flatpark.Manager-x86_64`, `org.flatpark.Manager-aarch64` and
+publishes `org.flatpark.Parkland-x86_64`, `org.flatpark.Parkland-aarch64` and
 `SHA256SUMS` as a GitHub Release, then tells FlatPark
 (`flatpark/publish-action`), whose update job pins the new binaries in
-`registry/org.flatpark.Manager`. Every push and pull request runs
+`registry/org.flatpark.Parkland`. Every push and pull request runs
 `build.yml` alone (`make lint test`, and both builds).
 
 1. Before the first release that needs a new flatpark-spawn: tag
@@ -158,8 +158,8 @@ publishes `org.flatpark.Manager-x86_64`, `org.flatpark.Manager-aarch64` and
    the `replace` line and only then use `../flatpark-spawn`.
 2. `make test` and `make flatpak` pass; try the window.
 3. `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. First release only: copy `packaging/flatpark/org.flatpark.Manager/` to
-   flatpark/flatpark as `registry/org.flatpark.Manager/`, with its row in
+4. First release only: copy `packaging/flatpark/org.flatpark.Parkland/` to
+   flatpark/flatpark as `registry/org.flatpark.Parkland/`, with its row in
    `docs/reference/upstream-approvals.md`, the real screenshots, and the
    version, URLs, sha256 and size of the release in place of the
    placeholders (marked `PLACEHOLDER`, and the zero sha256s).

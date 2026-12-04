@@ -6,15 +6,15 @@ GOFMT ?= gofmt
 #                       cgo, on the host (-tags nogui leaves out the Wails part)
 #   make gui            the window, in a podman container that holds the GTK 4
 #                       and WebKitGTK 6 -dev packages, so the host needs none
-#   make flatpak        dist/ packaged as the local Flatpak org.flatpark.Manager
+#   make flatpak        dist/ packaged as the local Flatpak org.flatpark.Parkland
 #                       and installed for this user (--reinstall)
 #   make shots          screenshots of the page in .cache/shots/, rendered by
 #                       WebKitGTK in podman on a virtual X server (no window
 #                       on the desktop), from --dump output
 
-APP_ID   := org.flatpark.Manager
+APP_ID   := org.flatpark.Parkland
 BIN      := dist/$(APP_ID)
-IMAGE    ?= manager-build
+IMAGE    ?= parkland-build
 VERSION  ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null),dev)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 MANIFEST := packaging/flatpak/$(APP_ID).yml
@@ -87,7 +87,7 @@ flatpak: gui
 # The page with a stand-in for the Wails runtime that answers from --dump
 # output (scripts/shots/runtime.js); this machine's apps are read, never
 # changed. Icons come from the app directories, mounted read-only.
-SHOTS_IMAGE ?= manager-shots
+SHOTS_IMAGE ?= parkland-shots
 SHOTS_APPS  := $(foreach d,$(wildcard $(HOME)/.local/share/flatpak/app /var/lib/flatpak/app),-v "$(d)":/apps$(d):ro)
 shots: build
 	@podman image exists $(SHOTS_IMAGE) || podman build -t $(SHOTS_IMAGE) -f scripts/shots/Containerfile scripts/shots

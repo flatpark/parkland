@@ -22,12 +22,12 @@ func stamp(path string) string {
 }
 
 // files are the files a page depends on.
-func (m *Manager) files(d *Detail) []string {
-	sysOver := filepath.Join(m.paths.SystemDir, "overrides")
-	fs := []string{m.paths.UserAppOverridePath(""), filepath.Join(sysOver, "global"), m.spawn.Config}
+func (p *Parkland) files(d *Detail) []string {
+	sysOver := filepath.Join(p.paths.SystemDir, "overrides")
+	fs := []string{p.paths.UserAppOverridePath(""), filepath.Join(sysOver, "global"), p.spawn.Config}
 	if d.App != nil {
-		fs = append(fs, d.OverridePath, filepath.Join(sysOver, d.App.ID), m.spawn.StatusFile(d.App.ID))
-		if a, err := m.find(d.Key); err == nil {
+		fs = append(fs, d.OverridePath, filepath.Join(sysOver, d.App.ID), p.spawn.StatusFile(d.App.ID))
+		if a, err := p.find(d.Key); err == nil {
 			fs = append(fs, a.MetadataPath)
 		}
 	}
@@ -35,28 +35,28 @@ func (m *Manager) files(d *Detail) []string {
 	return fs
 }
 
-func (m *Manager) remember(d *Detail) {
-	files := m.files(d) // before locking: files looks the app up
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.seen == nil {
-		m.seen = map[string]string{}
+func (p *Parkland) remember(d *Detail) {
+	files := p.files(d) // before locking: files looks the app up
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.seen == nil {
+		p.seen = map[string]string{}
 	}
 	for _, f := range files {
 		if f != "" {
-			m.seen[d.Key+"\x00"+f] = stamp(f)
+			p.seen[d.Key+"\x00"+f] = stamp(f)
 		}
 	}
 }
 
 // Changed lists the files of a page that changed since it was last read
 // (none for a page never read).
-func (m *Manager) Changed(key string) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (p *Parkland) Changed(key string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	var out []string
 	prefix := key + "\x00"
-	for k, old := range m.seen {
+	for k, old := range p.seen {
 		if len(k) > len(prefix) && k[:len(prefix)] == prefix {
 			f := k[len(prefix):]
 			if stamp(f) != old {

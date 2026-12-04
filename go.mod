@@ -1,4 +1,4 @@
-module github.com/flatpark/manager
+module github.com/flatpark/parkland
 
 go 1.27
 

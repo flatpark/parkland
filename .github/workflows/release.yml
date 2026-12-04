@@ -1,7 +1,7 @@
 # Cuts a GitHub Release when a vX.Y.Z tag is pushed: the window for x86_64
-# and aarch64 (org.flatpark.Manager-x86_64, org.flatpark.Manager-aarch64)
+# and aarch64 (org.flatpark.Parkland-x86_64, org.flatpark.Parkland-aarch64)
 # and SHA256SUMS, for FlatPark's extra-data to fetch
-# (registry/org.flatpark.Manager, drafted in packaging/flatpark/).
+# (registry/org.flatpark.Parkland, drafted in packaging/flatpark/).
 name: release
 
 on:
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          pattern: org.flatpark.Manager-*
+          pattern: org.flatpark.Parkland-*
           path: dist
       - name: Publish
         env:
@@ -32,16 +32,16 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          # Each artifact is a directory holding dist/org.flatpark.Manager.
+          # Each artifact is a directory holding dist/org.flatpark.Parkland.
           for arch in x86_64 aarch64; do
-            mv "org.flatpark.Manager-$arch/org.flatpark.Manager" "org.flatpark.Manager.$arch.tmp"
-            rmdir "org.flatpark.Manager-$arch"
-            mv "org.flatpark.Manager.$arch.tmp" "org.flatpark.Manager-$arch"
+            mv "org.flatpark.Parkland-$arch/org.flatpark.Parkland" "org.flatpark.Parkland.$arch.tmp"
+            rmdir "org.flatpark.Parkland-$arch"
+            mv "org.flatpark.Parkland.$arch.tmp" "org.flatpark.Parkland-$arch"
           done
-          sha256sum org.flatpark.Manager-x86_64 org.flatpark.Manager-aarch64 > SHA256SUMS
+          sha256sum org.flatpark.Parkland-x86_64 org.flatpark.Parkland-aarch64 > SHA256SUMS
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
-            org.flatpark.Manager-x86_64 org.flatpark.Manager-aarch64 SHA256SUMS
+            org.flatpark.Parkland-x86_64 org.flatpark.Parkland-aarch64 SHA256SUMS
 
   # Tells FlatPark the release is live, so it pins and publishes the new
   # version right away (as org.flatpark.Cellar's release does). The release
@@ -54,5 +54,5 @@ jobs:
     steps:
       - uses: flatpark/publish-action@v1
         with:
-          app-id: org.flatpark.Manager
+          app-id: org.flatpark.Parkland
           tag: ${{ github.ref_name }}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Screenshots of the window's page, without a desktop (make shots).
 
-Runs inside the manager-shots image under xvfb-run: serves the page's
+Runs inside the parkland-shots image under xvfb-run: serves the page's
 assets/ with runtime.js standing in for the Wails runtime, loads each shot
 in a WebKitGTK 6 web view and saves what it shows as a PNG.
 

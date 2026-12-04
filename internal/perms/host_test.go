@@ -5,8 +5,8 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
-	"github.com/flatpark/manager/internal/installs"
+	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 // Read-only: for every app installed on this machine, with this machine's

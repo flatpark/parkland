@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.flatpark.Manager</id>
-  <name>FlatPark Manager</name>
-  <name xml:lang="zh-Hans">FlatPark 管家</name>
+  <id>org.flatpark.Parkland</id>
+  <name>Parkland</name>
+  <name xml:lang="zh-Hans">Parkland</name>
   <summary>Permissions of every installed Flatpak app, in one place</summary>
   <summary xml:lang="zh-Hans">所有已安装 Flatpak 应用的权限，在一处管理</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -10,12 +10,12 @@
   <developer id="org.flatpark">
     <name>FlatPark</name>
   </developer>
-  <url type="homepage">https://github.com/flatpark/manager</url>
-  <url type="bugtracker">https://github.com/flatpark/manager/issues</url>
-  <url type="vcs-browser">https://github.com/flatpark/manager</url>
+  <url type="homepage">https://github.com/flatpark/parkland</url>
+  <url type="bugtracker">https://github.com/flatpark/parkland/issues</url>
+  <url type="vcs-browser">https://github.com/flatpark/parkland</url>
   <description>
-    <p>FlatPark Manager is one place for every setting that decides what a Flatpak app may do, so you don't have to switch between Flatseal, flatpak override in a terminal and hand-edited configuration files. This package ships the official release build of flatpark/manager unmodified.</p>
-    <p xml:lang="zh-Hans">FlatPark 管家把决定 Flatpak 应用能做什么的设置集中在一处，不用在 Flatseal、终端里的 flatpak override 和手编配置文件之间来回切换。本包原样打包 flatpark/manager 的官方发布构建。</p>
+    <p>Parkland is one place for every setting that decides what a Flatpak app may do, so you don't have to switch between Flatseal, flatpak override in a terminal and hand-edited configuration files. This package ships the official release build of flatpark/parkland unmodified.</p>
+    <p xml:lang="zh-Hans">Parkland 把决定 Flatpak 应用能做什么的设置集中在一处，不用在 Flatseal、终端里的 flatpak override 和手编配置文件之间来回切换。本包原样打包 flatpark/parkland 的官方发布构建。</p>
     <ul>
       <li>Permissions of every installed app, from any remote (Flathub, FlatPark, others, local bundles), with everything Flatseal can set: shares, sockets, devices, features, files, persistent folders, environment, session and system bus names, USB devices, and portal permissions (background, notifications, camera, location). Changes are written to your user override exactly as flatpak override writes them, so with it you no longer need Flatseal.</li>
       <li xml:lang="zh-Hans">所有已安装应用的权限，不分来源（Flathub、FlatPark、其他 remote、本地安装包），Flatseal 能配置的都能配置：共享、套接字、设备、特性、文件、持久化目录、环境变量、会话与系统总线名字、USB 设备，以及门户权限（后台、通知、摄像头、位置）。改动写入你的用户级 override，与 flatpak override 写出的逐字一致；装了它就不再需要 Flatseal。</li>
@@ -24,12 +24,12 @@
       <li>flatpark-spawn: for apps that run host tools through flatpark-spawn, its level (from off to full, each with what it sends to the host and what malicious code in the app could do), the forward, local and shim lists, and where a command would run, changed right in the app.</li>
       <li xml:lang="zh-Hans">flatpark-spawn：对经 flatpark-spawn 调用宿主工具的应用，直接在应用里调整级别（从 off 到 full，每级写明正常操作会到宿主的部分和应用里的恶意代码能做什么）、forward/local/shims 名单，并预览命令会去哪里运行。</li>
     </ul>
-    <p>Open it on an app's page from a terminal or a link with <code>flatpak run org.flatpark.Manager --app &lt;app-id&gt;</code>.</p>
-    <p xml:lang="zh-Hans">从终端或链接直接打开某个应用的页面：<code>flatpak run org.flatpark.Manager --app &lt;应用 id&gt;</code>。</p>
+    <p>Open it on an app's page from a terminal or a link with <code>flatpak run org.flatpark.Parkland --app &lt;app-id&gt;</code>.</p>
+    <p xml:lang="zh-Hans">从终端或链接直接打开某个应用的页面：<code>flatpak run org.flatpark.Parkland --app &lt;应用 id&gt;</code>。</p>
     <p>Permissions: it reads the installed apps (user and system installations, read-only), reads and writes your user overrides, reads system overrides, edits flatpark-spawn's configuration, and reads and writes portal permissions in the permission store; the same reach as Flatseal. Writing overrides can give any app, this one included, any permission. It does not get org.freedesktop.Flatpak and runs no command on the host.</p>
     <p xml:lang="zh-Hans">权限：读取已安装的应用（用户和系统安装，只读）、读写你的用户级 override、读取系统级 override、编辑 flatpark-spawn 的配置、读写 permission store 里的门户权限，与 Flatseal 相当。能写 override 就能给任何应用（包括它自己）任何权限。它不拿 org.freedesktop.Flatpak，不在宿主上执行命令。</p>
   </description>
-  <launchable type="desktop-id">org.flatpark.Manager.desktop</launchable>
+  <launchable type="desktop-id">org.flatpark.Parkland.desktop</launchable>
   <categories>
     <category>System</category>
     <category>Settings</category>
@@ -49,30 +49,30 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <!-- PLACEHOLDER: the screenshots are chosen from .pi-task/shots (make
-       shots) and committed to flatpark/manager's docs/preview/ before the
+       shots) and committed to flatpark/parkland's docs/preview/ before the
        first release; these URLs answer only then. -->
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/flatpark/manager/main/docs/preview/app.png</image>
+      <image>https://raw.githubusercontent.com/flatpark/parkland/main/docs/preview/app.png</image>
       <caption>An app's permissions, with where each comes from</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/flatpark/manager/main/docs/preview/changes.png</image>
+      <image>https://raw.githubusercontent.com/flatpark/parkland/main/docs/preview/changes.png</image>
       <caption>Only what differs from the manifest</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/flatpark/manager/main/docs/preview/spawn.png</image>
+      <image>https://raw.githubusercontent.com/flatpark/parkland/main/docs/preview/spawn.png</image>
       <caption>flatpark-spawn levels</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/flatpark/manager/main/docs/preview/dark.png</image>
+      <image>https://raw.githubusercontent.com/flatpark/parkland/main/docs/preview/dark.png</image>
       <caption>Dark theme</caption>
     </screenshot>
   </screenshots>
   <!-- PLACEHOLDER: the first release's version and date. -->
   <releases>
     <release version="0.1.0" date="2026-12-01">
-      <url>https://github.com/flatpark/manager/releases/tag/v0.1.0</url>
+      <url>https://github.com/flatpark/parkland/releases/tag/v0.1.0</url>
     </release>
   </releases>
 </component>

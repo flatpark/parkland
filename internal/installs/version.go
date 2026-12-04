@@ -3,7 +3,7 @@ package installs
 import (
 	"os"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // SandboxInfoPath is the file flatpak puts at the root of every sandbox.

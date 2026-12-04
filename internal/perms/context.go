@@ -16,8 +16,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/flatpark/manager/internal/ghash"
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/ghash"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // Metadata section (key file group) and key names

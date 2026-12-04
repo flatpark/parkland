@@ -46,25 +46,25 @@ type DumpInstallation struct {
 
 // MakeDump collects the dump; app is "" (the list) or an app id, row key
 // or GlobalKey (that page).
-func (m *Manager) MakeDump(app string) (*Dump, error) { return m.MakeDumpWith(app, DumpOptions{}) }
+func (p *Parkland) MakeDump(app string) (*Dump, error) { return p.MakeDumpWith(app, DumpOptions{}) }
 
 // MakeDumpWith is MakeDump with options.
-func (m *Manager) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
-	d := &Dump{InSandbox: m.env.InSandbox, FlatpakVersion: m.version, UserDir: m.paths.UserDir,
-		SystemDir: m.paths.SystemDir, SpawnConfig: m.spawn.Config, SpawnState: m.spawn.State,
-		Problems: m.Problems()}
-	if m.portalErr != nil {
-		d.PortalError = m.portalErr.Error()
+func (p *Parkland) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
+	d := &Dump{InSandbox: p.env.InSandbox, FlatpakVersion: p.version, UserDir: p.paths.UserDir,
+		SystemDir: p.paths.SystemDir, SpawnConfig: p.spawn.Config, SpawnState: p.spawn.State,
+		Problems: p.Problems()}
+	if p.portalErr != nil {
+		d.PortalError = p.portalErr.Error()
 	}
-	for _, in := range m.Installations() {
+	for _, in := range p.Installations() {
 		_, err := os.ReadDir(in.Path + "/app")
 		d.Installations = append(d.Installations, DumpInstallation{Name: in.Name(), Path: in.Path, Readable: err == nil})
 	}
 	if app == "" {
-		d.Apps = m.List()
+		d.Apps = p.List()
 		return d, nil
 	}
-	det, err := m.Detail(app)
+	det, err := p.Detail(app)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (m *Manager) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
 		defer cancel()
-		d.Disk, err = m.DiskNow(ctx, det.Key)
+		d.Disk, err = p.DiskNow(ctx, det.Key)
 		if err != nil {
 			d.DiskError = err.Error()
 		}

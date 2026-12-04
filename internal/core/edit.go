@@ -5,70 +5,70 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // Detail returns the page of an app row (or app id), or of GlobalKey.
-func (m *Manager) Detail(key string) (*Detail, error) {
+func (p *Parkland) Detail(key string) (*Detail, error) {
 	if key == GlobalKey {
-		return m.globalDetail(), nil
+		return p.globalDetail(), nil
 	}
-	a, err := m.find(key)
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
-	st := m.stack(a)
-	running, _ := m.runningApps()
-	m.mu.Lock()
-	remotes := m.remotes
-	m.mu.Unlock()
-	cfg := m.loadSpawn()
-	row := m.row(a, remotes, running, cfg)
-	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: m.version,
-		OverridePath: m.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
-		Groups: buildGroups(st, m.version, editApp), Effective: string(st.Effective().InfoText())}
+	st := p.stack(a)
+	running, _ := p.runningApps()
+	p.mu.Lock()
+	remotes := p.remotes
+	p.mu.Unlock()
+	cfg := p.loadSpawn()
+	row := p.row(a, remotes, running, cfg)
+	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: p.version,
+		OverridePath: p.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
+		Groups: buildGroups(st, p.version, editApp), Effective: string(st.Effective().InfoText())}
 	d.Revision = fingerprint(d.OverridePath)
-	d.RunningKnown = m.RunningKnown()
+	d.RunningKnown = p.RunningKnown()
 	for _, err := range st.Errors() {
 		d.Errors = append(d.Errors, err.Error())
 	}
 	d.SystemOverride = st.Layers[perms.LayerSystemApp].Exists || st.Layers[perms.LayerSystemGlobal].Exists
-	d.Portals = m.portalPanel(a.ID)
+	d.Portals = p.portalPanel(a.ID)
 	if a.HasExtension(SpawnExtension) {
-		d.Spawn = m.spawnPanel(a, st, cfg)
+		d.Spawn = p.spawnPanel(a, st, cfg)
 	}
-	d.About = m.about(a)
-	if info, err := m.metainfo(a); err == nil {
+	d.About = p.about(a)
+	if info, err := p.metainfo(a); err == nil {
 		d.Options = optionRows(info, st)
 		if d.Spawn != nil {
 			d.Spawn.Suggested = info.Spawn
 		}
 	}
-	m.remember(d)
+	p.remember(d)
 	return d, nil
 }
 
-func (m *Manager) globalDetail() *Detail {
-	st := perms.LoadGlobalStack(m.paths)
-	path := m.paths.UserAppOverridePath("")
-	d := &Detail{Key: GlobalKey, Global: true, FlatpakVersion: m.version, OverridePath: path,
+func (p *Parkland) globalDetail() *Detail {
+	st := perms.LoadGlobalStack(p.paths)
+	path := p.paths.UserAppOverridePath("")
+	d := &Detail{Key: GlobalKey, Global: true, FlatpakVersion: p.version, OverridePath: path,
 		HasOverride: st.HasUserOverride(), Revision: fingerprint(path),
-		Groups: buildGroups(st, m.version, editGlobal), Effective: string(st.Effective().InfoText())}
+		Groups: buildGroups(st, p.version, editGlobal), Effective: string(st.Effective().InfoText())}
 	for _, err := range st.Errors() {
 		d.Errors = append(d.Errors, err.Error())
 	}
-	sys := &SystemGlobal{Path: perms.OverridePaths{UserDir: m.paths.SystemDir}.UserAppOverridePath("")}
-	ss := perms.LoadGlobalStack(perms.OverridePaths{UserDir: m.paths.SystemDir})
+	sys := &SystemGlobal{Path: perms.OverridePaths{UserDir: p.paths.SystemDir}.UserAppOverridePath("")}
+	ss := perms.LoadGlobalStack(perms.OverridePaths{UserDir: p.paths.SystemDir})
 	l := ss.Layers[perms.LayerUserApp]
 	sys.Exists = l.Exists
 	if l.Err != nil {
 		sys.Error = l.Err.Error()
 	}
-	sys.Groups = buildGroups(ss, m.version, readOnly)
+	sys.Groups = buildGroups(ss, p.version, readOnly)
 	sys.Effective = string(ss.Effective().InfoText())
 	d.System = sys
-	d.Spawn = m.spawnGlobal()
-	m.remember(d)
+	d.Spawn = p.spawnGlobal()
+	p.remember(d)
 	return d
 }
 
@@ -90,7 +90,7 @@ type Edit struct {
 
 // ErrConflict means the override changed on disk since the page was
 // read; the edit was not made and the returned page is the disk's.
-var ErrConflict = errors.New("the override was changed outside the manager; reloaded from disk")
+var ErrConflict = errors.New("the override was changed outside Parkland; reloaded from disk")
 
 // EditError is an edit that could not be made, with the page as it is.
 type EditError struct {
@@ -102,27 +102,27 @@ func (e *EditError) Error() string { return e.Err.Error() }
 func (e *EditError) Unwrap() error { return e.Err }
 
 // target is the stack and file an edit of key goes to.
-func (m *Manager) target(key string) (*perms.Stack, string, error) {
+func (p *Parkland) target(key string) (*perms.Stack, string, error) {
 	if key == GlobalKey {
-		return perms.LoadGlobalStack(m.paths), m.paths.UserAppOverridePath(""), nil
+		return perms.LoadGlobalStack(p.paths), p.paths.UserAppOverridePath(""), nil
 	}
-	a, err := m.find(key)
+	a, err := p.find(key)
 	if err != nil {
 		return nil, "", err
 	}
-	return m.stack(a), m.paths.UserAppOverridePath(a.ID), nil
+	return p.stack(a), p.paths.UserAppOverridePath(a.ID), nil
 }
 
 // Apply makes one edit, writes the user override at once (as Flatseal
 // does) and returns the page read back from disk, so knock-on changes
 // (x11 and fallback-x11, host:reset) show.
-func (m *Manager) Apply(key string, e Edit) (*Detail, error) {
-	st, path, err := m.target(key)
+func (p *Parkland) Apply(key string, e Edit) (*Detail, error) {
+	st, path, err := p.target(key)
 	if err != nil {
 		return nil, err
 	}
 	fail := func(err error) (*Detail, error) {
-		d, derr := m.Detail(key)
+		d, derr := p.Detail(key)
 		if derr != nil {
 			return nil, err
 		}
@@ -148,19 +148,19 @@ func (m *Manager) Apply(key string, e Edit) (*Detail, error) {
 			return fail(err)
 		}
 	}
-	return m.Detail(key)
+	return p.Detail(key)
 }
 
 // Reset is "restore defaults": the user override is deleted.
-func (m *Manager) Reset(key string) (*Detail, error) {
-	_, path, err := m.target(key)
+func (p *Parkland) Reset(key string) (*Detail, error) {
+	_, path, err := p.target(key)
 	if err != nil {
 		return nil, err
 	}
 	if err := perms.ResetOverride(path); err != nil {
 		return nil, err
 	}
-	return m.Detail(key)
+	return p.Detail(key)
 }
 
 func explain(err error) error {

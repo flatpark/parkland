@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // App is one deployed application branch.

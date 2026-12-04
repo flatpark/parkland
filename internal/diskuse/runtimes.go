@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // Runtime is one deployed runtime (or extension) of an installation.

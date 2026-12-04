@@ -8,7 +8,7 @@
 # Pages are dumped with their Disk tab measured (reading only).
 set -eu
 out=$1
-bin=${BIN:-dist/org.flatpark.Manager-nogui}
+bin=${BIN:-dist/org.flatpark.Parkland-nogui}
 rm -rf "$out"
 mkdir -p "$out/host" "$out/fixture"
 "$bin" --dump > "$out/host/list.json"

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/flatpaktest"
 )
 
 // pngIcon is a valid square PNG (build-export validates icons).

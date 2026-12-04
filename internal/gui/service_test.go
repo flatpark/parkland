@@ -15,9 +15,9 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/core"
-	"github.com/flatpark/manager/internal/flatpaktest"
-	"github.com/flatpark/manager/internal/installs"
+	"github.com/flatpark/parkland/internal/core"
+	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 var cjk = regexp.MustCompile(`[\p{Han}]`)
@@ -122,7 +122,7 @@ func TestAppArg(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"org.flatpark.Manager", "--app", "org.x.Y"}, "org.x.Y"},
+		{[]string{"org.flatpark.Parkland", "--app", "org.x.Y"}, "org.x.Y"},
 		{[]string{"m", "--app=global"}, "global"},
 		{[]string{"m", "--dump"}, ""},
 		{[]string{"m", "--app"}, ""},
@@ -158,9 +158,9 @@ func TestServiceFlow(t *testing.T) {
 		env[k] = v
 	}
 	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
-	m := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
+	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
 		FlatpakVersion: "1.18.6", Spawn: &sp})
-	s := NewService(m, "test", "org.example.Icon")
+	s := NewService(p, "test", "org.example.Icon")
 	s.ConfigDir = filepath.Join(fp.Root, "cfg")
 
 	e := s.Env()
@@ -248,13 +248,13 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 	os.MkdirAll(filepath.Join(fp.Home, ".var", "app", "org.example.Gone"), 0o755)
 	var ran [][]string
 	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
-	m := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
+	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
 		FlatpakVersion: "1.18.6", Spawn: &sp,
 		Run: func(_ context.Context, argv []string) (string, int, error) {
 			ran = append(ran, argv)
 			return "done\n", 0, nil
 		}})
-	s := NewService(m, "test", "")
+	s := NewService(p, "test", "")
 	var opened []string
 	s.OpenDirectory = func(p string) error { opened = append(opened, p); return nil }
 

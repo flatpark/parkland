@@ -56,7 +56,7 @@ const handlers = {
   async UninstallInfo(key) {
     const d = await dump(key), a = d.app.app;
     return { key, id: a.id, name: a.name, ref: d.app.about.ref, installation: a.installation, install_kind: a.install_kind,
-      self: a.id === "org.flatpark.Manager", data_path: d.disk ? d.disk.data.path : "", data_exists: !!(d.disk && d.disk.data_exists),
+      self: a.id === "org.flatpark.Parkland", data_path: d.disk ? d.disk.data.path : "", data_exists: !!(d.disk && d.disk.data_exists),
       data: d.disk ? d.disk.data : {}, management: { active: false, requested: false, in_sandbox: true }, command: [], command_delete_data: [] };
   },
   async Uninstall() { return { error: "not in screenshots", code: "management" }; },

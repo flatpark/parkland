@@ -9,20 +9,20 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/keyfile"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/keyfile"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // Uninstalling an app (DESIGN.md, 卸载): the host's flatpak does it,
 // through `flatpak-spawn --host`, which needs the talk-name
-// org.freedesktop.Flatpak — the management profile. The manager turns the
+// org.freedesktop.Flatpak — the management profile. Parkland turns the
 // profile on by writing that talk-name into its own user override (the
-// same writer as every other edit); it takes effect when the manager
+// same writer as every other edit); it takes effect when Parkland
 // restarts.
 
-// SelfID is the manager's own app id.
-const SelfID = "org.flatpark.Manager"
+// SelfID is Parkland's own app id.
+const SelfID = "org.flatpark.Parkland"
 
 // Runner runs a host command and returns its combined output and exit
 // code (tests inject one; nothing is ever run for real there).
@@ -68,20 +68,20 @@ func UninstallCommand(a *installs.App, deleteData bool) []string {
 
 // Management is the state of the management profile.
 type Management struct {
-	// Active: the running manager has the talk-name (it can run host
+	// Active: the running Parkland has the talk-name (it can run host
 	// commands now).
 	Active bool `json:"active"`
-	// Requested: the manager's own user override grants it (in effect from
+	// Requested: Parkland's own user override grants it (in effect from
 	// the next start; Active and !Requested: off after a restart, or given
 	// by another layer).
 	Requested bool `json:"requested"`
-	// InSandbox: false when the manager runs outside Flatpak (host commands
+	// InSandbox: false when Parkland runs outside Flatpak (host commands
 	// then run directly, no profile needed).
 	InSandbox bool `json:"in_sandbox"`
-	// OverridePath is the manager's own user override.
+	// OverridePath is Parkland's own user override.
 	OverridePath string `json:"override_path"`
 	Revision     string `json:"revision"`
-	// Restart: Requested differs from Active; restart the manager.
+	// Restart: Requested differs from Active; restart Parkland.
 	Restart bool `json:"restart,omitempty"`
 }
 
@@ -107,45 +107,45 @@ func sandboxTalksToFlatpak(path string) bool {
 	return hasTalkName(ctx)
 }
 
-// selfStack is the manager's own permissions (the sandbox's metadata, so
+// selfStack is Parkland's own permissions (the sandbox's metadata, so
 // the manifest layer is what /.flatpak-info says the app was built with).
-func (m *Manager) selfStack() *perms.Stack {
+func (p *Parkland) selfStack() *perms.Stack {
 	meta := ""
-	if a, err := m.find(SelfID); err == nil {
+	if a, err := p.find(SelfID); err == nil {
 		meta = a.MetadataPath
 	}
-	return perms.LoadStack(SelfID, meta, false, m.paths)
+	return perms.LoadStack(SelfID, meta, false, p.paths)
 }
 
 // Management says whether the management profile is on.
-func (m *Manager) Management() Management {
-	path := m.paths.UserAppOverridePath(SelfID)
-	mg := Management{InSandbox: m.env.InSandbox, OverridePath: path, Revision: fingerprint(path)}
-	if m.env.InSandbox {
-		mg.Active = sandboxTalksToFlatpak(m.selfInfo)
+func (p *Parkland) Management() Management {
+	path := p.paths.UserAppOverridePath(SelfID)
+	mg := Management{InSandbox: p.env.InSandbox, OverridePath: path, Revision: fingerprint(path)}
+	if p.env.InSandbox {
+		mg.Active = sandboxTalksToFlatpak(p.selfInfo)
 	} else {
 		mg.Active = true
 	}
-	if l := m.selfStack().Layers[perms.LayerUserApp]; l.Context != nil {
+	if l := p.selfStack().Layers[perms.LayerUserApp]; l.Context != nil {
 		v := l.Context.StateOf(perms.Item{Kind: perms.KindSessionBus, Name: FlatpakTalkName}).Value
 		mg.Requested = v == "talk" || v == "own"
 	}
-	mg.Restart = m.env.InSandbox && mg.Active != mg.Requested
+	mg.Restart = p.env.InSandbox && mg.Active != mg.Requested
 	return mg
 }
 
 // SetManagement turns the management profile on (the talk-name in the
-// manager's own user override) or off (that entry deleted). revision is
+// Parkland's own user override) or off (that entry deleted). revision is
 // Management.Revision as shown.
-func (m *Manager) SetManagement(on bool, revision string) (Management, error) {
-	path := m.paths.UserAppOverridePath(SelfID)
+func (p *Parkland) SetManagement(on bool, revision string) (Management, error) {
+	path := p.paths.UserAppOverridePath(SelfID)
 	if fingerprint(path) != revision {
-		return m.Management(), ErrConflict
+		return p.Management(), ErrConflict
 	}
-	st := m.selfStack()
+	st := p.selfStack()
 	user := st.Layers[perms.LayerUserApp]
 	if user.Err != nil {
-		return m.Management(), user.Err
+		return p.Management(), user.Err
 	}
 	it := perms.Item{Kind: perms.KindSessionBus, Name: FlatpakTalkName}
 	var plan perms.Plan
@@ -157,13 +157,13 @@ func (m *Manager) SetManagement(on bool, revision string) (Management, error) {
 	if !plan.Empty() {
 		data, err := st.ApplyUser(plan)
 		if err != nil {
-			return m.Management(), err
+			return p.Management(), err
 		}
 		if err := perms.WriteOverride(path, data); err != nil {
-			return m.Management(), err
+			return p.Management(), err
 		}
 	}
-	return m.Management(), nil
+	return p.Management(), nil
 }
 
 // UninstallInfo is what the uninstall dialog shows.
@@ -174,7 +174,7 @@ type UninstallInfo struct {
 	Ref          string `json:"ref"`
 	Installation string `json:"installation"`
 	InstallKind  string `json:"install_kind"`
-	// Self: the manager itself, which cannot uninstall itself.
+	// Self: Parkland itself, which cannot uninstall itself.
 	Self bool `json:"self,omitempty"`
 	// DataPath is ~/.var/app/<id>; DataExists whether it is there.
 	DataPath   string     `json:"data_path"`
@@ -187,33 +187,33 @@ type UninstallInfo struct {
 	CommandDeleteData []string `json:"command_delete_data"`
 }
 
-// ErrSelf: the manager does not uninstall itself.
-var ErrSelf = errors.New("FlatPark Manager does not uninstall itself; use a software centre or flatpak uninstall")
+// ErrSelf: Parkland does not uninstall itself.
+var ErrSelf = errors.New("Parkland does not uninstall itself; use a software centre or flatpak uninstall")
 
 // ErrNoManagement: uninstalling needs the management profile.
 var ErrNoManagement = errors.New("uninstalling needs the management profile (talk-name org.freedesktop.Flatpak)")
 
 // UninstallInfo is the dialog's data; the data directory is measured in
 // the background (asked again while it runs).
-func (m *Manager) UninstallInfo(key string) (*UninstallInfo, error) {
-	a, err := m.find(key)
+func (p *Parkland) UninstallInfo(key string) (*UninstallInfo, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
-	data := filepath.Join(m.varApp(), a.ID)
+	data := filepath.Join(p.varApp(), a.ID)
 	u := &UninstallInfo{Key: rowKey(a), ID: a.ID, Name: a.Name, Ref: a.Ref(), Installation: a.Installation.Name(),
-		InstallKind: "system", Self: a.ID == SelfID, DataPath: data, Management: m.Management(),
+		InstallKind: "system", Self: a.ID == SelfID, DataPath: data, Management: p.Management(),
 		Command: UninstallCommand(a, false), CommandDeleteData: UninstallCommand(a, true)}
 	if a.Installation.IsUser() {
 		u.InstallKind = "user"
 	}
 	if _, err := os.Stat(data); err == nil {
 		u.DataExists = true
-		m.disk.Start(data, dirOptions)
-		u.Data = measured(data, m.disk.Get(data))
+		p.disk.Start(data, dirOptions)
+		u.Data = measured(data, p.disk.Get(data))
 		u.Data.Children = nil
 	}
-	running, _ := m.runningApps()
+	running, _ := p.runningApps()
 	u.Running = running[a.ID]
 	return u, nil
 }
@@ -230,26 +230,26 @@ type UninstallResult struct {
 }
 
 // Uninstall runs the host's flatpak uninstall for an app and rescans.
-func (m *Manager) Uninstall(ctx context.Context, key string, deleteData bool) (*UninstallResult, error) {
-	a, err := m.find(key)
+func (p *Parkland) Uninstall(ctx context.Context, key string, deleteData bool) (*UninstallResult, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
 	if a.ID == SelfID {
 		return nil, ErrSelf
 	}
-	if !m.Management().Active {
+	if !p.Management().Active {
 		return nil, ErrNoManagement
 	}
 	argv := UninstallCommand(a, deleteData)
-	if !m.env.InSandbox {
+	if !p.env.InSandbox {
 		argv = argv[2:] // outside a sandbox the host's flatpak is ours
 	}
-	run := m.run
+	run := p.run
 	if run == nil {
 		run = ExecRunner
 	}
-	before := m.List()
+	before := p.List()
 	r := &UninstallResult{Command: argv}
 	out, code, err := run(ctx, argv)
 	r.Output, r.Code, r.OK = out, code, err == nil && code == 0
@@ -258,11 +258,11 @@ func (m *Manager) Uninstall(ctx context.Context, key string, deleteData bool) (*
 	} else if code != 0 {
 		r.Error = fmt.Sprintf("exit status %d", code)
 	}
-	m.Rescan()
+	p.Rescan()
 	if deleteData {
-		m.disk.Forget(filepath.Join(m.varApp(), a.ID), m.varApp())
+		p.disk.Forget(filepath.Join(p.varApp(), a.ID), p.varApp())
 	}
-	r.Next = nextRow(before, m.List(), rowKey(a))
+	r.Next = nextRow(before, p.List(), rowKey(a))
 	return r, nil
 }
 

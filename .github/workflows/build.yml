@@ -1,4 +1,4 @@
-# Tests, and builds the window (org.flatpark.Manager: Wails v3, GTK 4 /
+# Tests, and builds the window (org.flatpark.Parkland: Wails v3, GTK 4 /
 # WebKitGTK 6) for x86_64 and aarch64 on Debian sid, so it links nothing
 # newer than org.gnome.Platform//51 provides. release.yml calls it with the
 # version of the release being cut.
@@ -102,6 +102,6 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: org.flatpark.Manager-${{ matrix.arch }}
-          path: dist/org.flatpark.Manager
+          name: org.flatpark.Parkland-${{ matrix.arch }}
+          path: dist/org.flatpark.Parkland
           if-no-files-found: error

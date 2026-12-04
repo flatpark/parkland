@@ -1,7 +1,7 @@
 package core
 
 import (
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // Text is a string in both UI languages.

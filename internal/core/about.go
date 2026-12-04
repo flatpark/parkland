@@ -5,8 +5,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/flatpark/manager/internal/appinfo"
-	"github.com/flatpark/manager/internal/installs"
+	"github.com/flatpark/parkland/internal/appinfo"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 // About is the About tab: what the app's metainfo says, how it is
@@ -46,11 +46,11 @@ type About struct {
 	RunCommand string `json:"run_command"`
 }
 
-func (m *Manager) metainfo(a *installs.App) (*appinfo.Info, error) {
+func (p *Parkland) metainfo(a *installs.App) (*appinfo.Info, error) {
 	return appinfo.Load(a.DeployDir, a.ID)
 }
 
-func (m *Manager) about(a *installs.App) *About {
+func (p *Parkland) about(a *installs.App) *About {
 	ab := &About{Ref: a.Ref(), Origin: a.Origin, Installation: a.Installation.Name(), Runtime: a.Runtime,
 		RunCommand: "flatpak run " + a.ID}
 	if a.Branch != "stable" && a.Branch != "master" {
@@ -64,7 +64,7 @@ func (m *Manager) about(a *installs.App) *About {
 	if fi, err := os.Stat(a.DeployDir); err == nil {
 		ab.Installed = fi.ModTime().UTC().Format(time.RFC3339)
 	}
-	info, err := m.metainfo(a)
+	info, err := p.metainfo(a)
 	switch {
 	case errors.Is(err, appinfo.ErrNoMetainfo):
 	case err != nil:

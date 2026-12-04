@@ -11,7 +11,7 @@ var Assets embed.FS
 // Title is the window's title in a UI language.
 func Title(lang string) string {
 	if lang == "zh" {
-		return "FlatPark 管家"
+		return "Parkland"
 	}
-	return "FlatPark Manager"
+	return "Parkland"
 }

@@ -1,15 +1,15 @@
-id: org.flatpark.Manager
+id: org.flatpark.Parkland
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 # The release asset is the whole app: one Wails v3 (Go + GTK 4 / WebKitGTK 6)
-# binary, built by the release workflow of flatpark/manager on Debian sid,
+# binary, built by the release workflow of flatpark/parkland on Debian sid,
 # which links nothing newer than org.gnome.Platform//51 has.
-command: org.flatpark.Manager
+command: org.flatpark.Parkland
 separate-locales: false
 build-options:
   no-debuginfo: true
-# The default profile of flatpark/manager's DESIGN.md (自身权限): what
+# The default profile of flatpark/parkland's DESIGN.md (自身权限): what
 # Flatseal has, without org.freedesktop.Flatpak. The management profile
 # (package management, second version) is not granted here: the user turns
 # it on in the app, which writes an override of its own.
@@ -48,39 +48,39 @@ finish-args:
   - --filesystem=/var/lib/flatpak/appstream:ro
 
 modules:
-  - name: manager
+  - name: parkland
     buildsystem: simple
     build-commands:
       - install -Dm755 apply_extra.sh /app/bin/apply_extra
-      # apply_extra stages the release binary at /app/extra/org.flatpark.Manager.
-      - ln -s /app/extra/org.flatpark.Manager /app/bin/org.flatpark.Manager
-      - install -Dm644 org.flatpark.Manager.desktop /app/share/applications/org.flatpark.Manager.desktop
-      - install -Dm644 org.flatpark.Manager.metainfo.xml /app/share/metainfo/org.flatpark.Manager.metainfo.xml
-      - install -Dm644 org.flatpark.Manager.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Manager.svg
+      # apply_extra stages the release binary at /app/extra/org.flatpark.Parkland.
+      - ln -s /app/extra/org.flatpark.Parkland /app/bin/org.flatpark.Parkland
+      - install -Dm644 org.flatpark.Parkland.desktop /app/share/applications/org.flatpark.Parkland.desktop
+      - install -Dm644 org.flatpark.Parkland.metainfo.xml /app/share/metainfo/org.flatpark.Parkland.metainfo.xml
+      - install -Dm644 org.flatpark.Parkland.svg /app/share/icons/hicolor/scalable/apps/org.flatpark.Parkland.svg
     sources:
       # BEGIN MANAGED EXTRA-DATA
       # Placeholders until the first release (v0.1.0): the update job writes
       # the real sha256 and size.
       - type: extra-data
-        filename: org.flatpark.Manager
+        filename: org.flatpark.Parkland
         only-arches:
           - x86_64
-        url: https://github.com/flatpark/manager/releases/download/v0.1.0/org.flatpark.Manager-x86_64
+        url: https://github.com/flatpark/parkland/releases/download/v0.1.0/org.flatpark.Parkland-x86_64
         sha256: '0000000000000000000000000000000000000000000000000000000000000000'
         size: 0
       - type: extra-data
-        filename: org.flatpark.Manager
+        filename: org.flatpark.Parkland
         only-arches:
           - aarch64
-        url: https://github.com/flatpark/manager/releases/download/v0.1.0/org.flatpark.Manager-aarch64
+        url: https://github.com/flatpark/parkland/releases/download/v0.1.0/org.flatpark.Parkland-aarch64
         sha256: '0000000000000000000000000000000000000000000000000000000000000000'
         size: 0
       # END MANAGED EXTRA-DATA
       - type: file
         path: apply_extra.sh
       - type: file
-        path: org.flatpark.Manager.desktop
+        path: org.flatpark.Parkland.desktop
       - type: file
-        path: org.flatpark.Manager.metainfo.xml
+        path: org.flatpark.Parkland.metainfo.xml
       - type: file
-        path: org.flatpark.Manager.svg
+        path: org.flatpark.Parkland.svg

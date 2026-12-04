@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=FlatPark Manager
-Name[zh_CN]=FlatPark 管家
+Name=Parkland
+Name[zh_CN]=Parkland
 Comment=Permissions of installed Flatpak apps
 Comment[zh_CN]=管理已安装 Flatpak 应用的权限
-Exec=org.flatpark.Manager
-Icon=org.flatpark.Manager
+Exec=org.flatpark.Parkland
+Icon=org.flatpark.Parkland
 Terminal=false
 Categories=System;Security;
 Keywords=Flatpak;permissions;override;sandbox;Flatseal;

@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // LayerKind identifies where a permission came from, lowest first.

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flatpark/manager/internal/diskuse"
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/diskuse"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // The Disk tabs. Sizes are measured in the background (diskuse.Runner)
@@ -89,7 +89,7 @@ type AccessRow struct {
 	Mode    string `json:"mode"`    // ro, rw, create
 	Prov    Prov   `json:"prov"`
 	diskuse.Target
-	// Readable: the manager can read it (and so measure it); otherwise
+	// Readable: Parkland can read it (and so measure it); otherwise
 	// measuring needs the management profile.
 	Readable bool `json:"readable"`
 	// Auto: measured without asking (readable, and not the whole home).
@@ -105,7 +105,7 @@ type GlobalDisk struct {
 	VarAppErr string    `json:"var_app_error,omitempty"`
 	Apps      []AppData `json:"apps"`
 	Leftovers []AppData `json:"leftovers"`
-	// Uncertain says why an app might be installed where the manager does
+	// Uncertain says why an app might be installed where Parkland does
 	// not look (installations.d invisible in the sandbox, …).
 	Uncertain []string     `json:"uncertain,omitempty"`
 	Runtimes  []RuntimeRow `json:"runtimes"`
@@ -138,13 +138,13 @@ type RuntimeRow struct {
 	Measured
 }
 
-func (m *Manager) varApp() string { return filepath.Join(m.env.Home, ".var", "app") }
+func (p *Parkland) varApp() string { return filepath.Join(p.env.Home, ".var", "app") }
 
-// host is where the host's directories are, as far as the manager can tell.
-func (m *Manager) host() diskuse.Host {
-	get := m.env.Getenv
-	h := diskuse.Host{Home: m.env.Home, RuntimeDir: m.env.RuntimeDir()}
-	if m.env.InSandbox {
+// host is where the host's directories are, as far as Parkland can tell.
+func (p *Parkland) host() diskuse.Host {
+	get := p.env.Getenv
+	h := diskuse.Host{Home: p.env.Home, RuntimeDir: p.env.RuntimeDir()}
+	if p.env.InSandbox {
 		h.ConfigHome, h.DataHome = get("HOST_XDG_CONFIG_HOME"), get("HOST_XDG_DATA_HOME")
 		h.CacheHome, h.StateHome = get("HOST_XDG_CACHE_HOME"), get("HOST_XDG_STATE_HOME")
 	} else {
@@ -166,10 +166,10 @@ func (m *Manager) host() diskuse.Host {
 }
 
 // runtimes lists the runtimes of every installation with the apps on them.
-func (m *Manager) runtimes() []RuntimeRow {
-	m.mu.Lock()
-	insts, apps := m.insts, m.apps
-	m.mu.Unlock()
+func (p *Parkland) runtimes() []RuntimeRow {
+	p.mu.Lock()
+	insts, apps := p.insts, p.apps
+	p.mu.Unlock()
 	var rows []RuntimeRow
 	index := map[string][]int{} // ref → rows
 	for _, in := range insts {
@@ -180,7 +180,7 @@ func (m *Manager) runtimes() []RuntimeRow {
 		}
 	}
 	for _, a := range apps {
-		if i, ok := m.runtimeOf(a, rows, index); ok {
+		if i, ok := p.runtimeOf(a, rows, index); ok {
 			if !contains(rows[i].UsedBy, a.ID) {
 				rows[i].UsedBy = append(rows[i].UsedBy, a.ID)
 			}
@@ -189,14 +189,14 @@ func (m *Manager) runtimes() []RuntimeRow {
 	for i := range rows {
 		sort.Strings(rows[i].UsedBy)
 		rows[i].Unused = rows[i].ExtensionOf == "" && len(rows[i].UsedBy) == 0
-		rows[i].Measured = measured(rows[i].Path, m.disk.Get(rows[i].Path))
+		rows[i].Measured = measured(rows[i].Path, p.disk.Get(rows[i].Path))
 	}
 	return rows
 }
 
 // runtimeOf finds an app's runtime: in its own installation first, as
 // flatpak looks, then in the others.
-func (m *Manager) runtimeOf(a *installs.App, rows []RuntimeRow, index map[string][]int) (int, bool) {
+func (p *Parkland) runtimeOf(a *installs.App, rows []RuntimeRow, index map[string][]int) (int, bool) {
 	cands := index[a.Runtime]
 	for _, i := range cands {
 		if rows[i].Installation == a.Installation.Name() {
@@ -219,7 +219,7 @@ func contains(xs []string, x string) bool {
 }
 
 // accessRows are the filesystem permissions in effect, resolved.
-func (m *Manager) accessRows(st *perms.Stack, h diskuse.Host) []AccessRow {
+func (p *Parkland) accessRows(st *perms.Stack, h diskuse.Host) []AccessRow {
 	out := []AccessRow{}
 	for _, e := range st.Entries() {
 		if e.Item.Kind != perms.KindFilesystem || !e.State.Present || e.State.Value == "none" ||
@@ -231,7 +231,7 @@ func (m *Manager) accessRows(st *perms.Stack, h diskuse.Host) []AccessRow {
 		if r.Path != "" {
 			r.Readable = diskuse.Readable(r.Path)
 			r.Auto = r.Readable && r.Name != "home" && !isAncestor(r.Path, h.Home)
-			if s := m.disk.Get(r.Path); s.State != "" {
+			if s := p.disk.Get(r.Path); s.State != "" {
 				x := measured(r.Path, s)
 				x.Children = nil
 				r.Measure = &x
@@ -252,47 +252,47 @@ var dirOptions = diskuse.Options{Split: true}
 
 // AppDisk is an app's Disk tab; with start, the measurements that run
 // without asking are started (those already made are kept).
-func (m *Manager) AppDisk(key string, start bool) (*AppDisk, error) {
-	a, err := m.find(key)
+func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
-	h := m.host()
+	h := p.host()
 	d := &AppDisk{Key: rowKey(a), UserDirsGuessed: h.UserDirs == nil}
-	data := filepath.Join(m.varApp(), a.ID)
+	data := filepath.Join(p.varApp(), a.ID)
 	_, err = os.Stat(data)
 	d.DataExists = err == nil
-	rts := m.runtimes()
+	rts := p.runtimes()
 	index := map[string][]int{}
 	for i, r := range rts {
 		index[r.Ref] = append(index[r.Ref], i)
 	}
 	var rt *RuntimeRow
-	if i, ok := m.runtimeOf(a, rts, index); ok {
+	if i, ok := p.runtimeOf(a, rts, index); ok {
 		rt = &rts[i]
 	}
-	st := m.stack(a)
+	st := p.stack(a)
 	if start {
-		m.disk.Start(a.DeployDir, diskuse.Options{})
+		p.disk.Start(a.DeployDir, diskuse.Options{})
 		if rt != nil {
-			m.disk.Start(rt.Path, diskuse.Options{})
+			p.disk.Start(rt.Path, diskuse.Options{})
 		}
 		if d.DataExists {
-			m.disk.Start(data, dirOptions)
+			p.disk.Start(data, dirOptions)
 		}
-		for _, r := range m.accessRows(st, h) {
+		for _, r := range p.accessRows(st, h) {
 			if r.Auto {
-				m.disk.Start(r.Path, diskuse.Options{FollowRoot: true})
+				p.disk.Start(r.Path, diskuse.Options{FollowRoot: true})
 			}
 		}
 	}
-	d.Deploy = measured(a.DeployDir, m.disk.Get(a.DeployDir))
+	d.Deploy = measured(a.DeployDir, p.disk.Get(a.DeployDir))
 	d.Deploy.Children = nil
 	if a.Runtime != "" {
 		ru := &RuntimeUse{Ref: a.Runtime, Missing: rt == nil}
 		if rt != nil {
 			ru.Installation = rt.Installation
-			ru.Measured = measured(rt.Path, m.disk.Get(rt.Path))
+			ru.Measured = measured(rt.Path, p.disk.Get(rt.Path))
 			ru.SharedWith = len(rt.UsedBy) - 1
 			if ru.SharedWith < 0 {
 				ru.SharedWith = 0
@@ -300,8 +300,8 @@ func (m *Manager) AppDisk(key string, start bool) (*AppDisk, error) {
 		}
 		d.Runtime = ru
 	}
-	d.Data = measured(data, m.disk.Get(data))
-	d.Access = m.accessRows(st, h)
+	d.Data = measured(data, p.disk.Get(data))
+	d.Access = p.accessRows(st, h)
 	d.Running = d.Deploy.State == diskuse.StateRunning || d.Data.State == diskuse.StateRunning ||
 		d.Runtime != nil && d.Runtime.State == diskuse.StateRunning
 	for _, r := range d.Access {
@@ -314,12 +314,12 @@ func (m *Manager) AppDisk(key string, start bool) (*AppDisk, error) {
 
 // GlobalDiskPage is the global Disk tab; with start, ~/.var/app and the
 // runtimes are measured.
-func (m *Manager) GlobalDiskPage(start bool) *GlobalDisk {
+func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
 	g := &GlobalDisk{Apps: []AppData{}, Leftovers: []AppData{}}
-	va := m.varApp()
-	m.mu.Lock()
-	apps := m.apps
-	m.mu.Unlock()
+	va := p.varApp()
+	p.mu.Lock()
+	apps := p.apps
+	p.mu.Unlock()
 	installed := map[string]bool{}
 	rowOf := map[string]*installs.App{}
 	for _, a := range apps {
@@ -333,14 +333,14 @@ func (m *Manager) GlobalDiskPage(start bool) *GlobalDisk {
 		g.VarAppErr = err.Error()
 	}
 	if start && err == nil {
-		m.disk.Start(va, dirOptions)
+		p.disk.Start(va, dirOptions)
 	}
 	if start {
-		for _, r := range m.runtimes() {
-			m.disk.Start(r.Path, diskuse.Options{})
+		for _, r := range p.runtimes() {
+			p.disk.Start(r.Path, diskuse.Options{})
 		}
 	}
-	vs := m.disk.Get(va)
+	vs := p.disk.Get(va)
 	g.VarApp = measured(va, vs)
 	g.VarApp.Children = nil
 	for _, dd := range dirs {
@@ -360,19 +360,19 @@ func (m *Manager) GlobalDiskPage(start bool) *GlobalDisk {
 		}
 	}
 	sort.SliceStable(g.Apps, func(i, j int) bool { return g.Apps[i].Size.Bytes > g.Apps[j].Size.Bytes })
-	g.Runtimes = m.runtimes()
+	g.Runtimes = p.runtimes()
 	g.Running = g.VarApp.State == diskuse.StateRunning
 	for _, r := range g.Runtimes {
 		if r.State == diskuse.StateRunning {
 			g.Running = true
 		}
 	}
-	if m.env.InSandbox {
+	if p.env.InSandbox {
 		if _, err := os.Stat("/run/host/etc/flatpak"); err != nil {
 			g.Uncertain = append(g.Uncertain, "installations.d")
 		}
 	}
-	for _, p := range m.Problems() {
+	for _, p := range p.Problems() {
 		if strings.Contains(p, "installations.d") {
 			g.Uncertain = append(g.Uncertain, p)
 		}
@@ -380,22 +380,22 @@ func (m *Manager) GlobalDiskPage(start bool) *GlobalDisk {
 	return g
 }
 
-// ErrNotListed: a path the page does not show; the manager only measures
+// ErrNotListed: a path the page does not show; Parkland only measures
 // and opens what it lists.
 var ErrNotListed = errors.New("not a path this page lists")
 
 // DiskMeasure measures one directory of an app's Disk tab (a filesystem
 // permission's target, on request).
-func (m *Manager) DiskMeasure(key, path string) (*AppDisk, error) {
-	d, err := m.AppDisk(key, false)
+func (p *Parkland) DiskMeasure(key, path string) (*AppDisk, error) {
+	d, err := p.AppDisk(key, false)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range d.Access {
 		if r.Path == path && r.Readable && !r.Host {
-			m.disk.Forget(path)
-			m.disk.Start(path, diskuse.Options{FollowRoot: true})
-			return m.AppDisk(key, false)
+			p.disk.Forget(path)
+			p.disk.Start(path, diskuse.Options{FollowRoot: true})
+			return p.AppDisk(key, false)
 		}
 	}
 	return d, ErrNotListed
@@ -403,17 +403,17 @@ func (m *Manager) DiskMeasure(key, path string) (*AppDisk, error) {
 
 // DiskRefresh forgets a Disk tab's measurements and starts them again
 // (key GlobalKey: the global one).
-func (m *Manager) DiskRefresh(key string) error {
+func (p *Parkland) DiskRefresh(key string) error {
 	if key == GlobalKey {
-		paths := []string{m.varApp()}
-		for _, r := range m.runtimes() {
+		paths := []string{p.varApp()}
+		for _, r := range p.runtimes() {
 			paths = append(paths, r.Path)
 		}
-		m.disk.Forget(paths...)
-		m.GlobalDiskPage(true)
+		p.disk.Forget(paths...)
+		p.GlobalDiskPage(true)
 		return nil
 	}
-	d, err := m.AppDisk(key, false)
+	d, err := p.AppDisk(key, false)
 	if err != nil {
 		return err
 	}
@@ -426,39 +426,39 @@ func (m *Manager) DiskRefresh(key string) error {
 			paths = append(paths, r.Path)
 		}
 	}
-	m.disk.Forget(paths...)
-	_, err = m.AppDisk(key, true)
+	p.disk.Forget(paths...)
+	_, err = p.AppDisk(key, true)
 	return err
 }
 
 // OpenablePath checks a directory the page offers to open: an app's data
 // directory or another directory of ~/.var/app.
-func (m *Manager) OpenablePath(path string) (string, error) {
-	p := filepath.Clean(path)
-	va := m.varApp()
-	if filepath.Dir(p) != va {
+func (p *Parkland) OpenablePath(path string) (string, error) {
+	clean := filepath.Clean(path)
+	va := p.varApp()
+	if filepath.Dir(clean) != va {
 		return "", ErrNotListed
 	}
-	fi, err := os.Lstat(p)
+	fi, err := os.Lstat(clean)
 	if err != nil {
 		return "", err
 	}
 	if !fi.IsDir() {
 		return "", ErrNotListed
 	}
-	return p, nil
+	return clean, nil
 }
 
 // waitDisk waits for a Disk tab's measurements (--dump).
-func (m *Manager) waitDisk(ctx context.Context, key string) (any, error) {
+func (p *Parkland) waitDisk(ctx context.Context, key string) (any, error) {
 	for {
 		var running bool
 		var out any
 		if key == GlobalKey {
-			g := m.GlobalDiskPage(false)
+			g := p.GlobalDiskPage(false)
 			running, out = g.Running, g
 		} else {
-			d, err := m.AppDisk(key, false)
+			d, err := p.AppDisk(key, false)
 			if err != nil {
 				return nil, err
 			}
@@ -476,11 +476,11 @@ func (m *Manager) waitDisk(ctx context.Context, key string) (any, error) {
 }
 
 // DiskNow measures a Disk tab and waits for it (--dump).
-func (m *Manager) DiskNow(ctx context.Context, key string) (any, error) {
+func (p *Parkland) DiskNow(ctx context.Context, key string) (any, error) {
 	if key == GlobalKey {
-		m.GlobalDiskPage(true)
-	} else if _, err := m.AppDisk(key, true); err != nil {
+		p.GlobalDiskPage(true)
+	} else if _, err := p.AppDisk(key, true); err != nil {
 		return nil, err
 	}
-	return m.waitDisk(ctx, key)
+	return p.waitDisk(ctx, key)
 }

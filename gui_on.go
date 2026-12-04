@@ -7,12 +7,12 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/flatpark/manager/internal/gui"
+	"github.com/flatpark/parkland/internal/gui"
 )
 
 // runGUI opens the window on app's page (an app id, "global" or "").
 // A second launch hands its --app to this window, which switches to it:
-// the single-instance bus name is org.flatpark.Manager.SingleInstance,
+// the single-instance bus name is org.flatpark.Parkland.SingleInstance,
 // which a Flatpak app may own under its own id without extra permissions.
 func runGUI(app string) error {
 	// GTK's default Vulkan renderer cannot import the dmabufs WebKit hands
@@ -21,9 +21,9 @@ func runGUI(app string) error {
 	if os.Getenv("GSK_RENDERER") == "" {
 		os.Setenv("GSK_RENDERER", "gl")
 	}
-	m, done := newManager()
+	p, done := newParkland()
 	defer done()
-	svc := gui.NewService(m, version, app)
+	svc := gui.NewService(p, version, app)
 	title := gui.Title(gui.Lang(os.Getenv))
 	var win *application.WebviewWindow
 	a := application.New(application.Options{

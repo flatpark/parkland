@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
-	"github.com/flatpark/manager/internal/installs"
+	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 const selfMeta = `[Application]
-name=org.flatpark.Manager
+name=org.flatpark.Parkland
 runtime=org.gnome.Platform/x86_64/51
 
 [Context]
@@ -52,10 +52,10 @@ func TestUninstallCommand(t *testing.T) {
 	}
 }
 
-// sandboxed is a manager over the fixture's installations that believes
+// sandboxed is a Parkland over the fixture's installations that believes
 // it runs in a sandbox with the given /.flatpak-info, and records the
 // commands it would run (none is run).
-func sandboxed(t *testing.T, f *fixture, info string, code int) (*Manager, *[][]string) {
+func sandboxed(t *testing.T, f *fixture, info string, code int) (*Parkland, *[][]string) {
 	t.Helper()
 	path := filepath.Join(f.fp.Root, "flatpak-info")
 	if err := os.WriteFile(path, []byte(info), 0o644); err != nil {
@@ -67,7 +67,7 @@ func sandboxed(t *testing.T, f *fixture, info string, code int) (*Manager, *[][]
 		env[k] = v
 	}
 	var ran [][]string
-	m := New(Options{
+	p := New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
 		FlatpakVersion: "1.18.6", Portals: f.store, Spawn: &f.spawn, Languages: []string{"C"}, SelfInfo: path,
 		Run: func(ctx context.Context, argv []string) (string, int, error) {
@@ -75,30 +75,30 @@ func sandboxed(t *testing.T, f *fixture, info string, code int) (*Manager, *[][]
 			return "Uninstalling…\n", code, nil
 		},
 	})
-	return m, &ran
+	return p, &ran
 }
 
-const infoWithout = "[Application]\nname=org.flatpark.Manager\n\n[Session Bus Policy]\norg.freedesktop.impl.portal.PermissionStore=talk\n"
+const infoWithout = "[Application]\nname=org.flatpark.Parkland\n\n[Session Bus Policy]\norg.freedesktop.impl.portal.PermissionStore=talk\n"
 const infoWith = infoWithout + "org.freedesktop.Flatpak=talk\n"
 
 func TestManagementProfile(t *testing.T) {
 	f := newFixture(t)
 	f.fp.Install(t, flatpaktest.App{ID: SelfID, Metadata: selfMeta}, false)
-	m, ran := sandboxed(t, f, infoWithout, 0)
+	p, ran := sandboxed(t, f, infoWithout, 0)
 	over := f.fp.OverridePath(SelfID, false)
 
-	mg := m.Management()
+	mg := p.Management()
 	if mg.Active || mg.Requested || mg.Restart || !mg.InSandbox || mg.OverridePath != over {
 		t.Fatalf("off: %+v", mg)
 	}
 	// Uninstalling without the profile is refused, nothing runs.
-	if _, err := m.Uninstall(context.Background(), "user/org.example.Plain", false); !errors.Is(err, ErrNoManagement) {
+	if _, err := p.Uninstall(context.Background(), "user/org.example.Plain", false); !errors.Is(err, ErrNoManagement) {
 		t.Errorf("no profile: %v", err)
 	}
 
-	// On: the manager's own user override gets the talk-name, exactly as
+	// On: Parkland's own user override gets the talk-name, exactly as
 	// `flatpak override --user --talk-name=org.freedesktop.Flatpak` writes it.
-	mg, err := m.SetManagement(true, mg.Revision)
+	mg, err := p.SetManagement(true, mg.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,18 +116,18 @@ func TestManagementProfile(t *testing.T) {
 	}
 
 	// After the restart the sandbox has it.
-	m2, _ := sandboxed(t, f, infoWith, 0)
-	if mg := m2.Management(); !mg.Active || !mg.Requested || mg.Restart {
+	p2, _ := sandboxed(t, f, infoWith, 0)
+	if mg := p2.Management(); !mg.Active || !mg.Requested || mg.Restart {
 		t.Errorf("after restart %+v", mg)
 	}
 
 	// A stale revision is refused; off deletes the entry (no --no-talk-name),
 	// keeping the rest of the file.
 	f.fp.Override(t, false, SelfID, want, "--env=FOO=1")
-	if _, err := m2.SetManagement(false, mg.Revision); !errors.Is(err, ErrConflict) {
+	if _, err := p2.SetManagement(false, mg.Revision); !errors.Is(err, ErrConflict) {
 		t.Errorf("stale: %v", err)
 	}
-	mg, err = m2.SetManagement(false, m2.Management().Revision)
+	mg, err = p2.SetManagement(false, p2.Management().Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,9 +147,9 @@ func TestUninstall(t *testing.T) {
 	f := newFixture(t)
 	f.fp.Install(t, flatpaktest.App{ID: SelfID, Metadata: selfMeta}, false)
 	put(t, filepath.Join(f.fp.Home, ".var", "app"), map[string]string{"org.example.Plain/config/x": "12345"})
-	m, ran := sandboxed(t, f, infoWith, 0)
+	p, ran := sandboxed(t, f, infoWith, 0)
 
-	u, err := m.UninstallInfo("user/org.example.Plain")
+	u, err := p.UninstallInfo("user/org.example.Plain")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,20 +157,20 @@ func TestUninstall(t *testing.T) {
 		!u.Management.Active || u.Command[len(u.Command)-2] != "--user" || u.CommandDeleteData[6] != "--delete-data" {
 		t.Errorf("info %+v", u)
 	}
-	if su, _ := m.UninstallInfo("system/org.example.Sys"); su.InstallKind != "system" ||
+	if su, _ := p.UninstallInfo("system/org.example.Sys"); su.InstallKind != "system" ||
 		!reflect.DeepEqual(su.Command[6:], []string{"--system", "app/org.example.Sys/x86_64/stable"}) || su.DataExists {
 		t.Errorf("system info %+v", su)
 	}
-	if self, _ := m.UninstallInfo("user/" + SelfID); !self.Self {
+	if self, _ := p.UninstallInfo("user/" + SelfID); !self.Self {
 		t.Error("self not marked")
 	}
-	if _, err := m.Uninstall(context.Background(), "user/"+SelfID, false); !errors.Is(err, ErrSelf) {
+	if _, err := p.Uninstall(context.Background(), "user/"+SelfID, false); !errors.Is(err, ErrSelf) {
 		t.Errorf("self: %v", err)
 	}
 
 	// The injected runner records the command; the app is still installed
 	// (nothing ran), so the page stays on it.
-	r, err := m.Uninstall(context.Background(), "user/org.example.Plain", true)
+	r, err := p.Uninstall(context.Background(), "user/org.example.Plain", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +181,8 @@ func TestUninstall(t *testing.T) {
 		t.Errorf("result %+v ran %v", r, *ran)
 	}
 	// A failing command reports its exit code.
-	mf, _ := sandboxed(t, f, infoWith, 1)
-	if r, _ := mf.Uninstall(context.Background(), "system/org.example.Sys", false); r.OK || r.Code != 1 || r.Error == "" {
+	pf, _ := sandboxed(t, f, infoWith, 1)
+	if r, _ := pf.Uninstall(context.Background(), "system/org.example.Sys", false); r.OK || r.Code != 1 || r.Error == "" {
 		t.Errorf("failure %+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(f.fp.UserDir, "app", "org.example.Plain")); err != nil {

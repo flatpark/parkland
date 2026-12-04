@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flatpark/manager/internal/diskuse"
+	"github.com/flatpark/parkland/internal/diskuse"
 )
 
 func put(t *testing.T, root string, files map[string]string) {
@@ -64,7 +64,7 @@ func waitFor(t *testing.T, f *fixture, key string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := f.m.waitDisk(ctx, key); err != nil {
+	if _, err := f.p.waitDisk(ctx, key); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -72,18 +72,18 @@ func waitFor(t *testing.T, f *fixture, key string) {
 func TestAppDisk(t *testing.T) {
 	f := diskFixture(t)
 	key := "user/org.example.Plain"
-	d, err := f.m.AppDisk(key, false)
+	d, err := f.p.AppDisk(key, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.Deploy.State != "" || d.Running {
 		t.Errorf("nothing measured before asking: %+v", d.Deploy)
 	}
-	if _, err := f.m.AppDisk(key, true); err != nil {
+	if _, err := f.p.AppDisk(key, true); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, f, key)
-	d, _ = f.m.AppDisk(key, false)
+	d, _ = f.p.AppDisk(key, false)
 
 	data := filepath.Join(f.fp.Home, ".var", "app", "org.example.Plain")
 	want, _ := diskuse.Measure(context.Background(), data, diskuse.Options{})
@@ -127,7 +127,7 @@ func TestAppDisk(t *testing.T) {
 	// A user-dirs.dirs makes it certain; home is never measured by itself.
 	put(t, f.fp.Home, map[string]string{".config/user-dirs.dirs": `XDG_DOWNLOAD_DIR="$HOME/下载"` + "\n"})
 	f.fp.Override(t, false, "org.example.Plain", nil, "--filesystem=home", "--filesystem=host-etc")
-	d, _ = f.m.AppDisk(key, true)
+	d, _ = f.p.AppDisk(key, true)
 	byName = map[string]AccessRow{}
 	for _, r := range d.Access {
 		byName[r.Name] = r
@@ -142,37 +142,37 @@ func TestAppDisk(t *testing.T) {
 		t.Errorf("host-etc %+v", r)
 	}
 	// Measured on request; only what the page lists.
-	d, err = f.m.DiskMeasure(key, f.fp.Home)
+	d, err = f.p.DiskMeasure(key, f.fp.Home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, f, key)
-	d, _ = f.m.AppDisk(key, false)
+	d, _ = f.p.AppDisk(key, false)
 	for _, r := range d.Access {
 		if r.Name == "home" && (r.Measure == nil || r.Measure.State != "done" || r.Measure.Size.Bytes < 60000) {
 			t.Errorf("home measured %+v", r.Measure)
 		}
 	}
-	if _, err := f.m.DiskMeasure(key, "/etc"); !errors.Is(err, ErrNotListed) {
+	if _, err := f.p.DiskMeasure(key, "/etc"); !errors.Is(err, ErrNotListed) {
 		t.Errorf("/etc: %v", err)
 	}
 
 	// Refresh measures again: a new file shows.
 	put(t, data, map[string]string{"data/new": strings.Repeat("n", 9000)})
-	if err := f.m.DiskRefresh(key); err != nil {
+	if err := f.p.DiskRefresh(key); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, f, key)
-	if d2, _ := f.m.AppDisk(key, false); d2.Data.Size.Bytes != want.Bytes+9000 {
+	if d2, _ := f.p.AppDisk(key, false); d2.Data.Size.Bytes != want.Bytes+9000 {
 		t.Errorf("after refresh %d, want %d", d2.Data.Size.Bytes, want.Bytes+9000)
 	}
 
 	// An app that never ran has no data directory.
-	if d, _ := f.m.AppDisk("user/org.example.Spawned", true); d.DataExists {
+	if d, _ := f.p.AppDisk("user/org.example.Spawned", true); d.DataExists {
 		t.Error("Spawned has no data")
 	}
 
-	dump, err := f.m.MakeDumpWith(key, DumpOptions{Disk: true})
+	dump, err := f.p.MakeDumpWith(key, DumpOptions{Disk: true})
 	if err != nil || dump.DiskError != "" {
 		t.Fatal(err, dump.DiskError)
 	}
@@ -183,9 +183,9 @@ func TestAppDisk(t *testing.T) {
 
 func TestGlobalDisk(t *testing.T) {
 	f := diskFixture(t)
-	g := f.m.GlobalDiskPage(true)
+	g := f.p.GlobalDiskPage(true)
 	waitFor(t, f, GlobalKey)
-	g = f.m.GlobalDiskPage(false)
+	g = f.p.GlobalDiskPage(false)
 	if g.VarAppErr != "" || g.VarApp.State != "done" {
 		t.Fatalf("var app %+v %s", g.VarApp, g.VarAppErr)
 	}
@@ -230,15 +230,15 @@ func TestGlobalDisk(t *testing.T) {
 	}
 
 	// Opening: only a directory of ~/.var/app.
-	if p, err := f.m.OpenablePath(filepath.Join(va, "org.example.Gone")); err != nil || p != filepath.Join(va, "org.example.Gone") {
+	if p, err := f.p.OpenablePath(filepath.Join(va, "org.example.Gone")); err != nil || p != filepath.Join(va, "org.example.Gone") {
 		t.Errorf("open leftover: %q %v", p, err)
 	}
 	for _, bad := range []string{va, "/etc", filepath.Join(va, "org.example.Gone", "data"), filepath.Join(va, "..", "..")} {
-		if _, err := f.m.OpenablePath(bad); err == nil {
+		if _, err := f.p.OpenablePath(bad); err == nil {
 			t.Errorf("opened %s", bad)
 		}
 	}
-	dump, err := f.m.MakeDumpWith(GlobalKey, DumpOptions{Disk: true})
+	dump, err := f.p.MakeDumpWith(GlobalKey, DumpOptions{Disk: true})
 	if err != nil {
 		t.Fatal(err)
 	}

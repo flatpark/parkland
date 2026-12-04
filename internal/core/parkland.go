@@ -1,4 +1,4 @@
-// Package core is what the manager's window shows and the operations it
+// Package core is what Parkland's window shows and the operations it
 // offers, without the window: the app list, an app's permissions with their
 // provenance, edits written straight to the user override, the global
 // override, portal permissions, the flatpark-spawn panel. The Wails service
@@ -21,10 +21,10 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/diskuse"
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/keyfile"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/diskuse"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/keyfile"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // SpawnExtension is the extension point of flatpark-spawn.
@@ -33,14 +33,14 @@ const SpawnExtension = "org.flatpark.Spawn"
 // GlobalKey names the global override page.
 const GlobalKey = "global"
 
-// PortalStore is the permission store as the manager uses it
+// PortalStore is the permission store as Parkland uses it
 // (portal.Store; tests use a map).
 type PortalStore interface {
 	All() (map[string]map[string][]string, error)
 	Set(appID, portalID, value string) error
 }
 
-// Options configure a Manager. Zero fields are filled in by New.
+// Options configure a Parkland. Zero fields are filled in by New.
 type Options struct {
 	Env installs.Env
 	// FlatpakVersion is the host flatpak's version; "" detects it.
@@ -60,8 +60,8 @@ type Options struct {
 	SelfInfo string
 }
 
-// Manager holds the last listing; its methods are safe for concurrent use.
-type Manager struct {
+// Parkland holds the last listing; its methods are safe for concurrent use.
+type Parkland struct {
 	env       installs.Env
 	version   string
 	portals   PortalStore
@@ -81,8 +81,8 @@ type Manager struct {
 	seen     map[string]string            // watched file → fingerprint
 }
 
-// New makes a Manager and lists the apps.
-func New(o Options) *Manager {
+// New makes a Parkland and lists the apps.
+func New(o Options) *Parkland {
 	if o.Env.Getenv == nil {
 		o.Env = installs.HostEnv()
 	}
@@ -96,17 +96,17 @@ func New(o Options) *Manager {
 		p := spawnconf.HostPaths(o.Env.Getenv)
 		o.Spawn = &p
 	}
-	m := &Manager{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
+	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
 		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, selfInfo: o.SelfInfo}
-	if m.selfInfo == "" {
-		m.selfInfo = installs.SandboxInfoPath
+	if p.selfInfo == "" {
+		p.selfInfo = installs.SandboxInfoPath
 	}
-	if m.portals == nil && m.portalErr == nil {
-		m.portalErr = errors.New("no permission store")
+	if p.portals == nil && p.portalErr == nil {
+		p.portalErr = errors.New("no permission store")
 	}
-	m.paths = perms.OverridePaths{UserDir: o.Env.UserDir(), SystemDir: o.Env.SystemDir()}
-	m.Rescan()
-	return m
+	p.paths = perms.OverridePaths{UserDir: o.Env.UserDir(), SystemDir: o.Env.SystemDir()}
+	p.Rescan()
+	return p
 }
 
 // DetectFlatpakVersion is the host flatpak's version: inside a sandbox
@@ -129,15 +129,15 @@ func DetectFlatpakVersion(e installs.Env) string {
 }
 
 // FlatpakVersion is the host flatpak's version ("" unknown).
-func (m *Manager) FlatpakVersion() string { return m.version }
+func (p *Parkland) FlatpakVersion() string { return p.version }
 
 // Paths are the override locations in use.
-func (m *Manager) Paths() perms.OverridePaths { return m.paths }
+func (p *Parkland) Paths() perms.OverridePaths { return p.paths }
 
 // Rescan lists the installations and their apps again.
-func (m *Manager) Rescan() {
-	insts, iprobs := installs.Discover(m.env)
-	all, aprobs := installs.ListAll(insts, installs.Options{Languages: m.langs})
+func (p *Parkland) Rescan() {
+	insts, iprobs := installs.Discover(p.env)
+	all, aprobs := installs.ListAll(insts, installs.Options{Languages: p.langs})
 	var probs []string
 	for _, p := range iprobs {
 		probs = append(probs, p.Error())
@@ -168,9 +168,9 @@ func (m *Manager) Rescan() {
 	for _, in := range insts {
 		remotes[in.Path] = readRemotes(filepath.Join(in.Path, "repo", "config"))
 	}
-	m.mu.Lock()
-	m.apps, m.insts, m.problems, m.remotes = apps, insts, probs, remotes
-	m.mu.Unlock()
+	p.mu.Lock()
+	p.apps, p.insts, p.problems, p.remotes = apps, insts, probs, remotes
+	p.mu.Unlock()
 }
 
 // readRemotes reads the remotes' URLs from an installation's repo/config;
@@ -261,16 +261,16 @@ func instKey(in installs.Installation) string {
 func rowKey(a *installs.App) string { return instKey(a.Installation) + "/" + a.ID }
 
 // List returns the app list, sorted by name.
-func (m *Manager) List() []AppRow {
-	m.mu.Lock()
-	apps := m.apps
-	remotes := m.remotes
-	m.mu.Unlock()
-	running, _ := m.runningApps()
-	cfg := m.loadSpawn()
+func (p *Parkland) List() []AppRow {
+	p.mu.Lock()
+	apps := p.apps
+	remotes := p.remotes
+	p.mu.Unlock()
+	running, _ := p.runningApps()
+	cfg := p.loadSpawn()
 	rows := make([]AppRow, 0, len(apps))
 	for _, a := range apps {
-		rows = append(rows, m.row(a, remotes, running, cfg))
+		rows = append(rows, p.row(a, remotes, running, cfg))
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := strings.ToLower(rows[i].Name), strings.ToLower(rows[j].Name)
@@ -282,7 +282,7 @@ func (m *Manager) List() []AppRow {
 	return rows
 }
 
-func (m *Manager) row(a *installs.App, remotes map[string]map[string]string, running map[string]bool, cfg spawnState) AppRow {
+func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, running map[string]bool, cfg spawnState) AppRow {
 	r := AppRow{Key: rowKey(a), ID: a.ID, Name: a.Name, Origin: a.Origin, Installation: a.Installation.Name(),
 		Branch: a.Branch, Arch: a.Arch, Icon: a.Icon, HasIcon: a.Icon != "", Running: running[a.ID]}
 	r.FlatPark = IsFlatPark(a.Origin, remotes[a.Installation.Path][a.Origin])
@@ -290,10 +290,10 @@ func (m *Manager) row(a *installs.App, remotes map[string]map[string]string, run
 	if a.Installation.IsUser() {
 		r.InstallKind = "user"
 	}
-	if info, err := m.metainfo(a); err == nil {
+	if info, err := p.metainfo(a); err == nil {
 		r.Developer, r.Version, r.HasOptions = info.Developer, info.Version(), len(info.Options) > 0
 	}
-	st := m.stack(a)
+	st := p.stack(a)
 	r.HasOverride = st.HasUserOverride()
 	if len(st.Errors()) > 0 {
 		r.Warnings = append(r.Warnings, "override-error")
@@ -315,30 +315,30 @@ func (m *Manager) row(a *installs.App, remotes map[string]map[string]string, run
 }
 
 // Problems are what could not be read while listing.
-func (m *Manager) Problems() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]string(nil), m.problems...)
+func (p *Parkland) Problems() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.problems...)
 }
 
 // Installations lists where apps were looked for.
-func (m *Manager) Installations() []installs.Installation {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]installs.Installation(nil), m.insts...)
+func (p *Parkland) Installations() []installs.Installation {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]installs.Installation(nil), p.insts...)
 }
 
 // find returns the app of a row key, or the first row of an app id (the
 // user installation first, as `flatpak run` looks).
-func (m *Manager) find(key string) (*installs.App, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, a := range m.apps {
+func (p *Parkland) find(key string) (*installs.App, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, a := range p.apps {
 		if rowKey(a) == key {
 			return a, nil
 		}
 	}
-	for _, a := range m.apps {
+	for _, a := range p.apps {
 		if a.ID == key {
 			return a, nil
 		}
@@ -347,8 +347,8 @@ func (m *Manager) find(key string) (*installs.App, error) {
 }
 
 // Resolve returns the row key for an app id or key ("" when not installed).
-func (m *Manager) Resolve(idOrKey string) string {
-	a, err := m.find(idOrKey)
+func (p *Parkland) Resolve(idOrKey string) string {
+	a, err := p.find(idOrKey)
 	if err != nil {
 		return ""
 	}
@@ -356,16 +356,16 @@ func (m *Manager) Resolve(idOrKey string) string {
 }
 
 // IconPath is the icon file of an app row ("" none).
-func (m *Manager) IconPath(key string) string {
-	a, err := m.find(key)
+func (p *Parkland) IconPath(key string) string {
+	a, err := p.find(key)
 	if err != nil {
 		return ""
 	}
 	return a.Icon
 }
 
-func (m *Manager) stack(a *installs.App) *perms.Stack {
-	return perms.LoadStack(a.ID, a.MetadataPath, !a.Installation.IsUser(), m.paths)
+func (p *Parkland) stack(a *installs.App) *perms.Stack {
+	return perms.LoadStack(a.ID, a.MetadataPath, !a.Installation.IsUser(), p.paths)
 }
 
 // fingerprint identifies a file's content ("" when missing).

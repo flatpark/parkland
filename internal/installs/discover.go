@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/flatpark/manager/internal/keyfile"
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // Env is the environment discovery runs in.

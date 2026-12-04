@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/flatpaktest"
 )
 
 // Golden tests: every case runs the real `/usr/bin/flatpak override --user`

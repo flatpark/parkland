@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/flatpark/manager/internal/appinfo"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/appinfo"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // FlatPark's suggested permissions (flatpark::option::<slug> in the app's
@@ -158,23 +158,23 @@ var ErrProvidedBelow = errors.New("given by a layer below the app's user overrid
 
 // SetOption turns a suggestion on or off (revision: the page's
 // Detail.Revision, as with Apply) and returns the page read back.
-func (m *Manager) SetOption(key, slug string, on bool, revision string) (*Detail, error) {
-	a, err := m.find(key)
+func (p *Parkland) SetOption(key, slug string, on bool, revision string) (*Detail, error) {
+	a, err := p.find(key)
 	if err != nil {
 		return nil, err
 	}
 	fail := func(err error) (*Detail, error) {
-		d, derr := m.Detail(key)
+		d, derr := p.Detail(key)
 		if derr != nil {
 			return nil, err
 		}
 		return d, &EditError{Err: err, Detail: d}
 	}
-	path := m.paths.UserAppOverridePath(a.ID)
+	path := p.paths.UserAppOverridePath(a.ID)
 	if fingerprint(path) != revision {
 		return fail(ErrConflict)
 	}
-	info, err := m.metainfo(a)
+	info, err := p.metainfo(a)
 	if err != nil {
 		return fail(err)
 	}
@@ -194,7 +194,7 @@ func (m *Manager) SetOption(key, slug string, on bool, revision string) (*Detail
 	if err != nil {
 		return fail(err)
 	}
-	st := m.stack(a)
+	st := p.stack(a)
 	var plan perms.Plan
 	if on {
 		eff := st.Effective()
@@ -224,7 +224,7 @@ func (m *Manager) SetOption(key, slug string, on bool, revision string) (*Detail
 			return fail(err)
 		}
 	}
-	return m.Detail(key)
+	return p.Detail(key)
 }
 
 // optionOffPlan deletes the user override's grants of the suggestion's

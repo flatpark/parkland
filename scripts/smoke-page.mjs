@@ -3,8 +3,8 @@
 // window:
 //
 //   for id in $(flatpak list --app --columns=application) global; do
-//     flatpak run org.flatpark.Manager --dump --app $id > dumps/$id.json; done
-//   flatpak run org.flatpark.Manager --dump > dumps/list.json
+//     flatpak run org.flatpark.Parkland --dump --app $id > dumps/$id.json; done
+//   flatpak run org.flatpark.Parkland --dump > dumps/list.json
 //   node scripts/smoke-page.mjs dumps [zh|en]
 //
 // The stub DOM only stores innerHTML; this checks the page's logic (every
@@ -77,7 +77,7 @@ const Call = {
       case "UninstallInfo": {
         const p = pages[args[0]];
         return { key: args[0], id: p.app.id, name: p.app.name, ref: p.about ? p.about.ref : "app/x", installation: p.app.installation,
-          install_kind: p.app.install_kind, self: p.app.id === "org.flatpark.Manager", data_path: "/d", data_exists: true,
+          install_kind: p.app.install_kind, self: p.app.id === "org.flatpark.Parkland", data_path: "/d", data_exists: true,
           data: { state: "done", size: { bytes: 1234 } }, management: { active: false }, command: [], command_delete_data: [] };
       }
     }

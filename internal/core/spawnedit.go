@@ -6,8 +6,8 @@ import (
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
-	"github.com/flatpark/manager/internal/installs"
-	"github.com/flatpark/manager/internal/perms"
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/perms"
 )
 
 // Changes of the flatpark-spawn panel: config.yaml is written by
@@ -158,8 +158,8 @@ type SpawnPreview struct {
 }
 
 // PreviewSpawn computes a change without writing anything.
-func (m *Manager) PreviewSpawn(key string, e SpawnEdit) (SpawnPreview, error) {
-	a, app, err := m.spawnTarget(key)
+func (p *Parkland) PreviewSpawn(key string, e SpawnEdit) (SpawnPreview, error) {
+	a, app, err := p.spawnTarget(key)
 	if err != nil {
 		return SpawnPreview{}, err
 	}
@@ -170,33 +170,33 @@ func (m *Manager) PreviewSpawn(key string, e SpawnEdit) (SpawnPreview, error) {
 	var after spawnconf.Config
 	var eff SpawnEffect
 	if len(ops) > 0 {
-		res, err := spawnconf.Edit(m.spawn.Config, spawnconf.EditOptions{Home: m.env.Home, Expect: e.Stamp, DryRun: true}, ops...)
+		res, err := spawnconf.Edit(p.spawn.Config, spawnconf.EditOptions{Home: p.env.Home, Expect: e.Stamp, DryRun: true}, ops...)
 		if err != nil {
 			return SpawnPreview{}, err
 		}
 		after, eff = res.After, effectOf(res, app)
 	} else {
-		s := m.loadSpawn()
+		s := p.loadSpawn()
 		if s.err != nil {
 			return SpawnPreview{}, s.err
 		}
 		after = s.cfg
 	}
-	p := SpawnPreview{Effect: eff}
+	preview := SpawnPreview{Effect: eff}
 	if a != nil && syncs(e) {
 		if want, act := wantTalkName(after, a.ID); act && want {
-			p.Grants = !hasTalkName(m.stack(a).Effective())
+			preview.Grants = !hasTalkName(p.stack(a).Effective())
 		}
 	}
-	return p, nil
+	return preview, nil
 }
 
 // spawnTarget is the app of a page (nil and "" for the global page).
-func (m *Manager) spawnTarget(key string) (*installs.App, string, error) {
+func (p *Parkland) spawnTarget(key string) (*installs.App, string, error) {
 	if key == GlobalKey {
 		return nil, "", nil
 	}
-	a, err := m.find(key)
+	a, err := p.find(key)
 	if err != nil {
 		return nil, "", err
 	}
@@ -221,13 +221,13 @@ func effectOf(res spawnconf.Result, app string) SpawnEffect {
 // was written), spawnconf.ErrInvalidFile, spawnconf.ErrLayout (a way of
 // writing the file Edit cannot change), and *PermissionError when
 // config.yaml was written but the override was not.
-func (m *Manager) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, error) {
-	a, app, err := m.spawnTarget(key)
+func (p *Parkland) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, error) {
+	a, app, err := p.spawnTarget(key)
 	if err != nil {
 		return nil, nil, err
 	}
 	fail := func(err error, eff *SpawnEffect) (*Detail, *SpawnEffect, error) {
-		d, derr := m.Detail(key)
+		d, derr := p.Detail(key)
 		if derr != nil {
 			return nil, eff, err
 		}
@@ -239,13 +239,13 @@ func (m *Manager) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, erro
 	}
 	// The override first: if it changed outside, nothing is written, so a
 	// change never stops half way because of a stale page.
-	if a != nil && syncs(e) && fingerprint(m.paths.UserAppOverridePath(a.ID)) != e.Revision {
+	if a != nil && syncs(e) && fingerprint(p.paths.UserAppOverridePath(a.ID)) != e.Revision {
 		return fail(ErrConflict, nil)
 	}
 	var after spawnconf.Config
 	eff := &SpawnEffect{Global: a == nil}
 	if len(ops) > 0 {
-		res, err := spawnconf.Edit(m.spawn.Config, spawnconf.EditOptions{Home: m.env.Home, Expect: e.Stamp}, ops...)
+		res, err := spawnconf.Edit(p.spawn.Config, spawnconf.EditOptions{Home: p.env.Home, Expect: e.Stamp}, ops...)
 		if err != nil {
 			if errors.Is(err, spawnconf.ErrConflict) {
 				err = fmt.Errorf("%w (%v)", ErrConflict, err)
@@ -256,7 +256,7 @@ func (m *Manager) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, erro
 		x := effectOf(res, app)
 		eff = &x
 	} else {
-		s := m.loadSpawn()
+		s := p.loadSpawn()
 		if s.err != nil {
 			return fail(s.err, nil)
 		}
@@ -267,19 +267,19 @@ func (m *Manager) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, erro
 	}
 	if a != nil && syncs(e) {
 		if want, act := wantTalkName(after, a.ID); act {
-			if err := m.syncTalkName(a, want, eff); err != nil {
+			if err := p.syncTalkName(a, want, eff); err != nil {
 				return fail(err, eff)
 			}
 		}
 	}
-	d, err := m.Detail(key)
+	d, err := p.Detail(key)
 	return d, eff, err
 }
 
 // syncTalkName gives the app the talk-name or takes it away, unless it is
 // that way already.
-func (m *Manager) syncTalkName(a *installs.App, want bool, eff *SpawnEffect) error {
-	st := m.stack(a)
+func (p *Parkland) syncTalkName(a *installs.App, want bool, eff *SpawnEffect) error {
+	st := p.stack(a)
 	if hasTalkName(st.Effective()) == want {
 		return nil
 	}
@@ -297,7 +297,7 @@ func (m *Manager) syncTalkName(a *installs.App, want bool, eff *SpawnEffect) err
 		if err != nil {
 			return &PermissionError{Grant: want, Err: err}
 		}
-		if err := writeOverride(m.paths.UserAppOverridePath(a.ID), data); err != nil {
+		if err := writeOverride(p.paths.UserAppOverridePath(a.ID), data); err != nil {
 			return &PermissionError{Grant: want, Err: err}
 		}
 	}
@@ -306,6 +306,6 @@ func (m *Manager) syncTalkName(a *installs.App, want bool, eff *SpawnEffect) err
 		return nil
 	}
 	eff.Permission = "revoked"
-	eff.StillReaches = hasTalkName(m.stack(a).Effective())
+	eff.StillReaches = hasTalkName(p.stack(a).Effective())
 	return nil
 }

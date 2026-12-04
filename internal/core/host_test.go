@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/manager/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/flatpaktest"
 )
 
 // TestHostMatchesFlatpak reads (never writes) this machine's installations
@@ -33,9 +33,9 @@ func TestHostMatchesFlatpak(t *testing.T) {
 			want = append(want, f[0])
 		}
 	}
-	m := New(Options{})
+	p := New(Options{})
 	var got []string
-	rows := m.List()
+	rows := p.List()
 	for _, r := range rows {
 		if !slices.Contains(got, r.ID) {
 			got = append(got, r.ID)
@@ -61,7 +61,7 @@ func TestHostMatchesFlatpak(t *testing.T) {
 			t.Errorf("%s: flatpak info: %v", r.Key, err)
 			continue
 		}
-		d, err := m.Detail(r.Key)
+		d, err := p.Detail(r.Key)
 		if err != nil {
 			t.Fatal(err)
 		}

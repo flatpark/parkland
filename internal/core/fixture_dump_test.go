@@ -39,13 +39,13 @@ func TestFixtureDumps(t *testing.T) {
 	os.WriteFile(f.spawn.Config, []byte("# my settings\ndefault: explicit\nshims: [nvim, rg]\nlocal: [python3]\napps:\n  org.example.Spawned:\n    level: listed\n    forward: [git]\n"), 0o644)
 	// One suggestion on (speech, in the user override), one half on.
 	f.fp.Override(t, false, optID, nil, "--socket=pulseaudio")
-	f.m.Rescan()
-	d, err := f.m.Detail(optKey)
+	f.p.Rescan()
+	d, err := f.p.Detail(optKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.About == nil || len(d.About.Newer) != 1 || len(d.Options) != 5 {
 		t.Fatalf("fixture page %+v", d.About)
 	}
-	writeDumps(t, f.m, optKey, "user/org.example.Spawned", "user/org.example.Plain", "system/org.example.Sys", GlobalKey)
+	writeDumps(t, f.p, optKey, "user/org.example.Spawned", "user/org.example.Plain", "system/org.example.Sys", GlobalKey)
 }

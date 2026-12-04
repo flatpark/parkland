@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entry point in the manager-shots container: a virtual X server, then
+# Entry point in the parkland-shots container: a virtual X server, then
 # shoot.py. Not xvfb-run: it waits for Xvfb's ready signal, which never
 # arrives when it runs as the container's first process.
 set -eu
