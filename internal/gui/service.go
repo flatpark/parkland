@@ -167,6 +167,9 @@ type OptionResult struct {
 // Reset restores an app's (or the global page's) defaults.
 func (s *Service) Reset(key string) Result { return result(s.p.Reset(key)) }
 
+// Launch starts an app on the host (management mode).
+func (s *Service) Launch(key string) error { return s.p.Launch(key) }
+
 // PortalResult is the portal panel after a change.
 type PortalResult struct {
 	Panel *core.PortalPanel `json:"panel"`

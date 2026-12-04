@@ -373,8 +373,6 @@ details.rel summary { display: flex; gap: 10px; align-items: center; cursor: def
 details.rel .desc { margin-top: 6px; color: var(--text); }
 details.rel .desc p { margin: 0 0 6px; }
 details.rel .desc ul { margin: 0 0 6px; padding-left: 20px; }
-.cmdline { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.cmdline code { -webkit-user-select: text; user-select: text; }
 
 /* Disk */
 .btnrow.right { justify-content: flex-end; margin: 8px 0 0; }

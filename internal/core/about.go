@@ -41,9 +41,8 @@ type About struct {
 	Installation string `json:"installation"`
 	// Installed is when the deployment was made (its directory's mtime),
 	// RFC 3339.
-	Installed  string `json:"installed,omitempty"`
-	Runtime    string `json:"runtime,omitempty"`
-	RunCommand string `json:"run_command"`
+	Installed string `json:"installed,omitempty"`
+	Runtime   string `json:"runtime,omitempty"`
 }
 
 func (p *Parkland) metainfo(a *installs.App) (*appinfo.Info, error) {
@@ -51,11 +50,7 @@ func (p *Parkland) metainfo(a *installs.App) (*appinfo.Info, error) {
 }
 
 func (p *Parkland) about(a *installs.App) *About {
-	ab := &About{Ref: a.Ref(), Origin: a.Origin, Installation: a.Installation.Name(), Runtime: a.Runtime,
-		RunCommand: "flatpak run " + a.ID}
-	if a.Branch != "stable" && a.Branch != "master" {
-		ab.RunCommand = "flatpak run --branch=" + a.Branch + " " + a.ID
-	}
+	ab := &About{Ref: a.Ref(), Origin: a.Origin, Installation: a.Installation.Name(), Runtime: a.Runtime}
 	if len(a.Commit) >= 12 {
 		ab.Commit = a.Commit[:12]
 	} else {

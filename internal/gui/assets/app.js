@@ -1,7 +1,7 @@
 // Parkland's page. All data and every change go through the Go
 // service (internal/gui.Service → internal/core); this file only lays it
 // out. Text is written in Chinese and translated by t() (i18n.js).
-import { Call, Events, Clipboard, Window } from "/wails/runtime.js";
+import { Call, Events, Window } from "/wails/runtime.js";
 import { t, setLang, getLang, reason } from "./i18n.js";
 
 const S = "github.com/flatpark/parkland/internal/gui.Service.";
@@ -359,6 +359,7 @@ function appHead(d) {
       ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
       ${d.has_override ? `<span class="badge mod">${esc(t("已配置"))}</span>` : ""}</div></div>
     <div class="actions">
+      <button class="btn" data-act="launch" ${self || !(mgmt && mgmt.active) ? "disabled" : ""}${self ? "" : offTitle(mgmt)}>${esc(t("运行"))}</button>
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除该应用的用户 override"))}">${esc(t("恢复默认"))}</button>
       <button class="btn danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("Parkland 无法卸载自身; 请使用软件中心或 flatpak uninstall。") : t("从本机卸载该应用"))}">${esc(t("卸载"))}</button>
     </div></div>`;
@@ -715,6 +716,11 @@ const URLS = {
   "vcs-browser": "源码", faq: "常见问题", contact: "联系", contribute: "参与",
 };
 
+// REGISTRY is where a FlatPark app's manifest lives (registry/<id>/).
+const REGISTRY = "https://github.com/flatpark/flatpark/tree/main/registry/";
+// RELEASES_SHOWN: the About tab lists the latest releases only.
+const RELEASES_SHOWN = 5;
+
 function fmtDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -747,18 +753,19 @@ function aboutTab(d) {
   h += card("about-desc", esc(t("描述")), `<div class="pad prose">${desc}</div>`, "", false);
 
   const links = (ab.urls || []).map((u) => `<button class="btn small" data-url="${esc(u.url)}" title="${esc(u.url)}">${esc(URLS[u.type] ? t(URLS[u.type]) : u.type)}</button>`);
+  if (ab.origin === "flatpark") links.push(`<button class="btn small" data-url="${esc(REGISTRY + d.app.id)}" title="${esc(REGISTRY + d.app.id)}">manifest</button>`);
   links.push(`<button class="btn small" data-act="appstream">${esc(t("在软件中心查看"))}</button>`);
   h += card("about-links", esc(t("链接")), `<div class="pad btnrow">${links.join("")}</div>`, "", false);
 
   const inst = [[t("ref"), `<code>${esc(ab.ref)}</code>`], [t("commit"), `<code>${esc(ab.commit || "")}</code>`],
     [t("来源"), esc(ab.origin || t("本地"))], [t("安装"), esc(ab.installation)], [t("安装时间"), esc(fmtDate(ab.installed))]];
   if (ab.runtime) inst.push(["runtime", `<code>${esc(ab.runtime)}</code>`]);
-  inst.push([t("运行"), `<span class="cmdline"><code>${esc(ab.run_command)}</code><button class="btn small" data-copy="${esc(ab.run_command)}">${esc(t("复制"))}</button></span>`]);
   h += card("about-install", esc(t("安装信息")), `<div class="pad"><div class="kv">${inst.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div></div>`, "", false);
 
   const rel = [];
   for (const r of ab.newer || []) rel.push(releaseHTML(r, false, `<span class="badge warn">${esc(t("未安装"))}</span>`));
   (ab.releases || []).forEach((r, i) => rel.push(releaseHTML(r, i === 0, i === 0 ? `<span class="badge fp">${esc(t("已安装"))}</span>` : "")));
+  rel.splice(RELEASES_SHOWN);
   h += card("about-releases", esc(t("更新记录")), rel.length ? `<div class="pad rels">${rel.join("")}</div>` : `<div class="pad note">${esc(t("metainfo 中没有更新记录。"))}</div>`, "", false);
   return h;
 }
@@ -1136,6 +1143,13 @@ function patchRow() {
   }
 }
 
+// launch starts the shown app on the host (management mode).
+async function launch() {
+  if (!detail || !detail.app) return;
+  const name = detail.app.name;
+  try { await call("Launch", detail.key); toast(t("已启动 {0}", name)); } catch (e) { toast(String(e.message || e), true); }
+}
+
 async function reset() {
   if (!detail) return;
   const r = await call("Reset", detail.key);
@@ -1316,7 +1330,7 @@ async function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-copy],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-ans],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-ans],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
@@ -1346,10 +1360,6 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.opendir) return call("OpenDir", d.opendir).catch((e) => toast(t("无法打开: {0}", String(e.message || e)), true));
   if (d.url) return call("Open", d.url).catch((e) => toast(String(e.message || e), true));
-  if (d.copy) {
-    try { await Clipboard.SetText(d.copy); toast(t("已复制")); } catch (e) { toast(String(e.message || e), true); }
-    return;
-  }
   if (d.diskapp) { tab = "disk"; return select(d.diskapp); }
   if (d.mgmt) return setMgmt(d.mgmt === "on");
   if (d.diskdel) return deleteData(d.diskdel, d.cache === "1", d.size);
@@ -1377,6 +1387,7 @@ document.addEventListener("click", async (ev) => {
   if (d.open) return call("Open", DOCS[d.open][getLang() === "en" ? "en" : "zh"]).catch((e) => toast(String(e.message || e), true));
   if (d.act === "reset") return reset();
   if (d.act === "uninstall") return openUninstall();
+  if (d.act === "launch") return launch();
   if (d.act === "disk-refresh") {
     try { await call("DiskRefresh", detail.key); } catch (e) { toast(String(e.message || e), true); }
     return loadDisk(false);
@@ -1466,6 +1477,7 @@ Events.On("select", (ev) => { const key = ev.data; if (key) select(key); });
 
 async function start() {
   env = await call("Env");
+  try { mgmt = await call("Management"); } catch { /* the Run button stays off */ }
   setLang(env.lang);
   document.title = t("Parkland");
   $("#title").textContent = t("Parkland");
