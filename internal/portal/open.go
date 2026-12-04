@@ -12,10 +12,12 @@ import (
 // The OpenURI portal (org.freedesktop.portal.Desktop), for showing a
 // directory in the file manager. OpenURI itself refuses file:// URIs
 // (xdg-desktop-portal desktop-portal/open-uri.c,
-// resolve_scheme_and_content_type: "Not handling file uri"); a directory
-// is passed as an open file descriptor to OpenDirectory, which asks the
-// file manager (org.freedesktop.FileManager1.ShowItems) and falls back to
-// the default app for inode/directory.
+// resolve_scheme_and_content_type: "Not handling file uri"), so the
+// directory goes as an open file descriptor to OpenFile, which launches
+// the default app for inode/directory on the directory itself. Not
+// OpenDirectory: that one opens the directory *containing* what the
+// descriptor names (FileManager1.ShowItems), so ~/.var/app/<id> would
+// open ~/.var/app with <id> selected.
 
 // Names of the desktop portal.
 const (
@@ -24,7 +26,7 @@ const (
 	OpenURIIface   = "org.freedesktop.portal.OpenURI"
 )
 
-// OpenDirectory shows dir in the file manager through the portal, on the
+// OpenDirectory opens dir itself in the file manager through the portal, on the
 // bus at address (the session bus when ""). It returns once the portal
 // has taken the request (the file manager opens on its own).
 func OpenDirectory(address, dir string) error {
@@ -52,6 +54,6 @@ func OpenDirectory(address, dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
 	var handle dbus.ObjectPath
-	return conn.Object(DesktopBusName, DesktopPath).CallWithContext(ctx, OpenURIIface+".OpenDirectory", 0,
+	return conn.Object(DesktopBusName, DesktopPath).CallWithContext(ctx, OpenURIIface+".OpenFile", 0,
 		"", dbus.UnixFD(fd), map[string]dbus.Variant{}).Store(&handle)
 }
