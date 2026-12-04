@@ -58,8 +58,10 @@ func (p *Parkland) runHost(ctx context.Context, argv []string) HostResult {
 var (
 	// ErrSelfData: Parkland does not delete its own data while it runs.
 	ErrSelfData = errors.New("Parkland does not delete its own data while it runs")
-	// ErrInUse: a runtime some app runs on.
-	ErrInUse = errors.New("an app runs on this runtime")
+	// ErrInUse: a runtime something needs (or whose pins are unknown).
+	ErrInUse = errors.New("the runtime is in use")
+	// ErrPinned: a runtime the host's flatpak lists as pinned.
+	ErrPinned = errors.New("the runtime is pinned")
 )
 
 // dataDir checks a directory of ~/.var/app the page offers to delete: a
@@ -116,8 +118,10 @@ type RuntimesResult struct {
 
 // RemoveRuntimes uninstalls unused runtimes, named by their directory
 // (RuntimeRow.Path, unique across installations). Each must be listed as
-// unused, and no app the host's flatpak lists may run on it (an
-// installation Parkland cannot see could have one).
+// unused (what `flatpak uninstall --unused` would take, extensions
+// included); then the host's flatpak is asked again: no app it lists may
+// run on one (an installation Parkland cannot see could have one), and
+// none may be pinned (`flatpak uninstall` of a named ref ignores pins).
 func (p *Parkland) RemoveRuntimes(ctx context.Context, paths []string) (*RuntimesResult, error) {
 	if len(paths) == 0 {
 		return &RuntimesResult{OK: true, Results: []HostResult{}}, nil
@@ -132,7 +136,7 @@ func (p *Parkland) RemoveRuntimes(ctx context.Context, paths []string) (*Runtime
 	var picked []RuntimeRow
 	for _, path := range paths {
 		r, ok := rows[path]
-		if !ok || r.ExtensionOf != "" {
+		if !ok {
 			return nil, ErrNotListed
 		}
 		if !r.Unused {
@@ -152,12 +156,26 @@ func (p *Parkland) RemoveRuntimes(ctx context.Context, paths []string) (*Runtime
 	// One command for each installation, in the order first named.
 	var flags []string
 	refs := map[string][]string{}
+	insts := map[string]RuntimeRow{}
 	for _, r := range picked {
 		f := InstallationFlag(r.inst)
 		if _, ok := refs[f]; !ok {
 			flags = append(flags, f)
+			insts[f] = r
 		}
 		refs[f] = append(refs[f], "runtime/"+r.Ref)
+	}
+	for _, f := range flags {
+		pins, err := p.hostPins(ctx, insts[f].inst)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range refs[f] {
+			if m := pins.Match(ref); len(m) > 0 {
+				p.forgetPins()
+				return nil, fmt.Errorf("%s: %w (%s)", strings.TrimPrefix(ref, "runtime/"), ErrPinned, strings.Join(m, ", "))
+			}
+		}
 	}
 	res := &RuntimesResult{OK: true}
 	for _, f := range flags {
@@ -169,6 +187,44 @@ func (p *Parkland) RemoveRuntimes(ctx context.Context, paths []string) (*Runtime
 	p.Rescan()
 	p.disk.Forget(paths...)
 	return res, nil
+}
+
+// PinRuntime pins a listed runtime (`flatpak pin` with its full ref, as
+// flatpak pins one installed explicitly), or unpins it: every pattern
+// that matches it is removed (`flatpak pin --remove`), which also unpins
+// the other runtimes a glob matches (the page says which).
+func (p *Parkland) PinRuntime(ctx context.Context, path string, pin bool) (*HostResult, error) {
+	if !p.Management().Active {
+		return nil, ErrNoManagement
+	}
+	var row *RuntimeRow
+	rts := p.runtimes()
+	for i := range rts {
+		if rts[i].Path == path {
+			row = &rts[i]
+		}
+	}
+	if row == nil {
+		return nil, ErrNotListed
+	}
+	argv := []string{"flatpak", "pin", InstallationFlag(row.inst)}
+	if pin {
+		argv = append(argv, "runtime/"+row.Ref)
+	} else {
+		pins, err := p.hostPins(ctx, row.inst)
+		if err != nil {
+			return nil, err
+		}
+		m := pins.Match("runtime/" + row.Ref)
+		if len(m) == 0 {
+			p.forgetPins()
+			return &HostResult{OK: true}, nil
+		}
+		argv = append(append(argv, "--remove"), m...)
+	}
+	r := p.runHost(ctx, p.hostCommand(argv...))
+	p.forgetPins()
+	return &r, nil
 }
 
 // hostRuntimesInUse asks the host's flatpak which runtimes its apps run

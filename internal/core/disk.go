@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -131,17 +132,33 @@ type AppData struct {
 	Sized     bool         `json:"sized"` // Size is known (the whole directory was measured)
 }
 
-// RuntimeRow is one installed runtime or extension.
+// RuntimeRow is one installed runtime or extension, and whether
+// `flatpak uninstall --unused` would take it (usage.go).
 type RuntimeRow struct {
 	Ref          string `json:"ref"`
 	ID           string `json:"id"`
 	Branch       string `json:"branch"`
 	Installation string `json:"installation"`
-	// ExtensionOf is the ref an extension extends ("" a runtime);
-	// extensions are not counted as used or unused.
-	ExtensionOf string   `json:"extension_of,omitempty"`
-	UsedBy      []string `json:"used_by"`
-	Unused      bool     `json:"unused,omitempty"`
+	// ExtensionOf is the ref an extension extends ("" a runtime).
+	ExtensionOf string `json:"extension_of,omitempty"`
+	// UsedBy are the apps that run on it (their runtime=), as the app
+	// list shows them.
+	UsedBy []string `json:"used_by"`
+	// Needed says what keeps it in use, as flatpak counts it: apps
+	// running on it, sdk=, extension points, extra data, a pin.
+	Needed []Need `json:"needed"`
+	// Pins are the installation's pinned patterns that match it.
+	Pins []string `json:"pins,omitempty"`
+	// PinsUnknown: the installation's pins could not be read (the
+	// sandbox cannot read repo/config, and without the management mode
+	// the host's flatpak cannot be asked).
+	PinsUnknown bool `json:"pins_unknown,omitempty"`
+	// Unused: nothing needs it and it is not pinned, so
+	// `flatpak uninstall --unused` would uninstall it (and no app of
+	// another installation runs on it, which flatpak does not check).
+	// Unverified: nothing needs it, but the pins are unknown.
+	Unused     bool `json:"unused,omitempty"`
+	Unverified bool `json:"unverified,omitempty"`
 	Measured
 	inst installs.Installation
 }
@@ -173,18 +190,34 @@ func (p *Parkland) host() diskuse.Host {
 	return h
 }
 
-// runtimes lists the runtimes of every installation with the apps on them.
+// runtimes lists the runtimes of every installation, what uses them
+// and whether they are unused.
 func (p *Parkland) runtimes() []RuntimeRow {
 	p.mu.Lock()
-	insts, apps := p.insts, p.apps
+	insts, apps, all := p.insts, p.apps, p.allApps
 	p.mu.Unlock()
 	var rows []RuntimeRow
 	index := map[string][]int{} // ref → rows
+	var uinsts []*usageInst
+	var user *usageInst
+	byPath := map[string]*usageInst{}
 	for _, in := range insts {
+		u := newUsageInst(in, p.pinsOf(in))
+		uinsts = append(uinsts, u)
+		byPath[in.Path] = u
+		if in.IsUser() {
+			user = u
+		}
 		for _, r := range diskuse.Runtimes(in.Path) {
+			u.addRuntime("runtime/"+r.Ref(), r.Metadata)
 			index[r.Ref()] = append(index[r.Ref()], len(rows))
 			rows = append(rows, RuntimeRow{Ref: r.Ref(), ID: r.ID, Branch: r.Branch, Installation: in.Name(),
 				ExtensionOf: r.ExtensionOf, UsedBy: []string{}, Measured: Measured{Path: r.Dir}, inst: in})
+		}
+	}
+	for _, a := range all {
+		if u := byPath[a.Installation.Path]; u != nil {
+			u.addApp(a.Ref(), a.Metadata)
 		}
 	}
 	for _, a := range apps {
@@ -194,12 +227,78 @@ func (p *Parkland) runtimes() []RuntimeRow {
 			}
 		}
 	}
+	use := usageOf(uinsts, user, hostReasons(p.env.Getenv))
 	for i := range rows {
-		sort.Strings(rows[i].UsedBy)
-		rows[i].Unused = rows[i].ExtensionOf == "" && len(rows[i].UsedBy) == 0
-		rows[i].Measured = measured(rows[i].Path, p.disk.Get(rows[i].Path))
+		r := &rows[i]
+		sort.Strings(r.UsedBy)
+		u := byPath[r.inst.Path]
+		ref := "runtime/" + r.Ref
+		needs, used := use[u][ref]
+		r.Needed = needs
+		if r.Needed == nil {
+			r.Needed = []Need{}
+		}
+		if u.pins == nil {
+			r.PinsUnknown = true
+		} else {
+			r.Pins = u.pins.Match(ref)
+		}
+		// flatpak only looks for apps in the runtime's own installation
+		// (and the user one, for a system runtime): a user runtime a
+		// system app runs on is unused to it. Parkland keeps it.
+		free := !used && len(r.UsedBy) == 0
+		r.Unused = free && !r.PinsUnknown
+		r.Unverified = free && r.PinsUnknown
+		r.Measured = measured(r.Path, p.disk.Get(r.Path))
 	}
 	return rows
+}
+
+// pinsOf reads an installation's pins: from its repo/config when
+// Parkland can read it (outside the sandbox), else from the host's
+// `flatpak pin` in the management mode (kept until the next rescan or
+// refresh); nil when neither works.
+func (p *Parkland) pinsOf(in installs.Installation) *installs.Pins {
+	pins, err := installs.ReadPins(in.Path)
+	if err == nil {
+		return pins
+	}
+	if !p.env.InSandbox && errors.Is(err, os.ErrNotExist) {
+		return installs.NewPins(nil) // no repo yet: nothing pinned
+	}
+	p.mu.Lock()
+	pins, ok := p.pinCache[in.Path]
+	p.mu.Unlock()
+	if ok {
+		return pins
+	}
+	if !p.Management().Active {
+		return nil
+	}
+	pins, _ = p.hostPins(context.Background(), in)
+	p.mu.Lock()
+	if p.pinCache == nil {
+		p.pinCache = map[string]*installs.Pins{}
+	}
+	p.pinCache[in.Path] = pins
+	p.mu.Unlock()
+	return pins
+}
+
+// hostPins asks the host's flatpak for an installation's pins.
+func (p *Parkland) hostPins(ctx context.Context, in installs.Installation) (*installs.Pins, error) {
+	r := p.runHost(ctx, p.hostCommand("flatpak", "pin", InstallationFlag(in)))
+	if !r.OK {
+		return nil, fmt.Errorf("flatpak pin on the host: %s: %s", r.Error, strings.TrimSpace(r.Output))
+	}
+	return installs.ParsePinList(r.Output), nil
+}
+
+// forgetPins drops the pins the host listed, so they are asked again.
+func (p *Parkland) forgetPins() {
+	p.mu.Lock()
+	p.pinCache = nil
+	p.mu.Unlock()
 }
 
 // runtimeOf finds an app's runtime: in its own installation first, as
@@ -344,6 +443,7 @@ func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
 		p.disk.Start(va, dirOptions)
 	}
 	if start {
+		p.forgetPins()
 		for _, r := range p.runtimes() {
 			p.disk.Start(r.Path, diskuse.Options{})
 		}

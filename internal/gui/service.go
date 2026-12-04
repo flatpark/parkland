@@ -384,6 +384,15 @@ func (s *Service) RemoveRuntimes(paths []string) DeleteReply {
 	return deleteReply(r.Results, nil)
 }
 
+// PinRuntime pins a runtime (by its directory) or takes its pins away.
+func (s *Service) PinRuntime(path string, pin bool) DeleteReply {
+	r, err := s.p.PinRuntime(context.Background(), path, pin)
+	if err != nil {
+		return deleteReply(nil, err)
+	}
+	return deleteReply([]core.HostResult{*r}, nil)
+}
+
 // Management is the management mode's state.
 func (s *Service) Management() core.Management { return s.p.Management() }
 

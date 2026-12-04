@@ -77,7 +77,9 @@ type Parkland struct {
 	selfInfo  string
 
 	mu       sync.Mutex
-	apps     []*installs.App // the listed branch of each (installation, id)
+	apps     []*installs.App           // the listed branch of each (installation, id)
+	allApps  []*installs.App           // every deployed branch (what keeps runtimes in use)
+	pinCache map[string]*installs.Pins // installation path → pins the host listed (nil: it could not)
 	insts    []installs.Installation
 	problems []string
 	remotes  map[string]map[string]string // installation path → remote → url
@@ -173,7 +175,8 @@ func (p *Parkland) Rescan() {
 		remotes[in.Path] = readRemotes(filepath.Join(in.Path, "repo", "config"))
 	}
 	p.mu.Lock()
-	p.apps, p.insts, p.problems, p.remotes = apps, insts, probs, remotes
+	p.apps, p.allApps, p.insts, p.problems, p.remotes = apps, all, insts, probs, remotes
+	p.pinCache = nil
 	p.mu.Unlock()
 }
 

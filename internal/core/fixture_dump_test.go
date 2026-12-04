@@ -26,7 +26,7 @@ func TestFixtureDumps(t *testing.T) {
 		"io.example.OldGame/data/saves/slot1":  string(make([]byte, 2500000)),
 	})
 	put(t, f.fp.Home, map[string]string{"Games/save.dat": string(make([]byte, 1234))})
-	fakeRuntime(t, f.fp.UserDir, "org.freedesktop.Platform/x86_64/26.08", "")
+	fakePlatform(t, f.fp.UserDir, "org.freedesktop.Platform/x86_64/26.08")
 	fakeRuntime(t, f.fp.UserDir, "org.freedesktop.Platform.GL.default/x86_64/26.08", "runtime/org.freedesktop.Platform/x86_64/26.08")
 	fakeRuntime(t, f.fp.UserDir, "org.gnome.Platform/x86_64/49", "")
 	dir := filepath.Join(f.fp.UserDir, "appstream", "test", "x86_64", "active")

@@ -240,12 +240,7 @@ func (e *Env) hasRemote() bool {
 
 func (e *Env) copyToSystem(t testing.TB, appID string) {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(e.SystemDir, "repo")); err != nil {
-		cmd := exec.Command("cp", "-a", filepath.Join(e.UserDir, "repo"), filepath.Join(e.SystemDir, "repo"))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("cp repo: %v: %s", err, out)
-		}
-	}
+	e.ensureSystemRepo(t)
 	if err := os.MkdirAll(filepath.Join(e.SystemDir, "app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -263,4 +258,83 @@ func (e *Env) ShowPermissions(t testing.TB, system bool, appID string) []byte {
 		level = "--system"
 	}
 	return e.MustRun(t, "info", level, "--show-permissions", appID)
+}
+
+// InstallRuntime builds a runtime (or an extension: a runtime whose
+// metadata has [ExtensionOf]) from its metadata into the local repo and
+// installs it into the user installation, without what it relates to
+// and unpinned (flatpak pins a runtime installed explicitly).
+// ref is id/arch/branch.
+func (e *Env) InstallRuntime(t testing.TB, ref, metadata string) {
+	t.Helper()
+	parts := strings.Split(ref, "/")
+	if len(parts) != 3 {
+		t.Fatalf("runtime ref %q", ref)
+	}
+	build := filepath.Join(e.Root, "build", "runtime", ref)
+	for rel, content := range map[string]string{"usr/lib/x": ref, "files/.keep": "", "metadata": metadata} {
+		p := filepath.Join(build, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := filepath.Join(e.Root, "repo")
+	e.MustRun(t, "build-export", "--runtime", "--arch="+parts[1], repo, build, parts[2])
+	if !e.hasRemote() {
+		e.MustRun(t, "--user", "remote-add", "--if-not-exists", "--no-gpg-verify", "test", "file://"+repo)
+	}
+	e.MustRun(t, "--user", "install", "--noninteractive", "--no-deps", "--no-related", "--no-auto-pin", "-y",
+		"test", "runtime/"+ref)
+}
+
+// MoveToSystem moves an app's or a runtime's deployments (kind "app" or
+// "runtime", every arch and branch) from the user installation into the
+// system one, which flatpak reads without its system helper.
+func (e *Env) MoveToSystem(t testing.TB, kind, id string) {
+	t.Helper()
+	e.ensureSystemRepo(t)
+	if err := os.MkdirAll(filepath.Join(e.SystemDir, kind), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(e.UserDir, kind, id), filepath.Join(e.SystemDir, kind, id)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *Env) ensureSystemRepo(t testing.TB) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(e.SystemDir, "repo")); err == nil {
+		return
+	}
+	cmd := exec.Command("cp", "-a", filepath.Join(e.UserDir, "repo"), filepath.Join(e.SystemDir, "repo"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cp repo: %v: %s", err, out)
+	}
+}
+
+// Unused is what `flatpak uninstall --unused` would uninstall from the
+// user or the system installation, as id//branch (answering no to its
+// question, so nothing is uninstalled).
+func (e *Env) Unused(t testing.TB, system bool) []string {
+	t.Helper()
+	level := "--user"
+	if system {
+		level = "--system"
+	}
+	out, _ := e.Run("uninstall", level, "--unused")
+	var refs []string
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		// " 1.	   	org.example.Old	1	r"
+		if len(f) == 4 && strings.HasSuffix(f[0], ".") && f[3] == "r" {
+			refs = append(refs, f[1]+"//"+f[2])
+		}
+	}
+	if len(refs) == 0 && !strings.Contains(string(out), "Nothing unused") {
+		t.Fatalf("flatpak uninstall --unused: %s", out)
+	}
+	return refs
 }

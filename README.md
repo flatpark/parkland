@@ -40,15 +40,17 @@ If something else changes an override while Parkland is open (Flatseal,
 - **About** tab: description, links, release notes, and whether its remote
   has a newer version.
 - The global page lists the data apps left behind after they were
-  uninstalled (and deletes it), and the installed runtimes with the apps
-  that use them (and uninstalls the unused ones).
+  uninstalled (and deletes it), and the installed runtimes with what keeps
+  them (apps, SDKs, extension points, pins): the unused ones are those
+  `flatpak uninstall --unused` would take, and can be uninstalled; any
+  runtime can be pinned or unpinned.
 - **Uninstall** an app, with or without its data.
 
 ### Management mode
 
 Out of the box Parkland only reads and writes overrides; it cannot run
 `flatpak` or anything else on your system. Uninstalling, deleting data,
-uninstalling unused runtimes and measuring directories Parkland cannot read
+uninstalling unused runtimes, pinning them and measuring directories Parkland cannot read
 need that, so they are behind
 **management mode**, which you turn on yourself: the uninstall dialog or
 the ⋯ menu adds `--talk-name=org.freedesktop.Flatpak` to Parkland's own
