@@ -3,7 +3,7 @@ module github.com/flatpark/parkland
 go 1.27
 
 require (
-	github.com/flatpark/flatpark-spawn v0.0.0
+	github.com/flatpark/flatpark-spawn v0.3.2
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/wailsapp/wails/v3 v3.0.0-beta.28
 )
@@ -17,5 +17,3 @@ require (
 	golang.org/x/sys v0.46.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace github.com/flatpark/flatpark-spawn => ../flatpark-spawn
