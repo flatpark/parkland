@@ -88,13 +88,25 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row .ico { width: 30px; height: 30px; border-radius: 6px; object-fit: contain; }
 .ico.blank { background: color-mix(in srgb, var(--text) 8%, transparent); border-radius: 6px; }
-.row .txt { flex: 1; min-width: 0; }
-/* The marks sit beside the name when there is room and drop below it when
-   there is not, so a name is never cut or broken inside a word. */
-.row .top { display: flex; gap: 2px 6px; align-items: center; flex-wrap: wrap; }
-.row .name { flex: 1 1 auto; min-width: 0; font-weight: 550; line-height: 1.3; overflow-wrap: break-word; }
-.row .marks { display: flex; gap: 4px; align-items: center; flex: none; margin-left: auto; }
-.row .sub { color: var(--mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.row .txt { flex: 1; min-width: 0; min-height: 36px; display: flex; flex-direction: column; justify-content: center; }
+/* Every row is two lines high: the name with the remote at its right end
+   (a long name is cut with an ellipsis, the row's tooltip has it whole),
+   then the states as coloured dots, labelled while they fit. */
+.row .top { display: flex; gap: 6px; align-items: center; }
+.row .name { flex: 1 1 auto; min-width: 0; font-weight: 550; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .top .badge { flex: none; }
+.row .sub { display: flex; gap: 8px; align-items: center; color: var(--mute); font-size: 11.5px; margin-top: 1px; min-height: 17px; }
+.row .states { display: flex; gap: 9px; align-items: center; flex: 1; min-width: 0; overflow: hidden; }
+.row .states.dots { gap: 5px; }
+.row .states.dots .st span { display: none; }
+.row .inst { flex: none; background: none; border: 1px solid var(--line); line-height: 15px; }
+.st { display: inline-flex; gap: 4px; align-items: center; flex: none; white-space: nowrap; color: var(--c); }
+.st i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.st.run { --c: var(--ok); }
+.st.warn { --c: var(--err); }
+.st.spawn { --c: var(--sys); font-family: var(--mono); font-size: 10.5px; }
+.st.spawn.off { --c: var(--faint); }
+.st.mod { --c: var(--warn); }
 .empty { color: var(--mute); padding: 12px 10px; font-size: 13px; }
 .sys { padding: 8px; border-top: 1px solid var(--line); }
 .sys .row .name { font-weight: 600; }
@@ -113,8 +125,9 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
   border-radius: 99px; white-space: nowrap; font-weight: 500;
   background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--mute); }
 .badge.fp { background: var(--accent-soft); color: var(--accent); }
-/* The remote an app comes from, at the right end of its list row. */
-.badge.origin { background: none; border: 1px solid var(--line); line-height: 15px; color: var(--mute); }
+/* The remote an app comes from (any remote, styled alike): at the right end
+   of its list row's second line and beside the id on its page. */
+.badge.origin { background: var(--accent-soft); color: var(--accent); }
 .badge.mod { background: var(--warn-soft); color: var(--warn); }
 .badge.spawn { font-family: var(--mono); font-size: 10.5px; }
 .badge.spawn.live { background: var(--warn-soft); color: var(--warn); }
