@@ -96,8 +96,13 @@ const ORIGIN = {
 function provBadges(p, global) {
   if (!p) return "";
   let h = "";
-  const o = ORIGIN[p.origin] ? ORIGIN[p.origin]() : p.origin;
-  if (o) {
+  // On an app page, a grant the global override takes away is the global
+  // deny, not something the user did to this app.
+  const gdeny = !global && p.source === "user-global" && p.origin === "user-revoked";
+  const o = gdeny ? t("全局拒绝") : ORIGIN[p.origin] ? ORIGIN[p.origin]() : p.origin;
+  if (gdeny) {
+    h += `<span class="badge o-user-revoked" title="${esc(t("全局设置拒绝了此项; 可在页面顶部为此应用放开"))}">${esc(o)}</span>`;
+  } else if (o) {
     let title = "";
     if (p.source === "user-global" && !global) title = t("来自全局 override");
     if (p.source === "system-app") title = t("来自系统级 override");
@@ -146,6 +151,7 @@ const STATUS = {
   spawn: { label: "启用 flatpark-spawn", test: (a) => a.spawn },
   options: { label: "含 FlatPark 建议权限", test: (a) => a.has_options },
   warn: { label: "存在警告", test: (a) => (a.warnings || []).length > 0 },
+  gdeny: { label: "受全局拒绝影响", test: (a) => a.global_denied },
   user: { label: "用户安装", test: (a) => a.install_kind === "user" },
   system: { label: "系统安装", test: (a) => a.install_kind === "system" },
 };
@@ -180,6 +186,12 @@ const WARN = {
   "spawn-config": "flatpark-spawn 的 config.yaml 存在错误",
   "override-error": "override 文件存在错误, flatpak 将拒绝运行该应用",
 };
+// warnText is a warning code of an app in words; a spawn mismatch the
+// global override causes says so, so it is not taken for this app's fault.
+const warnText = (a, w) => (w === "spawn-talk-name" && a.spawn_talk_reason === "global-denied-talk"
+  ? t("全局设置拒绝了 org.freedesktop.Flatpak, flatpark-spawn 不生效")
+  : t(WARN[w] || w));
+const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 
 // appMarks are an app's state marks as badges: running, ⚠, spawn level,
 // configured; the pinned title uses them (a list row has listStates). The remote has its own badge
@@ -188,7 +200,7 @@ const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("正在运行"))}"></span>`);
-  if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(a.warnings.map((w) => t(WARN[w] || w)).join("\n"))}">⚠</span>`);
+  if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(warnTitle(a))}">⚠</span>`);
   if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
   if (a.has_override) marks.push(`<span class="badge mod" title="${esc(t("存在用户 override"))}">${esc(t("已配置"))}</span>`);
   return marks.join("");
@@ -200,7 +212,8 @@ function listStates(a) {
   const st = (cls, label, title) => `<span class="st ${cls}" title="${esc(title || label)}"><i></i><span>${esc(label)}</span></span>`;
   const out = [];
   if (a.running) out.push(st("run", t("运行中"), t("正在运行")));
-  if (a.warnings && a.warnings.length) out.push(st("warn", t("警告"), a.warnings.map((w) => t(WARN[w] || w)).join("\n")));
+  if (a.warnings && a.warnings.length) out.push(st("warn", t("警告"), warnTitle(a)));
+  if (a.global_denied) out.push(st("gdeny", t("全局拒绝"), t("全局设置拒绝了此应用的部分权限")));
   if (a.spawn) out.push(st(a.spawn_active ? "spawn" : "spawn off", a.spawn_active ? a.spawn_level : "spawn off", "flatpark-spawn"));
   if (a.has_override) out.push(st("mod", t("已配置"), t("存在用户 override")));
   return out.join("");
@@ -375,6 +388,7 @@ function appPage(d) {
   else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info">${esc(t("改动将在 {0} 下次启动时生效; 若应用正在运行, 请重启。", a.name))} <span class="note">${esc(t("(沙箱内无法获知其他应用的运行状态)"))}</span></div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak 无法解析此文件, 应用将无法启动:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("该应用存在系统级 override (由管理员设置, 此处只读); 用户级设置优先于它。"))}</div>`;
+  h += globalDeniedBanner(d);
   if (d.options && d.options.length && !onlyChanged) h += optionsCard(d);
   if (d.spawn && !onlyChanged) h += spawnCard(d.spawn, a);
   const sections = [...permSections(d, false), ["portals", t("门户"), 0], ["effective", t("生效权限"), 0]];
@@ -395,7 +409,13 @@ function globalPage(d) {
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
   if (gtab === "spawn" && d.spawn) return h + spawnGlobalCard(d.spawn) + `</div>`;
-  for (const e of d.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
+  for (const e of d.errors || []) {
+    h += `<div class="banner err fixrow"><span><b>${esc(t("flatpak 无法解析全局 override, 所有应用都将无法启动。"))}</b>
+      <div class="note"><code>${esc(e)}</code></div>
+      <div class="note">${esc(t("「恢复」把损坏的文件改名备份 (不删除), 之后按没有全局 override 处理。"))}</div></span>
+      <button class="btn small" data-act="recover-global" ${busy ? "disabled" : ""}>${esc(t("恢复"))}</button></div>`;
+  }
+  h += globalSummaryBanner(d.summary);
   const sections = permSections(d, true);
   sections.push(["system", t("系统级"), 0], ["effective", t("生效权限"), 0]);
   h += secnav(sections, true) + legend(true);
@@ -408,6 +428,165 @@ function globalPage(d) {
   h += card("system", esc(t("系统级全局 override (只读)")), sys);
   h += effectiveCard(d);
   return h + `</div>`;
+}
+
+// ---------- global deny ----------
+
+// HINTS are the likely consequences of losing a permission (codes from
+// core.consequences); "may", since an app can cope without it.
+const HINTS = {
+  "no-display": "可能无法打开窗口 (没有可用的显示方式)",
+  "x11-session-only": "在 X11 会话中可能无法打开窗口",
+  "no-network": "无法联网",
+  "no-sound": "可能没有声音",
+  "no-gpu": "没有图形加速, 可能变慢或崩溃",
+  "no-home": "无法访问主目录中的文件",
+  "no-spawn": "flatpark-spawn 失效, 无法在宿主上执行命令",
+};
+const hintText = (hs) => (hs || []).map((h) => t(HINTS[h] || h)).join("; ");
+const refName = (r) => r.name || r.entry;
+
+// globalSummaryBanner heads the global page's permissions while it denies
+// anything (or the last change can be undone).
+function globalSummaryBanner(s) {
+  if (!s || (!s.denied && !s.can_undo)) return "";
+  let text = s.denied
+    ? t("全局拒绝了 {0} 项, 影响 {1} 个应用。", s.denied, s.affected)
+    : t("全局设置中没有拒绝项。");
+  if (s.exempt) text += (getLang() === "en" ? " " : "") + t("其中 {0} 个应用在自己的设置中放开了部分项。", s.exempt);
+  return `<div class="banner info fixrow"><span>${esc(text)}
+    <div class="note">${esc(t("单个应用的设置优先于全局; 受影响的应用可在各自页面顶部一键放开。"))}</div></span>
+    <span class="btnrow">${s.can_undo ? `<button class="btn small" data-act="undo-global" ${busy ? "disabled" : ""}>${esc(t("撤销上次修改"))}</button>` : ""}
+    ${s.denied ? `<button class="btn small" data-act="clear-denies" ${busy ? "disabled" : ""}>${esc(t("清除所有全局拒绝"))}</button>` : ""}</span></div>`;
+}
+
+// globalDeniedBanner tops an app page the global override takes
+// permissions from: what, what may break, and a way out for this app.
+function globalDeniedBanner(d) {
+  const g = d.global_denied || [];
+  if (!g.length) return "";
+  const btn = (r) => `<button class="btn small" data-exempt="${esc(r.entry)}" data-name="${esc(r.name || "")}" ${busy ? "disabled" : ""}>${esc(t("放开 {0}", refName(r)))}</button>`;
+  const hints = hintText(d.global_hints);
+  return `<div class="banner"><b>${esc(t("全局设置拒绝了此应用的 {0} 项: {1}", g.length, g.map(refName).join(", ")))}</b>
+    ${hints ? `<div class="note warn">${esc(t("可能的影响: {0}", hints))}</div>` : ""}
+    <div class="note">${esc(t("如果它运行不正常, 先为它放开这些项。放开只写入此应用自己的 override, 不影响全局设置。"))}</div>
+    <div class="btnrow">${g.length > 1 ? `<button class="btn small primary" data-exempt="" ${busy ? "disabled" : ""}>${esc(t("全部放开"))}</button>` : ""}${g.map(btn).join("")}</div></div>`;
+}
+
+// layerSeg is a global item's three states: allow, deny, or nothing in
+// the global override (the apps' own settings apply).
+function layerSeg(entry, name, v, disabled) {
+  const cur = v || "unset";
+  const b = (val, label, tip) => `<button data-layer="${esc(entry)}" data-name="${esc(name || "")}" data-value="${val}" aria-pressed="${cur === val}" title="${esc(tip)}" ${disabled ? "disabled" : ""}>${esc(label)}</button>`;
+  return `<div class="seg">${b("allow", t("允许"), t("所有应用都获得此项"))}${b("deny", t("拒绝"), t("所有应用都失去此项, 包括应用自带的; 单个应用可另行放开"))}${b("unset", t("不设置"), t("全局不管, 按各应用自己的设置"))}</div>`;
+}
+
+// layerEdit changes one item of the global override. A deny is shown
+// first: which apps lose what, what may break, and which to keep as they
+// are.
+async function layerEdit(e) {
+  if (!detail || !detail.global || busy) return;
+  const edit = { op: "layer", entry: e.entry, name: e.name || "", value: e.value, policy: e.policy || "" };
+  if (e.value === "deny") {
+    let r;
+    try { r = await call("PreviewGlobal", edit); } catch (err) { toast(String(err.message || err), true); return; }
+    if (r.broken) { toast(t("全局 override 已损坏, 请先在页面顶部恢复。"), true); return; }
+    if (r.error) { toast(t("修改失败: {0}", r.error), true); return; }
+    const keep = await askDeny(e.label || refName(edit), r.preview);
+    if (keep === null) return;
+    edit.keep = keep;
+  }
+  await apply(edit, e.value === "deny" ? t("已在全局拒绝 {0}", e.label || refName(edit)) : t("全局设置已修改"));
+}
+
+// changeText is one lost permission of an app in a preview.
+function changeText(c) {
+  const toggle = ["on", "off"].includes(c.before) && ["on", "off", ""].includes(c.after);
+  return toggle ? c.name : `${c.name} (${c.before || "—"} → ${c.after || "—"})`;
+}
+
+// askDeny is the question before a global deny. Resolves the row keys of
+// the apps to keep as they are, or null.
+function askDeny(what, pv) {
+  return new Promise((resolve) => {
+    const d = $("#dlg");
+    const affected = pv.affected || [];
+    let body = `<p><code>${esc((pv.flags || []).join(" "))}</code></p>`;
+    if (!affected.length && !pv.self) {
+      if (pv.related && pv.related.length) {
+        body += `<div class="banner"><b>${esc(t("这一项目前拦不住任何应用。"))}</b>
+          <div class="note">${esc(t("flatpak 的拒绝只匹配写法完全相同的条目; 下面的应用用别的写法访问同一位置, 要拦住它们, 请拒绝它们的写法:"))}</div>
+          <div class="impacts">${pv.related.map((x) => `<div><b>${esc(x.name)}</b> <code>${esc(x.entry)}</code> <span class="note">${esc(x.resolved)}</span></div>`).join("")}</div></div>`;
+      } else {
+        body += `<p class="note">${esc(t("目前没有应用会因此失去权限; 写入后对以后安装的应用, 或更新后新增此项的应用生效。"))}</p>`;
+      }
+    } else {
+      body += `<p>${esc(t("{0} 个应用会失去以下权限。勾选「保留」的应用不受影响 (写入它自己的 override)。", affected.length))}</p>
+        <div class="impacts">${affected.map((a) => {
+          const lost = a.changes.filter((c) => c.lost).map(changeText).join(", ");
+          const hints = hintText(a.hints);
+          return `<label class="impact"><input type="checkbox" data-keep="${esc(a.key)}"><span class="grow"><b>${esc(a.name)}</b> <span class="note">${esc(lost)}</span>
+            ${hints ? `<div class="note warn">${esc(hints)}</div>` : ""}</span><span class="note">${esc(t("保留"))}</span></label>`;
+        }).join("")}</div>`;
+    }
+    if (pv.self) {
+      body += `<div class="banner info">${esc(t("Parkland 自己也需要 {0}; 将在 Parkland 自己的 override 中保留, 否则可能无法再打开 Parkland 撤销本次修改。", pv.self.changes.map(changeText).join(", ")))}</div>`;
+    }
+    if (pv.exempt && pv.exempt.length) {
+      body += `<p class="note">${esc(t("{0} 个应用不受影响, 因为它们自己的设置放开了此项: {1}", pv.exempt.length, pv.exempt.map((a) => a.name).join(", ")))}</p>`;
+    }
+    if (affected.length) body += `<p class="note">${esc(t("改动在应用下次启动时生效。出了问题可在该应用页面顶部为它放开, 或在全局页撤销。"))}</p>`;
+    d.innerHTML = `<h2>${esc(t("在所有应用中拒绝 {0}?", what))}</h2>${body}
+      <div class="row"><button class="btn" data-ans="no">${esc(t("取消"))}</button><button class="btn primary" data-ans="yes">${esc(t("拒绝"))}</button></div>`;
+    const done = (v) => { d.close(); resolve(v); };
+    d.querySelector('[data-ans="no"]').onclick = () => done(null);
+    d.querySelector('[data-ans="yes"]').onclick = () => done([...d.querySelectorAll("[data-keep]:checked")].map((x) => x.dataset.keep));
+    d.oncancel = () => resolve(null);
+    d.showModal();
+    d.querySelector('[data-ans="no"]').focus();
+  });
+}
+
+// globalCall runs a global-page action that returns a page (undo, clear,
+// recover); undoable says the result can be undone.
+async function globalCall(method, args, ok, undoable) {
+  if (!detail || busy) return;
+  busy = true;
+  try {
+    const r = await call(method, ...args);
+    if (r.detail) detail = r.detail;
+    if (r.conflict) toast(method === "UndoGlobal" ? t("全局设置或相关应用的 override 在那之后被修改过, 无法撤销。") : t("文件已被外部修改并重新加载, 本次修改未写入。"), true);
+    else if (r.error) toast(t("修改失败: {0}", r.error), true);
+    else if (undoable) toastUndo(ok);
+    else toast(ok);
+  } catch (e) {
+    toast(String(e.message || e), true);
+  } finally {
+    busy = false;
+  }
+  await refocus();
+  renderDetail();
+}
+
+// exempt gives the shown app back what the global override denies it
+// (refs, or all of it).
+async function exempt(refs) {
+  if (!detail || !detail.app || busy) return;
+  busy = true;
+  try {
+    const r = await call("ExemptFromGlobal", detail.key, refs, detail.revision);
+    if (r.detail) detail = r.detail;
+    if (!r.error) edited.add(detail.key);
+    if (r.conflict) toast(t("文件已被外部修改并重新加载, 本次修改未写入。"), true);
+    else if (r.error) toast(t("修改失败: {0}", r.error), true);
+    else toast(t("已为 {0} 放开", detail.app.name));
+  } catch (e) {
+    toast(String(e.message || e), true);
+  } finally {
+    busy = false;
+  }
+  patchRow();
+  renderDetail();
 }
 
 // ---------- FlatPark suggestions ----------
@@ -474,8 +653,24 @@ function toggleRow(r, global) {
   return `<div class="item${r.supported ? "" : " off"}${changed(r.prov, global) ? " differs" : ""}">
     <div class="txt"><div class="label">${esc(L(r.label))}${extra}${provBadges(r.prov, global)}${r.extra ? `<span class="badge" title="${esc(t("Flatseal 无此项"))}">+</span>` : ""}</div>
     <div class="desc">${esc(L(r.description))}</div>
-    <div class="flag"><code>${esc(r.flag)}</code></div>${why(r)}${roNote(r.read_only, r)}</div>
-    <label class="switch" title="${esc(ro ? readOnlyNote(r.read_only, r) : "")}"><input type="checkbox" data-toggle="${esc(r.entry)}" ${r.on ? "checked" : ""} ${ro || busy ? "disabled" : ""}><span></span></label></div>`;
+    <div class="flag"><code>${esc(r.flag)}</code></div>${why(r)}${roNote(r.read_only, r)}${global ? globalRowNote(r) : ""}</div>
+    ${global ? globalToggle(r, ro) : `<label class="switch" title="${esc(ro ? readOnlyNote(r.read_only, r) : "")}"><input type="checkbox" data-toggle="${esc(r.entry)}" ${r.on ? "checked" : ""} ${ro || busy ? "disabled" : ""}><span></span></label>`}</div>`;
+}
+
+// globalToggle is a switch of the global page: three states, except for
+// host-reset, which the global override does not offer (it would clear
+// every app's own filesystem access) but can take away again.
+function globalToggle(r, ro) {
+  if (r.layer === "conditional") return `<span class="note" title="${esc(readOnlyNote("conditional", r))}">🔒</span>`;
+  if (r.entry === "filesystem:host-reset") {
+    return r.layer ? `<button class="btn small" data-layer="${esc(r.entry)}" data-value="unset" ${busy ? "disabled" : ""}>${esc(t("移除"))}</button>` : "";
+  }
+  return layerSeg(r.entry, "", r.layer, ro || busy || !r.supported);
+}
+
+function globalRowNote(r) {
+  if (r.entry === "filesystem:host-reset") return `<div class="ro">${esc(t("全局 override 不提供此项: 它会清空所有应用自带的文件访问。"))}</div>`;
+  return "";
 }
 
 const ACTION = { revert: () => t("撤销"), revoke: () => t("收回") };
@@ -489,7 +684,11 @@ function listRow(r, global) {
     if (v.editable && !v.revoked && (r.entry === "session-bus" || r.entry === "system-bus") && ["talk", "own"].includes(v.state)) {
       ctl += `<select data-set="${esc(r.entry)}" data-name="${esc(v.name)}" ${busy ? "disabled" : ""}>${["talk", "own"].map((m) => `<option ${m === v.state ? "selected" : ""}>${m}</option>`).join("")}</select>`;
     }
-    if (v.action) {
+    if (global && v.layer === "deny") ctl = `<span class="badge o-user-revoked">${esc(t("拒绝"))}</span>` + ctl;
+    if (global && v.action === "revert") {
+      // On the global page an entry is taken out of the global override.
+      ctl += `<button class="btn small" data-layer="${esc(r.entry)}" data-name="${esc(v.name)}" data-value="unset" title="${esc(t("从全局 override 中删除此条"))}" ${busy ? "disabled" : ""}>${esc(t("移除"))}</button>`;
+    } else if (v.action) {
       const label = v.action === "revert" && v.revoked && v.prov.origin === "user-revoked" ? t("恢复") : ACTION[v.action]();
       const tip = v.action === "revert" ? t("删除此条用户 override, 恢复为下层设置") : t("在用户 override 中收回此项");
       ctl += `<button class="btn small" data-${v.action}="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(tip)}" ${busy ? "disabled" : ""}>${esc(label)}</button>`;
@@ -501,9 +700,9 @@ function listRow(r, global) {
   let add = "";
   if (r.add) {
     let sel = "";
-    if (r.entry === "filesystem:other") sel = `<select data-mode>${(r.modes || []).map((m) => `<option value="${m}">${m === "none" ? t("收回 (!)") : m}</option>`).join("")}</select>`;
+    if (r.entry === "filesystem:other") sel = `<select data-mode>${(r.modes || []).map((m) => `<option value="${m}">${m === "none" ? (global ? t("拒绝 (!)") : t("收回 (!)")) : m}</option>`).join("")}</select>`;
     if (r.policies && r.policies.length) {
-      const names = { talk: "talk", own: "own", none: t("收回 (none)"), set: t("设置"), unset: t("移除") };
+      const names = { talk: "talk", own: "own", none: global ? t("拒绝 (none)") : t("收回 (none)"), set: t("设置"), unset: global ? t("拒绝 (移除)") : t("移除") };
       sel = `<select data-policy>${r.policies.map((p) => `<option value="${p}">${esc(names[p] || p)}</option>`).join("")}</select>`;
     }
     add = `<form class="add" data-add="${esc(r.entry)}"><input placeholder="${esc(t("例如 {0}", r.example || ""))}" spellcheck="false" ${busy ? "disabled" : ""}>${sel}<button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
@@ -609,7 +808,9 @@ function spawnCard(p, a) {
   if (p.mismatch) {
     h += `<div class="banner fixrow"><span>⚠ ${esc(p.level === "off"
       ? t("级别为 off, 但应用仍持有 talk-name, 可直接访问宿主。「修正」将收回 org.freedesktop.Flatpak。")
-      : t("该应用配置了级别 {0}, 但缺少 talk-name, 实际等同于 off。「修正」将授予 org.freedesktop.Flatpak (talk)。", p.level))}</span>
+      : p.mismatch_reason === "global-denied-talk"
+        ? t("该应用配置了级别 {0}, 但全局设置拒绝了 org.freedesktop.Flatpak, 实际等同于 off。「修正」只为此应用授予 (talk), 不改全局设置。", p.level)
+        : t("该应用配置了级别 {0}, 但缺少 talk-name, 实际等同于 off。「修正」将授予 org.freedesktop.Flatpak (talk)。", p.level))}</span>
       <button class="btn small" data-spawnop="fix" ${edit ? "" : "disabled"}>${esc(t("修正"))}</button></div>`;
   }
   h += spawnMessage() + spawnProblems(p) + spawnSuggestion(p, edit) + `</div>`;
@@ -1142,14 +1343,19 @@ function renderIntro() {
 
 // ---------- actions ----------
 
-async function apply(edit) {
+// apply makes one edit. undoMsg (a global layer edit) is shown with an
+// "undo" once it is written, and the list is read again: a global change
+// can change every app's row.
+async function apply(edit, undoMsg) {
   if (!detail || busy) return;
   busy = true;
   edit.revision = detail.revision;
+  let ok = false;
   try {
     const r = await call("Apply", detail.key, edit);
     if (r.detail) detail = r.detail;
-    if (!r.error) edited.add(detail.key);
+    ok = !r.error;
+    if (ok) edited.add(detail.key);
     if (r.conflict) toast(t("文件已被外部修改并重新加载, 本次修改未写入。"), true);
     else if (r.error) toast(t("修改失败: {0}", r.error), true);
   } catch (e) {
@@ -1157,8 +1363,22 @@ async function apply(edit) {
   } finally {
     busy = false;
   }
+  if (ok && undoMsg) {
+    toastUndo(undoMsg);
+    await refocus();
+  }
   patchRow();
   renderDetail();
+}
+
+// toastUndo is a toast with an "undo" for the last global change; it stays
+// longer and takes clicks.
+function toastUndo(msg) {
+  const el = $("#toast");
+  el.innerHTML = `${esc(msg)} <button class="btn small" data-act="undo-global">${esc(t("撤销"))}</button>`;
+  el.className = "show undo";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.className = ""), 8000);
 }
 
 // setOption turns a FlatPark suggestion on or off.
@@ -1197,7 +1417,12 @@ function patchRow() {
 async function launch() {
   if (!detail || !detail.app) return;
   const name = detail.app.name;
-  try { await call("Launch", detail.key); toast(t("已启动 {0}", name)); } catch (e) { toast(String(e.message || e), true); }
+  try { await call("Launch", detail.key); toast(t("已启动 {0}", name)); } catch (e) {
+    let msg = String(e.message || e);
+    const g = detail.global_denied || [];
+    if (g.length) msg += "\n" + t("全局设置拒绝了此应用的 {0}, 可能是原因; 可在页面顶部为它放开。", g.map(refName).join(", "));
+    toast(msg, true);
+  }
 }
 
 async function reset() {
@@ -1205,8 +1430,11 @@ async function reset() {
   const r = await call("Reset", detail.key);
   if (r.detail) detail = r.detail;
   if (!r.error) edited.add(detail.key);
+  const kept = (r.detail && r.detail.self_kept) || [];
   if (r.error) toast(r.error, true);
+  else if (kept.length) toast(t("已恢复默认; 为了不把 Parkland 锁在外面, 保留了被全局拒绝的 {0}。", kept.map(refName).join(", ")));
   else toast(t("已恢复默认"));
+  if (detail && detail.global) await refocus();
   patchRow();
   renderDetail();
 }
@@ -1380,7 +1608,7 @@ async function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-rtpin],[data-ans],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
@@ -1436,6 +1664,23 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.open) return call("Open", DOCS[d.open][getLang() === "en" ? "en" : "zh"]).catch((e) => toast(String(e.message || e), true));
+  if (d.act === "undo-global") {
+    $("#toast").className = "";
+    return globalCall("UndoGlobal", [], t("已撤销"), false);
+  }
+  if (d.act === "clear-denies" && detail && detail.global) {
+    const s = detail.summary || {};
+    if (!(await ask(t("清除所有全局拒绝?"), `<p>${esc(t("删除全局 override 中的 {0} 项拒绝, 受影响的 {1} 个应用恢复各自的权限; 全局中的其他设置保留。", s.denied, s.affected))}</p>`, t("清除")))) return;
+    return globalCall("ClearGlobalDenies", [detail.revision], t("已清除所有全局拒绝"), true);
+  }
+  if (d.act === "recover-global" && detail && detail.global) return globalCall("RecoverGlobal", [detail.revision], t("已将损坏的全局 override 改名备份"), false);
+  if (d.layer !== undefined && el.tagName === "BUTTON") {
+    if (el.getAttribute("aria-pressed") === "true") return;
+    const row = (detail.groups || []).flatMap((g) => g.rows).find((r) => r.entry === d.layer);
+    const label = d.name || (row ? L(row.label) : d.layer);
+    return layerEdit({ entry: d.layer, name: d.name, value: d.value, label });
+  }
+  if (d.exempt !== undefined && el.tagName === "BUTTON") return exempt(d.exempt ? [{ entry: d.exempt, name: d.name || "" }] : []);
   if (d.act === "reset") return reset();
   if (d.act === "uninstall") return openUninstall();
   if (d.act === "launch") return launch();
@@ -1481,6 +1726,20 @@ document.addEventListener("submit", (ev) => {
   if (!v.trim()) return;
   if (f.dataset.spawnadd && detail && detail.spawn) {
     return spawnSet({ op: "add", list: f.dataset.spawnadd, name: v.trim() });
+  }
+  if (f.dataset.add && detail && detail.global) {
+    // The global page writes its layer as is: an entry to allow, or a
+    // deny (asked first, with which apps lose it).
+    const entry = f.dataset.add;
+    const mode = f.querySelector("[data-mode]"), pol = f.querySelector("[data-policy]");
+    const name = v.trim();
+    if (entry === "filesystem:other" && mode) {
+      return mode.value === "none" ? layerEdit({ entry, name, value: "deny" }) : layerEdit({ entry, name, value: "allow", policy: mode.value });
+    }
+    if ((entry === "session-bus" || entry === "system-bus") && pol) {
+      return pol.value === "none" ? layerEdit({ entry, name, value: "deny" }) : layerEdit({ entry, name, value: "allow", policy: pol.value });
+    }
+    if (entry === "environment" && pol && pol.value === "unset") return layerEdit({ entry, name: name.split("=")[0], value: "deny" });
   }
   if (f.dataset.add) {
     const entry = f.dataset.add;

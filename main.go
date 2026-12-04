@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/flatpark/parkland/internal/core"
@@ -54,11 +55,29 @@ func main() {
 			os.Exit(1)
 		}
 	default:
+		warnNoDisplay(os.Stderr, os.Getenv)
 		if err := runGUI(*app); err != nil {
 			fmt.Fprintln(os.Stderr, "org.flatpark.Parkland:", err)
 			os.Exit(1)
 		}
 	}
+}
+
+// warnNoDisplay explains a start without a display before the window
+// fails to open: a global override that denies the display sockets also
+// takes them from Parkland (flatpak then sets neither variable). It only
+// prints; the window is tried as usual so its own error still shows.
+func warnNoDisplay(w io.Writer, getenv func(string) string) {
+	if getenv("WAYLAND_DISPLAY") != "" || getenv("DISPLAY") != "" {
+		return
+	}
+	fmt.Fprint(w, `org.flatpark.Parkland: neither WAYLAND_DISPLAY nor DISPLAY is set, so there is no display to open the window on.
+If Parkland runs under Flatpak, a global override may deny the display sockets to every app. To fix it, either
+clear your global override:
+    flatpak override --user --reset
+or give Parkland its display back:
+    flatpak override --user --socket=wayland org.flatpark.Parkland
+`)
 }
 
 // newParkland connects to the session's permission store (read only by

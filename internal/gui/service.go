@@ -152,6 +152,47 @@ func result(d *core.Detail, err error) Result {
 // Apply makes an edit (written at once).
 func (s *Service) Apply(key string, e core.Edit) Result { return result(s.p.Apply(key, e)) }
 
+// PreviewResult is what a layer edit of the global page would do, or why
+// it cannot be made (Conflict: the page is stale; Broken: the global
+// override cannot be read, RecoverGlobal moves it aside).
+type PreviewResult struct {
+	Preview  *core.GlobalPreview `json:"preview,omitempty"`
+	Error    string              `json:"error,omitempty"`
+	Conflict bool                `json:"conflict,omitempty"`
+	Broken   bool                `json:"broken,omitempty"`
+}
+
+// PreviewGlobal says what a layer edit (Op "layer") of the global page
+// would do to every app, writing nothing.
+func (s *Service) PreviewGlobal(e core.Edit) PreviewResult {
+	pv, err := s.p.PreviewGlobal(e)
+	r := PreviewResult{Preview: pv}
+	if err != nil {
+		r.Error = err.Error()
+		r.Conflict = errors.Is(err, core.ErrConflict)
+		r.Broken = errors.Is(err, core.ErrGlobalBroken)
+	}
+	return r
+}
+
+// UndoGlobal undoes the last layer edit (or ClearGlobalDenies) of the
+// global page; Conflict: a file it wrote changed since, nothing undone.
+func (s *Service) UndoGlobal() Result { return result(s.p.UndoGlobal()) }
+
+// ClearGlobalDenies removes every deny entry from the global override.
+func (s *Service) ClearGlobalDenies(revision string) Result {
+	return result(s.p.ClearGlobalDenies(revision))
+}
+
+// RecoverGlobal moves a global override flatpak cannot read aside.
+func (s *Service) RecoverGlobal(revision string) Result { return result(s.p.RecoverGlobal(revision)) }
+
+// ExemptFromGlobal gives the app back what the user global override takes
+// away from it (the items named, or all of them), in its own override.
+func (s *Service) ExemptFromGlobal(key string, refs []core.ItemRef, revision string) Result {
+	return result(s.p.ExemptFromGlobal(key, refs, revision))
+}
+
 // SetOption turns a FlatPark suggestion on or off. Below: the suggestion
 // is given by a lower layer and cannot be turned off here.
 func (s *Service) SetOption(key, slug string, on bool, revision string) OptionResult {

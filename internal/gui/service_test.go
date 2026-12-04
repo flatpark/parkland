@@ -231,6 +231,55 @@ func TestServiceFlow(t *testing.T) {
 	}
 }
 
+// TestServiceGlobalDeny: the global page's layer edits through the
+// service: preview, apply, undo, clear, recover.
+func TestServiceGlobalDeny(t *testing.T) {
+	flatpaktest.Skip(t)
+	fp := flatpaktest.New(t)
+	fp.Install(t, flatpaktest.App{ID: "org.example.X", Metadata: "[Application]\nname=org.example.X\nruntime=org.freedesktop.Platform/x86_64/26.08\n\n[Context]\nsockets=x11;\n"}, false)
+	env := map[string]string{}
+	for _, kv := range fp.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
+		FlatpakVersion: "1.18.6", Spawn: &sp})
+	s := NewService(p, "test", "")
+	g, _ := s.Detail(core.GlobalKey)
+	e := core.Edit{Op: "layer", Entry: "socket:x11", Value: "deny", Revision: g.Revision}
+	pv := s.PreviewGlobal(e)
+	if pv.Error != "" || len(pv.Preview.Affected) != 1 || pv.Preview.Affected[0].Hints[0] != "no-display" {
+		t.Fatalf("preview %+v", pv)
+	}
+	r := s.Apply(core.GlobalKey, e)
+	if r.Error != "" || r.Detail.Summary.Denied != 1 || !r.Detail.Summary.CanUndo {
+		t.Fatalf("apply %+v", r)
+	}
+	if r := s.UndoGlobal(); r.Error != "" || r.Detail.HasOverride {
+		t.Errorf("undo %+v", r)
+	}
+	if r := s.UndoGlobal(); r.Error == "" || r.Detail == nil {
+		t.Errorf("second undo %+v", r)
+	}
+	r = s.Apply(core.GlobalKey, e)
+	if r := s.ClearGlobalDenies("stale"); !r.Conflict {
+		t.Errorf("stale clear %+v", r)
+	}
+	if r := s.ClearGlobalDenies(r.Detail.Revision); r.Error != "" || r.Detail.Summary.Denied != 0 {
+		t.Errorf("clear %+v", r)
+	}
+	path := p.Paths().UserAppOverridePath("")
+	os.WriteFile(path, []byte("[Context\n"), 0o644)
+	g, _ = s.Detail(core.GlobalKey)
+	if pv := s.PreviewGlobal(core.Edit{Op: "layer", Entry: "socket:x11", Value: "deny", Revision: g.Revision}); !pv.Broken {
+		t.Errorf("broken preview %+v", pv)
+	}
+	if r := s.RecoverGlobal(g.Revision); r.Error != "" || len(r.Detail.Errors) != 0 {
+		t.Errorf("recover %+v", r)
+	}
+}
+
 // TestServiceDiskAndUninstall: the Disk tab's calls, opening only data
 // directories, and uninstall through an injected runner (nothing runs).
 func TestServiceDiskAndUninstall(t *testing.T) {

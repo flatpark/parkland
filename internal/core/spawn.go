@@ -161,10 +161,13 @@ type SpawnPanel struct {
 	// TalkName: the app has --talk-name=org.freedesktop.Flatpak (or the
 	// whole session bus). Mismatch: see talkMismatch; Active: requests
 	// reach the host side at all.
-	TalkName bool        `json:"talk_name"`
-	Mismatch bool        `json:"mismatch"`
-	Active   bool        `json:"active"`
-	Status   SpawnStatus `json:"status"`
+	TalkName bool `json:"talk_name"`
+	Mismatch bool `json:"mismatch"`
+	// MismatchReason: global-denied-talk when the talk-name is missing
+	// because the user global override takes it away ("" otherwise).
+	MismatchReason string      `json:"mismatch_reason,omitempty"`
+	Active         bool        `json:"active"`
+	Status         SpawnStatus `json:"status"`
 
 	// Global settings (the global page). Installed: the extension
 	// (runtime/org.flatpark.Spawn) is deployed in some installation; without
@@ -212,6 +215,9 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 	}
 	panel.TalkName = hasTalkName(st.Effective())
 	panel.Mismatch = talkMismatch(eff, panel.TalkName)
+	if panel.Mismatch {
+		panel.MismatchReason = spawnTalkReason(st, panel.TalkName)
+	}
 	panel.Active = panel.TalkName && eff.Level != spawnconf.Off
 
 	status, err := p.spawn.ReadStatus(a.ID)

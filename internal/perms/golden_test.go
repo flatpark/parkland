@@ -1,7 +1,9 @@
 package perms
 
 import (
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -237,4 +239,194 @@ func TestOverrideRejectsLikeFlatpak(t *testing.T) {
 			t.Errorf("%q: flatpak error %v, ours %v", flags, errFlatpak, errOurs)
 		}
 	}
+}
+
+// Global layer cases (PlanLayer on the user's global override, app ""):
+// allow and deny are compared byte for byte with what
+// `/usr/bin/flatpak override --user <flags>` (no app id) writes from the
+// same starting file. flatpak has no flag that removes an entry, so unset
+// (a Drop) is compared with the file flatpak writes with the starting flags
+// minus the item's own, applied twice (from no file, then over that file):
+// the content is the start without the item, and the layout is a re-saved
+// file's, as the drop re-saves the start (a from-scratch write keeps
+// [Environment] before [Context]; any rewrite puts it after). The start
+// always holds a second entry of the same key or group (other), so the key
+// survives the drop and the comparison covers the rewritten list.
+type layerCase struct {
+	name  string
+	start []string // flags flatpak writes the starting global with (nil = no file)
+	item  Item
+	value LayerValue
+	mode  string
+	// want are the plan's flags (allow, deny); ref the flags flatpak
+	// writes the expected result with from no file (unset).
+	want, ref []string
+	err       error
+}
+
+func layerCases() []layerCase {
+	var cases []layerCase
+	f := func(flags ...string) []string { return flags }
+	add := func(c layerCase) { cases = append(cases, c) }
+	// on/off flag pairs and a second entry of the same key per item.
+	type subject struct {
+		item          Item
+		on, off       string
+		other         string
+		unsetFromBoth bool
+	}
+	var subjects []subject
+	for _, e := range Catalog {
+		if e.Type != Toggle || e.Name == HostReset {
+			continue
+		}
+		on, off := toggleFlags(e)
+		other := map[ItemKind]string{KindShare: "--share=ipc", KindSocket: "--socket=pulseaudio",
+			KindDevice: "--device=kvm", KindFeature: "--allow=devel", KindFilesystem: "--filesystem=xdg-music"}[e.Kind]
+		switch e.ID {
+		case "share:ipc":
+			other = "--share=network"
+		case "socket:pulseaudio":
+			other = "--socket=wayland"
+		case "device:kvm":
+			other = "--device=dri"
+		case "allow:devel":
+			other = "--allow=multiarch"
+		}
+		subjects = append(subjects, subject{Item{e.Kind, e.Name}, on, off, other, true})
+	}
+	for _, s := range subjects {
+		id := "global/layer/" + s.item.String()
+		add(layerCase{name: id + "/allow", item: s.item, value: LayerAllow, want: f(s.on)})
+		add(layerCase{name: id + "/allow-over-deny", start: f(s.other, s.off), item: s.item, value: LayerAllow, want: f(s.on)})
+		add(layerCase{name: id + "/deny", item: s.item, value: LayerDeny, want: f(s.off)})
+		add(layerCase{name: id + "/deny-over-allow", start: f(s.other, s.on), item: s.item, value: LayerDeny, want: f(s.off)})
+		add(layerCase{name: id + "/unset-from-allow", start: f(s.other, s.on), item: s.item, value: LayerUnset, ref: f(s.other)})
+		add(layerCase{name: id + "/unset-from-deny", start: f(s.other, s.off), item: s.item, value: LayerUnset, ref: f(s.other)})
+	}
+	// x11's knock-on in the file itself: denying x11 in a global that
+	// grants fallback-x11 drops it (flatpak_permissions_merge), as flatpak.
+	add(layerCase{name: "global/layer/socket:x11/deny-drops-fallback", start: f("--socket=fallback-x11", "--socket=wayland"),
+		item: Item{KindSocket, "x11"}, value: LayerDeny, want: f("--nosocket=x11")})
+
+	// Paths, with allow's mode.
+	paths := []struct {
+		item       Item
+		mode, flag string
+	}{
+		{Item{KindFilesystem, "~/Downloads"}, "", "--filesystem=~/Downloads"},
+		{Item{KindFilesystem, "xdg-download"}, "ro", "--filesystem=xdg-download:ro"},
+		{Item{KindFilesystem, "/opt/data"}, "create", "--filesystem=/opt/data:create"},
+		{Item{KindFilesystem, `~/with:colon`}, "ro", `--filesystem=~/with\:colon:ro`},
+	}
+	for _, p := range paths {
+		id := "global/layer/" + p.item.String()
+		no := "--nofilesystem=" + UnparseFilesystem(p.item.Name, FsReadWrite)
+		other := "--filesystem=xdg-music"
+		add(layerCase{name: id + "/allow", item: p.item, value: LayerAllow, mode: p.mode, want: f(p.flag)})
+		add(layerCase{name: id + "/allow-over-deny", start: f(other, no), item: p.item, value: LayerAllow, mode: p.mode, want: f(p.flag)})
+		add(layerCase{name: id + "/deny", item: p.item, value: LayerDeny, want: f(no)})
+		add(layerCase{name: id + "/deny-over-allow", start: f(other, p.flag), item: p.item, value: LayerDeny, want: f(no)})
+		add(layerCase{name: id + "/unset-from-allow", start: f(other, p.flag), item: p.item, value: LayerUnset, ref: f(other)})
+		add(layerCase{name: id + "/unset-from-deny", start: f(other, no), item: p.item, value: LayerUnset, ref: f(other)})
+	}
+
+	// Bus names.
+	flatpak := Item{KindSessionBus, "org.freedesktop.Flatpak"}
+	id := "global/layer/" + flatpak.String()
+	other := "--talk-name=org.example.Other"
+	add(layerCase{name: id + "/allow", item: flatpak, value: LayerAllow, want: f("--talk-name=org.freedesktop.Flatpak")})
+	add(layerCase{name: id + "/allow-own", item: flatpak, value: LayerAllow, mode: "own", want: f("--own-name=org.freedesktop.Flatpak")})
+	add(layerCase{name: id + "/deny", item: flatpak, value: LayerDeny, want: f("--no-talk-name=org.freedesktop.Flatpak")})
+	add(layerCase{name: id + "/deny-over-allow", start: f(other, "--talk-name=org.freedesktop.Flatpak"), item: flatpak, value: LayerDeny,
+		want: f("--no-talk-name=org.freedesktop.Flatpak")})
+	add(layerCase{name: id + "/unset-from-allow", start: f(other, "--talk-name=org.freedesktop.Flatpak"), item: flatpak, value: LayerUnset, ref: f(other)})
+	add(layerCase{name: id + "/unset-from-deny", start: f(other, "--no-talk-name=org.freedesktop.Flatpak"), item: flatpak, value: LayerUnset, ref: f(other)})
+	login := Item{KindSystemBus, "org.freedesktop.login1"}
+	add(layerCase{name: "global/layer/" + login.String() + "/deny", start: f("--system-talk-name=org.freedesktop.UPower"), item: login,
+		value: LayerDeny, want: f("--system-no-talk-name=org.freedesktop.login1")})
+	add(layerCase{name: "global/layer/" + login.String() + "/unset-from-deny", start: f("--system-talk-name=org.freedesktop.UPower", "--system-no-talk-name=org.freedesktop.login1"),
+		item: login, value: LayerUnset, ref: f("--system-talk-name=org.freedesktop.UPower")})
+
+	// Environment: deny is --unset-env.
+	env := Item{KindEnv, "GTK_THEME"}
+	add(layerCase{name: "global/layer/env:GTK_THEME/deny", item: env, value: LayerDeny, want: f("--unset-env=GTK_THEME")})
+	add(layerCase{name: "global/layer/env:GTK_THEME/deny-over-set", start: f("--env=OTHER=1", "--env=GTK_THEME=Adwaita:dark"), item: env, value: LayerDeny,
+		want: f("--unset-env=GTK_THEME")})
+	add(layerCase{name: "global/layer/env:GTK_THEME/unset-from-deny", start: f("--unset-env=OTHER", "--unset-env=GTK_THEME"), item: env, value: LayerUnset,
+		ref: f("--unset-env=OTHER")})
+	add(layerCase{name: "global/layer/env:GTK_THEME/unset-from-set", start: f("--env=OTHER=1", "--env=GTK_THEME=x"), item: env, value: LayerUnset,
+		ref: f("--env=OTHER=1")})
+
+	// host-reset: only removing it is allowed.
+	reset := Item{KindFilesystem, HostReset}
+	add(layerCase{name: "global/layer/host-reset/deny-refused", item: reset, value: LayerDeny, err: ErrHostReset})
+	add(layerCase{name: "global/layer/host-reset/allow-refused", item: reset, value: LayerAllow, err: ErrHostReset})
+	add(layerCase{name: "global/layer/host-reset/unset", start: f("--filesystem=xdg-music", "--nofilesystem=host:reset"), item: reset, value: LayerUnset,
+		ref: f("--filesystem=xdg-music", "--nofilesystem=host")})
+
+	// What a layer cannot do.
+	add(layerCase{name: "global/layer/persistent/deny-unreachable", item: Item{KindPersistent, ".foo"}, value: LayerDeny, err: ErrUnreachable})
+	add(layerCase{name: "global/layer/usb/deny-unreachable", item: Item{KindUSBEnumerable, "all"}, value: LayerDeny, err: ErrUnreachable})
+	add(layerCase{name: "global/layer/conditional/deny-refused", start: f("--socket-if=x11:has-wayland"), item: Item{KindSocket, "x11"},
+		value: LayerDeny, err: ErrConditional})
+	add(layerCase{name: "global/layer/conditional/unset-refused", start: f("--socket-if=x11:has-wayland"), item: Item{KindSocket, "x11"},
+		value: LayerUnset, err: ErrConditional})
+	return cases
+}
+
+func TestGoldenGlobalLayer(t *testing.T) {
+	flatpaktest.Skip(t)
+	env := flatpaktest.New(t)
+	compared := 0
+	for _, tc := range layerCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			var start []byte
+			if tc.start != nil {
+				start = env.Override(t, false, "", nil, tc.start...)
+			}
+			plan, err := PlanLayerMode(start, tc.item, tc.value, tc.mode)
+			if tc.err != nil {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("error %v, want %v", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ApplyPlan(start, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []byte
+			if tc.value == LayerUnset {
+				if len(plan.Flags) != 0 || !reflect.DeepEqual(plan.Drops, []Item{tc.item}) {
+					t.Fatalf("plan %+v, want a drop of %v", plan, tc.item)
+				}
+				// Written from scratch, then once more over itself: the
+				// same content, in the layout of a re-saved file (flatpak
+				// moves the groups it rewrites, [Environment] and the bus
+				// policies, behind [Context]), which is what a drop is.
+				want = env.Override(t, false, "", env.Override(t, false, "", nil, tc.ref...), tc.ref...)
+			} else {
+				if !reflect.DeepEqual(plan.Flags, tc.want) || len(plan.Drops) != 0 {
+					t.Fatalf("plan %+v, want flags %q", plan, tc.want)
+				}
+				want = env.Override(t, false, "", start, plan.Flags...)
+			}
+			compared++
+			if string(got) != string(want) {
+				t.Fatalf("differs from flatpak\n--- start\n%s--- flatpak\n%s--- ours\n%s", start, want, got)
+			}
+			c, _, err := ParseMetadata(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lv := LayerValueOf(c, tc.item); lv != tc.value {
+				t.Errorf("LayerValueOf after = %s, want %s", lv, tc.value)
+			}
+		})
+	}
+	t.Logf("compared %d global override files with %s", compared, flatpaktest.Binary)
 }
