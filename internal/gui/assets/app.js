@@ -280,10 +280,13 @@ async function select(key) {
     return;
   }
   renderDetail();
-  if (currentTab() === "disk") loadDisk(true);
+  if (diskShown()) loadDisk(true);
 }
 
 const currentTab = () => (detail && detail.global ? gtab : tab);
+// diskShown: the shown tab draws on the Disk data (an app's Disk tab, or
+// the global Disk and Runtime tabs, which share one GlobalDisk answer).
+const diskShown = () => ["disk", "runtime"].includes(currentTab());
 
 function renderDetail() {
   const d = detail;
@@ -385,8 +388,9 @@ function globalPage(d) {
   let h = `<div class="page"><div class="head">${GLOBAL_TILE("gtile big")}<div class="grow"><h1>${esc(t("全局设置"))}</h1>
     <div class="meta">${esc(t("用户级全局 override, 作用于所有应用; 单个应用的设置优先于此。"))} <code>${esc(d.override_path)}</code></div></div>
     <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("恢复默认"))}</button></div></div>`;
-  h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")]], gtab);
+  h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"]], gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
+  if (gtab === "runtime") return h + runtimeTab() + `</div>`;
   for (const e of d.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
   const sections = permSections(d, true);
   if (d.spawn) sections.push(["spawn", "flatpark-spawn", 0]);
@@ -769,9 +773,9 @@ async function loadDisk(start) {
     disk = { error: String(e.message || e) };
     diskKey = key;
   }
-  if (!detail || detail.key !== key || currentTab() !== "disk") return;
+  if (!detail || detail.key !== key || !diskShown()) return;
   renderDetail();
-  if (disk && disk.running) diskTimer = setTimeout(() => { if (detail && detail.key === key && currentTab() === "disk") loadDisk(false); }, 600);
+  if (disk && disk.running) diskTimer = setTimeout(() => { if (detail && detail.key === key && diskShown()) loadDisk(false); }, 600);
 }
 
 // sizeOf is a measurement in a few words.
@@ -847,11 +851,21 @@ function diskTab(d) {
   return h;
 }
 
-function globalDiskTab() {
+// globalDiskData is the GlobalDisk answer for the global Disk and Runtime
+// tabs: [data, html to show instead (still loading or failed)].
+function globalDiskData() {
   const x = disk && diskKey === "global" ? disk : null;
-  if (!x) return `<div class="pad note">${esc(t("正在读取"))}</div>`;
-  if (x.error) return `<div class="banner err">${esc(x.error)}</div>`;
-  let h = `<div class="btnrow right">${x.running ? `<span class="note"><span class="spin"></span>${esc(t("正在后台统计"))}</span>` : ""}<button class="btn small" data-act="disk-refresh" ${x.running ? "disabled" : ""}>${esc(t("重新计算"))}</button></div>`;
+  if (!x) return [null, `<div class="pad note">${esc(t("正在读取"))}</div>`];
+  if (x.error) return [null, `<div class="banner err">${esc(x.error)}</div>`];
+  return [x, ""];
+}
+
+const refreshRow = (x) => `<div class="btnrow right">${x.running ? `<span class="note"><span class="spin"></span>${esc(t("正在后台统计"))}</span>` : ""}<button class="btn small" data-act="disk-refresh" ${x.running ? "disabled" : ""}>${esc(t("重新计算"))}</button></div>`;
+
+function globalDiskTab() {
+  const [x, wait] = globalDiskData();
+  if (!x) return wait;
+  let h = refreshRow(x);
   let va = `<div class="pad"><div class="kv"><span>${esc(t("总占用"))}</span><span>${sizeOf(x.var_app)} <code class="path">${esc(x.var_app.path)}</code></span></div>`;
   if (x.var_app_error) va += `<div class="note err">${esc(x.var_app_error)}</div>`;
   const sized = (x.apps || []).filter((a) => a.sized && a.installed);
@@ -868,7 +882,15 @@ function globalDiskTab() {
     <div class="ctl"><button class="btn small" data-opendir="${esc(a.path)}">${esc(t("打开"))}</button><button class="btn small danger" data-diskdel="${esc(a.path)}" data-size="${a.sized ? a.size.bytes : ""}" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("删除"))}</button></div></div>`).join("");
   if (x.leftovers.length && !x.management.active) left += `<div class="pad">${mgmtNote(x.management)}</div>`;
   h += card("gdisk-left", esc(t("残留数据")), left, x.leftovers.length ? `<span class="badge mod n">${x.leftovers.length}</span>` : "", false);
+  return h;
+}
 
+// runtimeTab is the global Runtime tab: every runtime, its size and users;
+// the unused ones can be uninstalled in management mode.
+function runtimeTab() {
+  const [x, wait] = globalDiskData();
+  if (!x) return wait;
+  let h = refreshRow(x);
   const rts = (x.runtimes || []).map((r) => `<div class="item"><div class="txt"><div class="label"><code>${esc(r.ref)}</code>
     ${r.unused ? `<span class="badge warn">${esc(t("未使用"))}</span>` : ""}${r.extension_of ? `<span class="badge">${esc(t("扩展"))}</span>` : ""}</div>
     <div class="desc">${esc(r.installation)} · ${esc(r.extension_of ? t("扩展 {0}", r.extension_of) : r.used_by.length ? t("{0} 个应用使用", r.used_by.length) : t("无应用使用"))}</div></div>
@@ -974,7 +996,7 @@ async function setMgmt(on) {
   if (r.error) toast(r.conflict ? t("文件已被外部修改并重新加载, 本次修改未写入。") : r.error, true);
   else toast(on ? t("管理模式已开启, 重启 Parkland 后生效。") : t("管理模式已关闭, 重启 Parkland 后生效。"));
   if (uninst) { uninst.info.management = mgmt; renderUninstall(); }
-  else if (detail && currentTab() === "disk") loadDisk(false);
+  else if (detail && diskShown()) loadDisk(false);
 }
 
 // ---------- delete (Disk tabs, management mode) ----------
@@ -1259,7 +1281,7 @@ async function refocus() {
     renderDetail();
     toast(t("文件已被外部修改, 已重新加载"));
   }
-  if (detail && currentTab() === "disk") loadDisk(true);
+  if (detail && diskShown()) loadDisk(true);
   if (key && key !== "global" && !apps.some((a) => a.key === key)) {
     toast(t("该应用已被卸载"));
     sel = null;
@@ -1306,7 +1328,7 @@ document.addEventListener("click", async (ev) => {
   if (d.tab) {
     if (detail && detail.global) gtab = d.tab; else tab = d.tab;
     renderDetail();
-    if (d.tab === "disk") loadDisk(true);
+    if (diskShown()) loadDisk(true);
     return;
   }
   if (d.fopen !== undefined) { filterOpen = !filterOpen; renderFilters(); renderList(); return; }
