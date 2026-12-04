@@ -16,6 +16,8 @@ type Runtime struct {
 	Dir string
 	// ExtensionOf is the [ExtensionOf] ref of an extension ("" a runtime).
 	ExtensionOf string
+	// Metadata is the deployment's metadata (nil when unreadable).
+	Metadata *keyfile.File
 }
 
 // Ref is id/arch/branch, as an app's runtime= names it.
@@ -57,6 +59,7 @@ func Runtimes(installation string) []Runtime {
 				r := Runtime{ID: id.Name(), Arch: arch.Name(), Branch: br.Name(), Dir: dir}
 				if data, err := os.ReadFile(filepath.Join(dir, "metadata")); err == nil {
 					if kf, err := keyfile.Parse(data); err == nil {
+						r.Metadata = kf
 						r.ExtensionOf, _ = kf.String("ExtensionOf", "ref")
 						r.ExtensionOf = strings.TrimSpace(r.ExtensionOf)
 					}

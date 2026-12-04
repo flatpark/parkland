@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -29,12 +30,27 @@ func put(t *testing.T, root string, files map[string]string) {
 // (enough for listing and measuring).
 func fakeRuntime(t *testing.T, inst, ref, extensionOf string) {
 	t.Helper()
-	parts := strings.Split(ref, "/")
-	dir := filepath.Join(inst, "runtime", parts[0], parts[1], parts[2])
-	meta := "[Runtime]\nname=" + parts[0] + "\n"
+	meta := "[Runtime]\nname=" + strings.Split(ref, "/")[0] + "\n"
 	if extensionOf != "" {
 		meta += "\n[ExtensionOf]\nref=" + extensionOf + "\n"
 	}
+	fakeRuntimeMeta(t, inst, ref, meta)
+}
+
+// fakePlatform deploys a platform runtime with what its real metadata
+// says about other runtimes: its sdk and the GL extension point.
+func fakePlatform(t *testing.T, inst, ref string) {
+	t.Helper()
+	id, rest, _ := strings.Cut(ref, "/")
+	sdk := strings.TrimSuffix(id, ".Platform") + ".Sdk/" + rest
+	fakeRuntimeMeta(t, inst, ref, "[Runtime]\nname="+id+"\nruntime="+ref+"\nsdk="+sdk+"\n\n"+
+		"[Extension org.freedesktop.Platform.GL]\nversions=26.08;26.08-extra;1.4\nversion=1.4\nsubdirectories=true\nno-autodownload=true\n")
+}
+
+func fakeRuntimeMeta(t *testing.T, inst, ref, meta string) {
+	t.Helper()
+	parts := strings.Split(ref, "/")
+	dir := filepath.Join(inst, "runtime", parts[0], parts[1], parts[2])
 	put(t, filepath.Join(dir, "0123abcd"), map[string]string{"deploy": "d", "metadata": meta,
 		"files/lib/libx.so": strings.Repeat("L", 20000)})
 	if err := os.Symlink("0123abcd", filepath.Join(dir, "active")); err != nil {
@@ -54,9 +70,12 @@ func diskFixture(t *testing.T) *fixture {
 		"com.example.LongGone/config/settings": "s",
 	})
 	put(t, f.fp.Home, map[string]string{"Games/save.dat": strings.Repeat("s", 1234)})
-	fakeRuntime(t, f.fp.UserDir, "org.freedesktop.Platform/x86_64/26.08", "")
+	fakePlatform(t, f.fp.UserDir, "org.freedesktop.Platform/x86_64/26.08")
 	fakeRuntime(t, f.fp.UserDir, "org.freedesktop.Platform.GL.default/x86_64/26.08", "runtime/org.freedesktop.Platform/x86_64/26.08")
+	fakeRuntime(t, f.fp.UserDir, "org.freedesktop.Sdk/x86_64/26.08", "")
 	fakeRuntime(t, f.fp.UserDir, "org.example.Old/x86_64/1", "")
+	// An extension no metadata points at: unused, as flatpak counts it.
+	fakeRuntime(t, f.fp.UserDir, "org.example.Lonely/x86_64/1", "runtime/org.example.Old/x86_64/1")
 	return f
 }
 
@@ -222,11 +241,20 @@ func TestGlobalDisk(t *testing.T) {
 		p.State != "done" || p.Size.Bytes < 20000 {
 		t.Errorf("platform %+v", p)
 	}
-	if gl := rts["org.freedesktop.Platform.GL.default/x86_64/26.08"]; gl.Unused || gl.ExtensionOf == "" {
+	if gl := rts["org.freedesktop.Platform.GL.default/x86_64/26.08"]; gl.Unused || gl.ExtensionOf == "" ||
+		!reflect.DeepEqual(gl.Needed, []Need{{Ref: "runtime/org.freedesktop.Platform/x86_64/26.08", Via: "extension", Installation: "user"}}) {
 		t.Errorf("extension %+v", gl)
 	}
-	if old := rts["org.example.Old/x86_64/1"]; !old.Unused {
+	// The platform's sdk= keeps the SDK.
+	if sdk := rts["org.freedesktop.Sdk/x86_64/26.08"]; sdk.Unused || len(sdk.UsedBy) != 0 ||
+		!reflect.DeepEqual(sdk.Needed, []Need{{Ref: "runtime/org.freedesktop.Platform/x86_64/26.08", Via: "sdk", Installation: "user"}}) {
+		t.Errorf("sdk %+v", sdk)
+	}
+	if old := rts["org.example.Old/x86_64/1"]; !old.Unused || old.PinsUnknown || len(old.Needed) != 0 {
 		t.Errorf("unused %+v", old)
+	}
+	if l := rts["org.example.Lonely/x86_64/1"]; !l.Unused {
+		t.Errorf("lonely extension %+v", l)
 	}
 
 	// Opening: only a directory of ~/.var/app.

@@ -72,3 +72,44 @@ func TestHostMatchesFlatpak(t *testing.T) {
 	}
 	t.Logf("%d apps, %d pages compared with flatpak info", len(got), n)
 }
+
+// TestHostUnusedMatchesFlatpak compares the runtimes Parkland calls
+// unused in this machine's user and system installations with what
+// `flatpak uninstall --unused` lists. Nothing is uninstalled: without a
+// terminal flatpak answers no to its own question
+// (flatpak_yes_no_prompt). Skip with FPM_SKIP_HOST=1 or -short.
+func TestHostUnusedMatchesFlatpak(t *testing.T) {
+	if testing.Short() || os.Getenv("FPM_SKIP_HOST") != "" {
+		t.Skip("host comparison skipped")
+	}
+	flatpaktest.Skip(t)
+	p := New(Options{})
+	got := map[string][]string{}
+	n := 0
+	for _, r := range p.runtimes() {
+		if r.PinsUnknown {
+			t.Errorf("%s (%s): pins unknown", r.Ref, r.Installation)
+		}
+		if r.Unused {
+			got[r.Installation] = append(got[r.Installation], r.ID+"//"+r.Branch)
+		}
+		n++
+	}
+	for _, inst := range []string{"user", "system"} {
+		cmd := exec.Command(flatpaktest.Binary, "uninstall", "--"+inst, "--unused")
+		out, _ := cmd.Output()
+		var want []string
+		for _, line := range strings.Split(string(out), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 4 && strings.HasSuffix(f[0], ".") && f[3] == "r" {
+				want = append(want, f[1]+"//"+f[2])
+			}
+		}
+		slices.Sort(want)
+		slices.Sort(got[inst])
+		if !slices.Equal(got[inst], want) {
+			t.Errorf("%s unused differ\nours    %v\nflatpak %v", inst, got[inst], want)
+		}
+	}
+	t.Logf("%d runtimes, unused: %v", n, got)
+}

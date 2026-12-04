@@ -897,19 +897,47 @@ function globalDiskTab() {
   return h;
 }
 
-// runtimeTab is the global Runtime tab: every runtime, its size and users;
-// the unused ones can be uninstalled in management mode.
+// rtWhy says, in a line, what keeps a runtime installed (as
+// `flatpak uninstall --unused` counts it); rtWhyAll lists it all.
+const VIA = { pin: "固定", runtime: "运行于此", sdk: "SDK", extension: "扩展", "extra-data": "extra-data" };
+function rtWhy(r) {
+  if (r.unused) return t("无依赖");
+  if (r.unverified) return t("无依赖; pin 设置未核对");
+  const by = {};
+  for (const n of r.needed || []) (by[n.via] = by[n.via] || []).push(n);
+  const parts = [];
+  if (r.used_by.length) parts.push(t("{0} 个应用使用", r.used_by.length));
+  if (by.sdk) parts.push(t("{0} 项的 SDK", by.sdk.length));
+  if (by.extension) parts.push(t("{0} 项的扩展", by.extension.length));
+  if (by["extra-data"]) parts.push(t("{0} 项的 extra-data 依赖", by["extra-data"].length));
+  if (!parts.length && (r.pins || []).length) parts.push(t("仅因固定而保留"));
+  return parts.join(" · ");
+}
+const rtWhyAll = (r) => (r.needed || []).map((n) => n.via === "pin" ? t("固定: {0}", (r.pins || []).join(", ")) :
+  `${t(VIA[n.via] || n.via)}: ${n.ref.replace(/^(app|runtime)\//, "")}${n.installation && n.installation !== r.installation ? ` (${n.installation})` : ""}`).join("\n");
+
+// runtimeTab is the global Runtime tab: every runtime and extension, its
+// size and what keeps it; in management mode the unused ones can be
+// uninstalled and any can be pinned or unpinned (flatpak pin).
 function runtimeTab() {
   const [x, wait] = globalDiskData();
   if (!x) return wait;
   let h = refreshRow(x);
-  const rts = (x.runtimes || []).map((r) => `<div class="item"><div class="txt"><div class="label"><code>${esc(r.ref)}</code>
-    ${r.unused ? `<span class="badge warn">${esc(t("未使用"))}</span>` : ""}${r.extension_of ? `<span class="badge">${esc(t("扩展"))}</span>` : ""}</div>
-    <div class="desc">${esc(r.installation)} · ${esc(r.extension_of ? t("扩展 {0}", r.extension_of) : r.used_by.length ? t("{0} 个应用使用", r.used_by.length) : t("无应用使用"))}</div></div>
-    <div class="sz">${sizeOf(r)}</div>${r.unused ? `<div class="ctl"><button class="btn small danger" data-rtdel="${esc(r.path)}" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载"))}</button></div>` : ""}</div>`).join("");
+  const act = x.management.active;
+  const rts = (x.runtimes || []).map((r) => {
+    const pinned = (r.pins || []).length > 0;
+    const pinBtn = r.pins_unknown ? "" : `<button class="btn small" data-rtpin="${esc(r.path)}" data-on="${pinned ? "0" : "1"}" ${act ? "" : "disabled"}${offTitle(x.management)}>${esc(pinned ? t("取消固定") : t("固定"))}</button>`;
+    const del = r.unused ? `<button class="btn small danger" data-rtdel="${esc(r.path)}" ${act ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载"))}</button>` : "";
+    return `<div class="item"><div class="txt"><div class="label"><code>${esc(r.ref)}</code>
+    ${r.unused ? `<span class="badge warn">${esc(t("未使用"))}</span>` : ""}${r.unverified ? `<span class="badge">${esc(t("未核对"))}</span>` : ""}${pinned ? `<span class="badge" title="${esc((r.pins || []).join("\n"))}">${esc(t("已固定"))}</span>` : ""}${r.extension_of ? `<span class="badge">${esc(t("扩展"))}</span>` : ""}</div>
+    <div class="desc" title="${esc(rtWhyAll(r))}">${esc(r.installation)} · ${esc(rtWhy(r))}</div></div>
+    <div class="sz">${sizeOf(r)}</div><div class="ctl">${pinBtn}${del}</div></div>`;
+  }).join("");
   const unused = (x.runtimes || []).filter((r) => r.unused);
   let rtFoot = "";
-  if (unused.length) rtFoot = `<div class="pad btnrow"><button class="btn small danger" data-rtdel="*" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载全部未使用的 runtime ({0})", unused.length))}</button>${mgmtNote(x.management)}</div>`;
+  if (unused.length) rtFoot = `<div class="pad btnrow"><button class="btn small danger" data-rtdel="*" ${act ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载全部未使用的 runtime ({0})", unused.length))}</button>${mgmtNote(x.management)}</div>`;
+  if ((x.runtimes || []).some((r) => r.pins_unknown)) rtFoot += `<div class="pad note">${esc(t("沙箱内读不到 pin 设置: 开启管理模式后向宿主 flatpak 查询, 之前无依赖的 runtime 只标「未核对」。"))}</div>`;
+  rtFoot += `<div class="pad note">${esc(t("与 flatpak uninstall --unused 的判定一致: 应用、固定的 runtime 及它们的 runtime、SDK、扩展都算在用。"))}</div>`;
   h += card("gdisk-runtimes", esc(t("Runtime")), (rts || `<div class="pad note">${esc(t("未找到 runtime。"))}</div>`) + rtFoot,
     unused.length ? `<span class="badge mod n">${unused.length}</span>` : "", false);
   return h;
@@ -1043,13 +1071,35 @@ async function removeRuntimes(which) {
   if (!rows.length) return;
   const sys = rows.some((r) => r.installation !== "user");
   const body = `${rows.map((r) => `<div><code>${esc(r.ref)}</code> <span class="note">${esc(r.installation)}${r.state === "done" ? " · " + esc(fmtBytes(r.size.bytes)) : ""}</span></div>`).join("")}
-    <p class="note">${esc(t("没有应用使用这些 runtime; 卸载前还将向宿主 flatpak 确认, 不可见的安装中也无应用使用。"))}</p>${sys ? `<p class="note">${esc(t("系统安装: 宿主将要求管理员认证。"))}</p>` : ""}`;
+    <p class="note">${esc(t("flatpak uninstall --unused 同样会卸载这些 runtime; 卸载前还将向宿主 flatpak 确认它们未被固定, 不可见的安装中也无应用使用。"))}</p>${sys ? `<p class="note">${esc(t("系统安装: 宿主将要求管理员认证。"))}</p>` : ""}`;
   if (!(await ask(rows.length === 1 ? t("卸载 {0}?", rows[0].ref) : t("卸载 {0} 个未使用的 runtime?", rows.length), body, t("卸载")))) return;
   toast(t("正在卸载"));
   let r;
   try { r = await call("RemoveRuntimes", rows.map((x) => x.path)); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
   if (r.ok) toast(t("已卸载。"));
   else showResults(t("卸载失败"), r);
+  loadDisk(true);
+}
+
+// pinRuntime pins a runtime (flatpak pin) or removes the patterns that
+// pin it; a glob that also pins other runtimes is confirmed first.
+async function pinRuntime(path, on) {
+  const all = (disk && disk.runtimes) || [];
+  const r = all.find((x) => x.path === path);
+  if (!r) return;
+  if (!on) {
+    const pats = r.pins || [];
+    const others = all.filter((x) => x !== r && x.installation === r.installation && (x.pins || []).some((p) => pats.includes(p)));
+    if (others.length) {
+      const body = `<p>${esc(t("将删除这些固定规则:"))}</p>${pats.map((p) => `<div><code>${esc(p)}</code></div>`).join("")}
+        <p>${esc(t("它们同时固定了:"))}</p>${others.map((x) => `<div><code>${esc(x.ref)}</code></div>`).join("")}`;
+      if (!(await ask(t("取消固定 {0}?", r.ref), body, t("取消固定")))) return;
+    }
+  }
+  let res;
+  try { res = await call("PinRuntime", path, on); } catch (e) { res = { ok: false, error: String(e.message || e) }; }
+  if (res.ok) toast(on ? t("已固定") : t("已取消固定"));
+  else showResults(on ? t("固定失败") : t("取消固定失败"), res);
   loadDisk(true);
 }
 
@@ -1330,7 +1380,7 @@ async function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-ans],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-rtpin],[data-ans],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
@@ -1364,6 +1414,7 @@ document.addEventListener("click", async (ev) => {
   if (d.mgmt) return setMgmt(d.mgmt === "on");
   if (d.diskdel) return deleteData(d.diskdel, d.cache === "1", d.size);
   if (d.rtdel) return removeRuntimes(d.rtdel);
+  if (d.rtpin) return pinRuntime(d.rtpin, d.on === "1");
   if (d.spawnsuggest !== undefined && detail && detail.spawn && detail.spawn.suggested) return spawnSet({ op: "level", level: detail.spawn.suggested.level });
   if (el.id === "global-btn") return select("global");
   if (el.id === "menu-btn") return openMenu();

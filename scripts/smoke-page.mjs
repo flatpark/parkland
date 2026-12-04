@@ -34,7 +34,8 @@ function el(sel) {
       placeholder: "", title: "",
       addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
       getBoundingClientRect: () => ({ left: 0, bottom: 0 }),
-      showModal() { this.open = true; }, close() { this.open = false; }, focus() {}, open: false,
+      showModal() { this.open = true; }, close() { this.open = false; }, focus() {}, scrollIntoView() {}, open: false,
+      classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
     };
   }
   return els[sel];
@@ -54,6 +55,7 @@ async function fire(type, dataset, extra = {}) {
   await new Promise((r) => setTimeout(r, 10));
 }
 globalThis.window = { addEventListener() {} };
+globalThis.MutationObserver = globalThis.ResizeObserver = class { observe() {} };
 
 let calls = [];
 const Call = {
@@ -89,8 +91,8 @@ const Events = { On: (name, f) => { if (name === "select") selectHandler = f; } 
 
 // app.js imports /wails/runtime.js; load a copy that takes the stubs.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fpm-smoke-"));
-globalThis.__wails = { Call, Events, Clipboard: { SetText: async () => {} } };
-fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events, Clipboard } = globalThis.__wails;\n");
+globalThis.__wails = { Call, Events, Clipboard: { SetText: async () => {} }, Window: { ToggleMaximise() {}, Close() {} } };
+fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events, Clipboard, Window } = globalThis.__wails;\n");
 fs.copyFileSync(path.join(assets, "i18n.js"), path.join(tmp, "i18n.js"));
 fs.writeFileSync(path.join(tmp, "app.js"),
   fs.readFileSync(path.join(assets, "app.js"), "utf8").replace('from "/wails/runtime.js"', 'from "./runtime.js"'));
@@ -118,9 +120,9 @@ for (const key of [...Object.keys(pages), "\u0000intro"]) {
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
   }
   let html = els["#main"].innerHTML;
-  // The other tabs (Disk, About; the global page has Disk), then back.
+  // The other tabs (Disk, About; the global page has Disk and Runtime), then back.
   if (pages[key]) {
-    for (const tabId of pages[key].global ? ["disk"] : ["disk", "about"]) {
+    for (const tabId of pages[key].global ? ["disk", "runtime"] : ["disk", "about"]) {
       await fire("click", { tab: tabId });
       const h = els["#main"].innerHTML;
       if (!h.includes(`aria-selected="true">`)) { bad++; console.log("BAD tab", key, tabId); }
