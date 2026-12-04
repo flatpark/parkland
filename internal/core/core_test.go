@@ -529,6 +529,25 @@ apps:
 	}
 }
 
+// The global flatpark-spawn tab knows whether the extension is deployed.
+func TestSpawnInstalled(t *testing.T) {
+	f := newFixture(t)
+	g, _ := f.p.Detail(GlobalKey)
+	if g.Spawn == nil || g.Spawn.Installed {
+		t.Fatalf("no extension, installed: %+v", g.Spawn)
+	}
+	// Only a deployed branch (active/) counts.
+	base := filepath.Join(f.fp.UserDir, "runtime", SpawnExtension, "x86_64", "1")
+	os.MkdirAll(base, 0o755)
+	if g, _ = f.p.Detail(GlobalKey); g.Spawn.Installed {
+		t.Error("branch without active/ counts as installed")
+	}
+	os.MkdirAll(filepath.Join(base, "active"), 0o755)
+	if g, _ = f.p.Detail(GlobalKey); !g.Spawn.Installed {
+		t.Error("deployed extension not seen")
+	}
+}
+
 func TestSplitCommand(t *testing.T) {
 	for in, want := range map[string][]string{
 		"git status":            {"git", "status"},

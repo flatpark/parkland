@@ -8,6 +8,8 @@ GOFMT ?= gofmt
 #                       and WebKitGTK 6 -dev packages, so the host needs none
 #   make flatpak        dist/ packaged as the local Flatpak org.flatpark.Parkland
 #                       and installed for this user (--reinstall)
+#   make swap           make gui, then the installed (user) Parkland's binary
+#                       replaced by dist/'s in place; make unswap puts it back
 #   make shots          screenshots of the page in .cache/shots/, rendered by
 #                       WebKitGTK in podman on a virtual X server (no window
 #                       on the desktop), from --dump output
@@ -39,7 +41,7 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: all build test lint gui gui-host image flatpak shots clean
+.PHONY: all build test lint gui gui-host image flatpak swap unswap shots clean
 
 all: lint test build
 
@@ -83,6 +85,24 @@ flatpak: gui
 	flatpak run org.flatpak.Builder --force-clean --disable-rofiles-fuse --repo=.cache/repo .cache/flatpak-build $(MANIFEST)
 	flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo .cache/repo .cache/$(APP_ID).flatpak $(APP_ID)
 	flatpak install --user -y --noninteractive --reinstall --bundle .cache/$(APP_ID).flatpak
+
+# Quick look at a change in the installed app (user installation, from any
+# remote): the binary is extra-data (files/extra/, written by apply_extra,
+# not hard links into the ostree repo), so it can be replaced in place,
+# copied next to it and renamed over it. The first swap keeps the installed
+# one as .orig; unswap restores it. The next flatpak update or reinstall
+# puts the released binary back anyway.
+EXTRA = $$(flatpak info --user --show-location $(APP_ID))/files/extra
+swap: gui
+	@d="$(EXTRA)"; test -f "$$d/$(APP_ID)" || { echo "$(APP_ID) is not installed for this user"; exit 1; }; \
+	if flatpak ps --columns=application | grep -qx '$(APP_ID)'; then echo "$(APP_ID) is running: close it first"; exit 1; fi; \
+	[ -e "$$d/$(APP_ID).orig" ] || cp -a "$$d/$(APP_ID)" "$$d/$(APP_ID).orig"; \
+	install -m755 $(BIN) "$$d/.$(APP_ID).new" && mv -f "$$d/.$(APP_ID).new" "$$d/$(APP_ID)" && \
+	echo "swapped: $$d/$(APP_ID) ($(VERSION))"
+
+unswap:
+	@d="$(EXTRA)"; test -f "$$d/$(APP_ID).orig" || { echo "nothing to restore"; exit 1; }; \
+	mv -f "$$d/$(APP_ID).orig" "$$d/$(APP_ID)" && echo "restored: $$d/$(APP_ID)"
 
 # The page with a stand-in for the Wails runtime that answers from --dump
 # output (scripts/shots/runtime.js); this machine's apps are read, never
