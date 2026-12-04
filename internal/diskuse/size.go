@@ -51,6 +51,9 @@ type Options struct {
 	// Progress, when set, receives the running total now and then (from
 	// the measuring goroutines; keep it short).
 	Progress func(Size)
+	// Via, when set, measures instead of Measure (a Runner calls it): for a
+	// path this process cannot read, measured on the host.
+	Via func(ctx context.Context, path string, o Options) (Result, error)
 }
 
 // Result is a measurement.

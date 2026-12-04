@@ -11,7 +11,7 @@ build-options:
   no-debuginfo: true
 # The default profile: what Flatseal has, plus read-only views for the Disk
 # and About tabs, without org.freedesktop.Flatpak. The management profile
-# (uninstalling) is not granted here: the user turns it on in the app, which
+# (uninstalling, deleting) is not granted here: the user turns it on in the app, which
 # writes --talk-name=org.freedesktop.Flatpak into its own user override.
 finish-args:
   - --share=ipc

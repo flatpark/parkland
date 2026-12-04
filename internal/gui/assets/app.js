@@ -746,7 +746,14 @@ function sizeOf(m) {
 }
 
 const MODE = { ro: "只读", rw: "读写", create: "可创建" };
-const mgmtNote = () => `<span class="note">${esc(t("需要管理档"))}</span>`;
+// mgmtNote is what a Disk tab says by its delete actions while the
+// management profile is not active ("" when it is).
+function mgmtNote(m) {
+  if (!m || m.active) return "";
+  if (m.requested) return `<span class="note warn">${esc(t("管理档已开启, 重启 Parkland 后生效。"))}</span>`;
+  return `<span class="note">${esc(t("需要管理档"))}</span> <button class="btn small" data-menu="mgmt-on">${esc(t("开启管理档"))}</button>`;
+}
+const offTitle = (m) => (m && m.active ? "" : ` title="${esc(t("需要管理档"))}"`);
 
 function bars(items, total) {
   const max = Math.max(1, ...items.map((x) => x.bytes));
@@ -776,8 +783,10 @@ function diskTab(d) {
   else {
     data = `<div class="pad"><div class="kv"><span>${esc(t("总大小"))}</span><span>${sizeOf(x.data)} <code class="path">${esc(x.data.path)}</code></span></div>`;
     if (x.data.state === "done" && (x.data.children || []).length) data += bars(x.data.children.slice(0, 12).map((c) => ({ label: c.name, bytes: c.size.bytes })));
+    const m = x.management, off = !m.active || x.self ? "disabled" : "";
+    const cache = (x.data.children || []).find((c) => c.name === "cache");
     data += `<div class="btnrow"><button class="btn small" data-opendir="${esc(x.data.path)}">${esc(t("打开"))}</button>
-      <button class="btn small" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("清空缓存"))}</button><button class="btn small danger" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("删除数据"))}</button>${mgmtNote()}</div></div>`;
+      <button class="btn small" data-diskdel="${esc(x.data.path)}" data-cache="1" data-size="${cache ? cache.size.bytes : ""}" ${off}${offTitle(m)}>${esc(t("清空缓存"))}</button><button class="btn small danger" data-diskdel="${esc(x.data.path)}" data-size="${x.data.state === "done" ? x.data.size.bytes : ""}" ${off}${offTitle(m)}>${esc(t("删除数据"))}</button>${x.self ? `<span class="note">${esc(t("Parkland 不删除自己的数据"))}</span>` : mgmtNote(m)}</div></div>`;
   }
   h += card("disk-data", esc(t("数据目录")), data, "", false);
 
@@ -789,8 +798,9 @@ function diskTab(d) {
     let size;
     if (r.host) size = `<span class="note">${esc(t("只列不算"))}</span>`;
     else if (r.unset) size = `<span class="note">${esc(t("这个目录没有设置, flatpak 不共享"))}</span>`;
-    else if (!r.readable) size = `<span class="note" title="${esc(t("Parkland 自己读不到这个路径"))}">${esc(t("需要管理档才能统计"))}</span>`;
     else if (r.measure) size = sizeOf(r.measure);
+    else if (!r.readable && !x.management.active) size = `<span class="note" title="${esc(t("Parkland 自己读不到这个路径"))}">${esc(t("需要管理档才能统计"))}</span>`;
+    else if (!r.readable) size = `<button class="btn small" data-measure="${esc(r.path)}" title="${esc(t("Parkland 自己读不到这个路径, 在宿主上用 du 统计"))}">${esc(t("计算"))}</button>`;
     else size = `<button class="btn small" data-measure="${esc(r.path)}">${esc(t("计算"))}</button>`;
     return `<div class="item"><div class="txt"><div class="label"><code>${esc(r.display)}</code><span class="badge mode">${esc(t(MODE[r.mode] || r.mode))}</span>${provBadges(r.prov, false)}</div>
       ${r.path ? `<div class="desc"><code class="path">${esc(r.path)}</code>${r.guessed ? ` <span class="badge warn">${esc(t("推测"))}</span>` : ""}</div>` : ""}</div><div class="sz">${size}</div></div>`;
@@ -817,16 +827,19 @@ function globalDiskTab() {
   left += (x.leftovers || []).map((a) => `<div class="item"><div class="txt"><div class="label"><code>${esc(a.id)}</code></div>
     <div class="desc">${esc(t("最后修改: {0}", fmtDate(a.modified)))}</div></div>
     <div class="sz">${a.sized ? `<b>${esc(fmtBytes(a.size.bytes))}</b>` : sizeOf(x.var_app)}</div>
-    <div class="ctl"><button class="btn small" data-opendir="${esc(a.path)}">${esc(t("打开"))}</button><button class="btn small danger" disabled title="${esc(t("需要管理档 (下一版)"))}">${esc(t("删除"))}</button></div></div>`).join("");
-  if (x.leftovers.length) left += `<div class="pad">${mgmtNote()}</div>`;
+    <div class="ctl"><button class="btn small" data-opendir="${esc(a.path)}">${esc(t("打开"))}</button><button class="btn small danger" data-diskdel="${esc(a.path)}" data-size="${a.sized ? a.size.bytes : ""}" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("删除"))}</button></div></div>`).join("");
+  if (x.leftovers.length && !x.management.active) left += `<div class="pad">${mgmtNote(x.management)}</div>`;
   h += card("gdisk-left", esc(t("残留数据")), left, x.leftovers.length ? `<span class="badge mod n">${x.leftovers.length}</span>` : "", false);
 
   const rts = (x.runtimes || []).map((r) => `<div class="item"><div class="txt"><div class="label"><code>${esc(r.ref)}</code>
     ${r.unused ? `<span class="badge warn">${esc(t("未使用"))}</span>` : ""}${r.extension_of ? `<span class="badge">${esc(t("扩展"))}</span>` : ""}</div>
     <div class="desc">${esc(r.installation)} · ${esc(r.extension_of ? t("扩展 {0}", r.extension_of) : r.used_by.length ? t("{0} 个应用在用", r.used_by.length) : t("没有应用在用"))}</div></div>
-    <div class="sz">${sizeOf(r)}</div></div>`).join("");
-  h += card("gdisk-runtimes", esc(t("Runtime")), (rts || `<div class="pad note">${esc(t("没有找到 runtime。"))}</div>`) +
-    `<div class="pad">${mgmtNote()} <span class="note">${esc(t("(删除未使用的 runtime)"))}</span></div>`, "", false);
+    <div class="sz">${sizeOf(r)}</div>${r.unused ? `<div class="ctl"><button class="btn small danger" data-rtdel="${esc(r.path)}" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载"))}</button></div>` : ""}</div>`).join("");
+  const unused = (x.runtimes || []).filter((r) => r.unused);
+  let rtFoot = "";
+  if (unused.length) rtFoot = `<div class="pad btnrow"><button class="btn small danger" data-rtdel="*" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("卸载全部未使用的 runtime ({0})", unused.length))}</button>${mgmtNote(x.management)}</div>`;
+  h += card("gdisk-runtimes", esc(t("Runtime")), (rts || `<div class="pad note">${esc(t("没有找到 runtime。"))}</div>`) + rtFoot,
+    unused.length ? `<span class="badge mod n">${unused.length}</span>` : "", false);
   return h;
 }
 
@@ -923,6 +936,49 @@ async function setMgmt(on) {
   if (r.error) toast(r.conflict ? t("文件已在外部修改, 已按磁盘重新读取, 这次修改没有写入。") : r.error, true);
   else toast(on ? t("管理档已开启, 重启 Parkland 后生效。") : t("管理档已关闭, 重启 Parkland 后生效。"));
   if (uninst) { uninst.info.management = mgmt; renderUninstall(); }
+  else if (detail && currentTab() === "disk") loadDisk(false);
+}
+
+// ---------- delete (Disk tabs, management profile) ----------
+
+// showResults shows what host commands printed when one failed.
+function showResults(title, rep) {
+  const d = $("#dlg");
+  const out = (rep.results || []).map((r) => `<pre class="output">${esc("$ " + (r.command || []).join(" ") + "\n" + (r.output || ""))}</pre>`).join("");
+  d.innerHTML = `<h2>${esc(title)}</h2><div class="banner err">${esc(rep.error || "")}</div>${out}<div class="row"><button class="btn primary" data-ans="ok">${esc(t("关闭"))}</button></div>`;
+  d.querySelector('[data-ans="ok"]').onclick = () => d.close();
+  d.oncancel = null;
+  d.showModal();
+}
+
+async function deleteData(path, cacheOnly, size) {
+  const id = path.split("/").pop();
+  const sz = size !== "" && size !== undefined ? ` <b class="err">${esc(fmtBytes(Number(size)))}</b>` : "";
+  const body = cacheOnly
+    ? `<p><code class="path">${esc(path + "/cache")}</code>${sz}</p><p class="note">${esc(t("缓存删除后, 应用下次启动时会重新生成。如果它正在运行, 先退出它。"))}</p>`
+    : `<p><code class="path">${esc(path)}</code>${sz}</p><p class="note warn">${esc(t("数据删除后无法恢复: 设置、登录状态、本地文件都会丢失。"))}</p><p class="note">${esc(t("如果它正在运行, 先退出它。"))}</p>`;
+  if (!(await ask(cacheOnly ? t("清空 {0} 的缓存?", id) : t("删除 {0} 的数据?", id), body, cacheOnly ? t("清空缓存") : t("删除数据")))) return;
+  let r;
+  try { r = await call("DeleteData", path, cacheOnly); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  if (r.ok) toast(cacheOnly ? t("已清空缓存") : t("已删除数据"));
+  else showResults(cacheOnly ? t("清空缓存失败") : t("删除数据失败"), r);
+  loadDisk(true);
+}
+
+async function removeRuntimes(which) {
+  const all = (disk && disk.runtimes) || [];
+  const rows = which === "*" ? all.filter((r) => r.unused) : all.filter((r) => r.path === which);
+  if (!rows.length) return;
+  const sys = rows.some((r) => r.installation !== "user");
+  const body = `${rows.map((r) => `<div><code>${esc(r.ref)}</code> <span class="note">${esc(r.installation)}${r.state === "done" ? " · " + esc(fmtBytes(r.size.bytes)) : ""}</span></div>`).join("")}
+    <p class="note">${esc(t("没有应用在用这些 runtime; 卸载前还会问一次宿主的 flatpak, 确认看不到的安装里也没有应用在用。"))}</p>${sys ? `<p class="note">${esc(t("系统安装: 宿主会弹出管理员认证。"))}</p>` : ""}`;
+  if (!(await ask(rows.length === 1 ? t("卸载 {0}?", rows[0].ref) : t("卸载 {0} 个未使用的 runtime?", rows.length), body, t("卸载")))) return;
+  toast(t("正在卸载"));
+  let r;
+  try { r = await call("RemoveRuntimes", rows.map((x) => x.path)); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  if (r.ok) toast(t("已卸载。"));
+  else showResults(t("卸载失败"), r);
+  loadDisk(true);
 }
 
 // ---------- intro ----------
@@ -1194,7 +1250,7 @@ async function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-copy],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-ans],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-copy],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-ans],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
@@ -1230,6 +1286,8 @@ document.addEventListener("click", async (ev) => {
   }
   if (d.diskapp) { tab = "disk"; return select(d.diskapp); }
   if (d.mgmt) return setMgmt(d.mgmt === "on");
+  if (d.diskdel) return deleteData(d.diskdel, d.cache === "1", d.size);
+  if (d.rtdel) return removeRuntimes(d.rtdel);
   if (d.spawnsuggest !== undefined && detail && detail.spawn && detail.spawn.suggested) return spawnSet({ op: "level", level: detail.spawn.suggested.level });
   if (el.id === "global-btn") return select("global");
   if (el.id === "menu-btn") return openMenu();
@@ -1237,7 +1295,7 @@ document.addEventListener("click", async (ev) => {
   if (d.menu === "global") return select("global");
   if (d.menu === "mgmt-off") return setMgmt(false);
   if (d.menu === "mgmt-on") {
-    if (await ask(t("开启管理档?"), `<p>${esc(t("管理档给 Parkland 加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</p><p>${esc(t("现在用于卸载应用; 重启 Parkland 后生效, 随时可以在这个菜单里关掉。"))}</p>`, t("开启管理档"))) return setMgmt(true);
+    if (await ask(t("开启管理档?"), `<p>${esc(t("管理档给 Parkland 加上 --talk-name=org.freedesktop.Flatpak, 写在它自己的 override 里。开启后本应用能在宿主上执行命令。"))}</p><p>${esc(t("用于卸载应用、删除数据和残留、卸载未使用的 runtime; 重启 Parkland 后生效, 随时可以在这个菜单里关掉。"))}</p>`, t("开启管理档"))) return setMgmt(true);
     return;
   }
   if (d.menu === "rescan") { await refocus(); if (sel && sel !== INTRO) select(sel); return; }
