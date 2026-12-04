@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/flatpark/parkland/internal/gui"
+	"github.com/flatpark/parkland/internal/portal"
 )
 
 // runGUI opens the window on app's page (an app id, "global" or "").
@@ -49,6 +50,7 @@ func runGUI(app string) error {
 		},
 	})
 	svc.OpenURL = a.Browser.OpenURL
+	svc.OpenDirectory = func(p string) error { return portal.OpenDirectory("", p, activationToken()) }
 	win = a.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     title,
 		Width:     1120,

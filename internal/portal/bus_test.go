@@ -248,47 +248,122 @@ func realStore(t *testing.T, addr string) string {
 }
 
 // fakeOpenURI records OpenFile calls: the directory the descriptor
-// names, and whether it was opened read-only. It has no OpenDirectory,
-// which would show the parent directory instead.
+// names, whether it was opened read-only, and the activation token. It
+// has no OpenDirectory, which would show the parent directory instead.
 type fakeOpenURI struct {
-	mu   sync.Mutex
-	dirs []string
-	ro   []bool
+	mu     sync.Mutex
+	dirs   []string
+	ro     []bool
+	tokens []string
 }
 
 func (f *fakeOpenURI) OpenFile(parent string, fd dbus.UnixFD, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
 	path, _ := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd))
 	fl, _, _ := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
 	syscall.Close(int(fd))
+	tok := "<none>"
+	if v, ok := opts["activation_token"]; ok {
+		tok, _ = v.Value().(string)
+	}
 	f.mu.Lock()
 	f.dirs = append(f.dirs, path)
 	f.ro = append(f.ro, int(fl)&syscall.O_ACCMODE == syscall.O_RDONLY)
+	f.tokens = append(f.tokens, tok)
 	f.mu.Unlock()
 	return "/org/freedesktop/portal/desktop/request/1_1/t", nil
 }
 
-func TestOpenDirectory(t *testing.T) {
+// fakeFileManager records ShowFolders calls; fail makes them fail.
+type fakeFileManager struct {
+	mu    sync.Mutex
+	calls [][2]string // uri, startup id
+	fail  bool
+}
+
+func (f *fakeFileManager) ShowFolders(uris []string, startup string) *dbus.Error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range uris {
+		f.calls = append(f.calls, [2]string{u, startup})
+	}
+	if f.fail {
+		return dbus.MakeFailedError(fmt.Errorf("no window"))
+	}
+	return nil
+}
+
+// openBus is a private bus with the fake portal on it, and the fake file
+// manager when fm is not nil.
+func openBus(t *testing.T, fm *fakeFileManager) (string, *fakeOpenURI) {
+	t.Helper()
 	addr := privateBus(t)
 	conn, err := dbus.Connect(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() { conn.Close() })
 	f := &fakeOpenURI{}
 	if err := conn.Export(f, DesktopPath, OpenURIIface); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := conn.RequestName(DesktopBusName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.RequestNameReplyPrimaryOwner {
-		t.Fatalf("name: %v %v", r, err)
+	names := []string{DesktopBusName}
+	if fm != nil {
+		if err := conn.Export(fm, FileManagerPath, FileManagerBusName); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, FileManagerBusName)
 	}
+	for _, n := range names {
+		if r, err := conn.RequestName(n, dbus.NameFlagDoNotQueue); err != nil || r != dbus.RequestNameReplyPrimaryOwner {
+			t.Fatalf("name %s: %v %v", n, r, err)
+		}
+	}
+	return addr, f
+}
+
+// Without a file manager on the bus: the portal's OpenFile, read-only,
+// with the token when there is one and no activation_token without.
+func TestOpenDirectoryPortal(t *testing.T) {
+	addr, f := openBus(t, nil)
 	dir := t.TempDir()
-	if err := OpenDirectory(addr, dir); err != nil {
+	if err := OpenDirectory(addr, dir, "tok-1"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.dirs) != 1 || f.dirs[0] != dir || !f.ro[0] {
-		t.Errorf("calls %v read-only %v", f.dirs, f.ro)
+	if err := OpenDirectory(addr, dir, ""); err != nil {
+		t.Fatal(err)
 	}
-	if err := OpenDirectory(addr, filepath.Join(dir, "none")); err == nil {
+	if len(f.dirs) != 2 || f.dirs[0] != dir || !f.ro[0] || f.tokens[0] != "tok-1" || f.tokens[1] != "<none>" {
+		t.Errorf("calls %v read-only %v tokens %v", f.dirs, f.ro, f.tokens)
+	}
+	if err := OpenDirectory(addr, filepath.Join(dir, "none"), ""); err == nil {
 		t.Error("missing directory")
+	}
+}
+
+// With a file manager: ShowFolders on the directory itself with the
+// token, and the portal untouched; when ShowFolders fails, the portal.
+func TestOpenDirectoryFileManager(t *testing.T) {
+	fm := &fakeFileManager{}
+	addr, f := openBus(t, fm)
+	dir := filepath.Join(t.TempDir(), "org.example.A b")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := OpenDirectory(addr, dir, "tok-2"); err != nil {
+		t.Fatal(err)
+	}
+	want := [2]string{"file://" + strings.ReplaceAll(dir, " ", "%20"), "tok-2"}
+	if len(fm.calls) != 1 || fm.calls[0] != want || len(f.dirs) != 0 {
+		t.Errorf("file manager %v (want %v), portal %v", fm.calls, want, f.dirs)
+	}
+	if err := OpenDirectory(addr, filepath.Join(dir, "none"), ""); err == nil || len(fm.calls) != 1 {
+		t.Errorf("missing directory: %v, file manager %v", err, fm.calls)
+	}
+	fm.fail = true
+	if err := OpenDirectory(addr, dir, "tok-3"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.dirs) != 1 || f.dirs[0] != dir || f.tokens[0] != "tok-3" {
+		t.Errorf("fallback: portal %v tokens %v", f.dirs, f.tokens)
 	}
 }
