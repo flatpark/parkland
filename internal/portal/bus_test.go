@@ -247,15 +247,16 @@ func realStore(t *testing.T, addr string) string {
 	return data
 }
 
-// fakeOpenURI records OpenDirectory calls: the directory the descriptor
-// names, and whether it was opened read-only.
+// fakeOpenURI records OpenFile calls: the directory the descriptor
+// names, and whether it was opened read-only. It has no OpenDirectory,
+// which would show the parent directory instead.
 type fakeOpenURI struct {
 	mu   sync.Mutex
 	dirs []string
 	ro   []bool
 }
 
-func (f *fakeOpenURI) OpenDirectory(parent string, fd dbus.UnixFD, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
+func (f *fakeOpenURI) OpenFile(parent string, fd dbus.UnixFD, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
 	path, _ := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd))
 	fl, _, _ := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
 	syscall.Close(int(fd))
