@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/flatpark/parkland/internal/gui"
 )
@@ -55,6 +56,10 @@ func runGUI(app string) error {
 		MinWidth:  760,
 		MinHeight: 480,
 		URL:       "/",
+	})
+	// The page's top rows are the title bar (titlebar.go).
+	a.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		plainTitlebar(win)
 	})
 	return a.Run()
 }
