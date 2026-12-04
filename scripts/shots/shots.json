@@ -21,5 +21,10 @@
   {"name": "portals-zh", "start": "user/app.zen_browser.zen", "js": "document.getElementById('sec-portals').scrollIntoView()"},
   {"name": "global-zh", "start": "global"},
   {"name": "spawn-global-zh", "data": "fixture", "start": "global", "js": "document.getElementById('sec-spawn').scrollIntoView()"},
-  {"name": "intro-zh", "start": "intro"}
+  {"name": "intro-zh", "start": "intro"},
+  {"name": "gdeny-global-zh", "data": "gdeny", "start": "global"},
+  {"name": "gdeny-ask-zh", "data": "gdeny", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click()"},
+  {"name": "gdeny-ask-en", "data": "gdeny", "lang": "en", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click()"},
+  {"name": "gdeny-app-zh", "data": "gdeny", "start": "system/org.example.Sys"},
+  {"name": "gdeny-undo-zh", "data": "gdeny", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click(); setTimeout(() => document.querySelector('[data-ans=yes]').click(), 300)"}
 ]

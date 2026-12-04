@@ -44,6 +44,13 @@ const handlers = {
       sandbox_has: false, host_has: true, asked_host: true };
   },
   async SetOption(key) { return { detail: await page(key) }; },
+  // Global deny: the question answers from preview.json (the gdeny set);
+  // a change answers with the page as it is.
+  async PreviewGlobal() { return { preview: await json(base + "preview.json") }; },
+  async UndoGlobal() { return { detail: await page("global") }; },
+  async ClearGlobalDenies() { return { detail: await page("global") }; },
+  async RecoverGlobal() { return { detail: await page("global") }; },
+  async ExemptFromGlobal(key) { return { detail: await page(key) }; },
   // The Disk tabs: the measurements --dump made.
   async AppDisk(key) { return (await dump(key)).disk; },
   async GlobalDisk() { return (await dump("global")).disk; },

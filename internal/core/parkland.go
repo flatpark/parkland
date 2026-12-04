@@ -84,6 +84,12 @@ type Parkland struct {
 	problems []string
 	remotes  map[string]map[string]string // installation path → remote → url
 	seen     map[string]string            // watched file → fingerprint
+	// undo is what the last global layer edit's files were (global.go).
+	undo []fileSnap
+
+	// writeFile writes an override file (perms.WriteOverride; tests make
+	// it fail).
+	writeFile func(path string, data []byte) error
 }
 
 // New makes a Parkland and lists the apps.
@@ -102,7 +108,8 @@ func New(o Options) *Parkland {
 		o.Spawn = &p
 	}
 	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
-		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo}
+		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
+		writeFile: perms.WriteOverride}
 	if p.selfInfo == "" {
 		p.selfInfo = installs.SandboxInfoPath
 	}
@@ -252,6 +259,13 @@ type AppRow struct {
 	// Warnings are short codes the list marks with ⚠ (see warning texts
 	// in the GUI): spawn-talk-name, spawn-config, override-error.
 	Warnings []string `json:"warnings,omitempty"`
+	// SpawnTalkReason says why spawn-talk-name's talk-name is missing:
+	// global-denied-talk (the user global override takes it away), or ""
+	// (the app does not have it).
+	SpawnTalkReason string `json:"spawn_talk_reason,omitempty"`
+	// GlobalDenied: the user global override takes something away from
+	// the app (Detail.GlobalDenied says what).
+	GlobalDenied bool `json:"global_denied,omitempty"`
 }
 
 func instKey(in installs.Installation) string {
@@ -316,8 +330,11 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 		r.SpawnActive = talk && eff.Level != spawnconf.Off
 		if talkMismatch(eff, talk) {
 			r.Warnings = append(r.Warnings, "spawn-talk-name")
+			r.SpawnTalkReason = spawnTalkReason(st, talk)
 		}
 	}
+	denied, _, _ := globalDenied(st)
+	r.GlobalDenied = len(denied) > 0
 	return r
 }
 

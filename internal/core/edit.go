@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/perms"
 )
 
@@ -33,6 +34,12 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 		d.Errors = append(d.Errors, err.Error())
 	}
 	d.SystemOverride = st.Layers[perms.LayerSystemApp].Exists || st.Layers[perms.LayerSystemGlobal].Exists
+	if denied, without, with := globalDenied(st); len(denied) > 0 {
+		for _, c := range denied {
+			d.GlobalDenied = append(d.GlobalDenied, itemRef(c.Item))
+		}
+		d.GlobalHints = consequences(without, with)
+	}
 	d.Portals = p.portalPanel(a.ID)
 	if a.HasExtension(SpawnExtension) {
 		d.Spawn = p.spawnPanel(a, st, cfg)
@@ -57,6 +64,9 @@ func (p *Parkland) globalDetail() *Detail {
 	for _, err := range st.Errors() {
 		d.Errors = append(d.Errors, err.Error())
 	}
+	global := st.Layers[perms.LayerUserApp].Context
+	markLayers(d.Groups, global)
+	d.Summary = p.globalSummary(global)
 	sys := &SystemGlobal{Path: perms.OverridePaths{UserDir: p.paths.SystemDir}.UserAppOverridePath("")}
 	ss := perms.LoadGlobalStack(perms.OverridePaths{UserDir: p.paths.SystemDir})
 	l := ss.Layers[perms.LayerUserApp]
@@ -78,6 +88,11 @@ type Edit struct {
 	// policy), revert (drop the override's entry for Name), revoke (take
 	// a lower layer's grant of Name away), add (Value as typed, with
 	// Policy for bus names and environment variables).
+	//
+	// layer (the global page only): Value allow, deny or unset puts the
+	// entry (a switch, or the list item Name) in that state in the global
+	// override itself; Policy is allow's mode (ro, rw, create; talk, own),
+	// see layerEdit.
 	Op     string `json:"op"`
 	Entry  string `json:"entry"` // catalogue id
 	Name   string `json:"name,omitempty"`
@@ -86,6 +101,9 @@ type Edit struct {
 	Policy string `json:"policy,omitempty"`
 	// Revision is Detail.Revision of the page the edit was made on.
 	Revision string `json:"revision"`
+	// Keep (layer deny only) are app row keys to exempt: their own user
+	// override keeps what the deny would take away.
+	Keep []string `json:"keep,omitempty"`
 }
 
 // ErrConflict means the override changed on disk since the page was
@@ -117,6 +135,12 @@ func (p *Parkland) target(key string) (*perms.Stack, string, error) {
 // does) and returns the page read back from disk, so knock-on changes
 // (x11 and fallback-x11, host:reset) show.
 func (p *Parkland) Apply(key string, e Edit) (*Detail, error) {
+	if e.Op == "layer" {
+		if key != GlobalKey {
+			return nil, errors.New("layer edits are for the global page")
+		}
+		return p.applyLayer(e)
+	}
 	st, path, err := p.target(key)
 	if err != nil {
 		return nil, err
@@ -151,16 +175,40 @@ func (p *Parkland) Apply(key string, e Edit) (*Detail, error) {
 	return p.Detail(key)
 }
 
-// Reset is "restore defaults": the user override is deleted.
+// Reset is "restore defaults": the user override is deleted. On
+// Parkland's own page, what the user global override takes away from it
+// is then written back (Detail.SelfKept), so it cannot lock itself out.
 func (p *Parkland) Reset(key string) (*Detail, error) {
 	_, path, err := p.target(key)
 	if err != nil {
 		return nil, err
 	}
+	var self *installs.App
+	if key != GlobalKey {
+		if a, err := p.find(key); err == nil && a.ID == SelfID {
+			self = a
+		}
+	}
+	var snap fileSnap
+	if self != nil {
+		if snap, err = selfOverrideSnap(path); err != nil {
+			return nil, err
+		}
+	}
 	if err := perms.ResetOverride(path); err != nil {
 		return nil, err
 	}
-	return p.Detail(key)
+	var kept []ItemRef
+	if self != nil {
+		if kept, err = p.keepSelf(self, snap); err != nil {
+			return nil, err
+		}
+	}
+	d, err := p.Detail(key)
+	if d != nil {
+		d.SelfKept = kept
+	}
+	return d, err
 }
 
 func explain(err error) error {

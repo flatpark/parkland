@@ -43,6 +43,16 @@ type Detail struct {
 	// System is the global page's read-only system-level global override
 	// (it applies to system-wide installed apps only).
 	System *SystemGlobal `json:"system,omitempty"`
+	// Summary is the global page's overview of its deny entries.
+	Summary *GlobalSummary `json:"summary,omitempty"`
+	// GlobalDenied (an app's page) are the items the user global override
+	// takes away from the app (in effect without it, not with it), with
+	// GlobalHints, the consequence codes of AppImpact.Hints.
+	GlobalDenied []ItemRef `json:"global_denied,omitempty"`
+	GlobalHints  []string  `json:"global_hints,omitempty"`
+	// SelfKept (Parkland's own page, after Reset) are the items written
+	// back into its override because the global override takes them away.
+	SelfKept []ItemRef `json:"self_kept,omitempty"`
 }
 
 // SystemGlobal is the system-level global override, read-only.
@@ -82,6 +92,9 @@ type Row struct {
 	// ReadOnly with the reason's code: conditional, global-system,
 	// unsupported.
 	ReadOnly string `json:"read_only,omitempty"`
+	// Layer (the global page) is what the global override file itself
+	// says: allow, deny, conditional, or "" (no entry).
+	Layer string `json:"layer,omitempty"`
 	// Lists.
 	Values []Value `json:"values,omitempty"`
 	// Add: the list takes new values (with Modes or Policies to choose).
@@ -119,6 +132,8 @@ type Value struct {
 	ReadOnly string `json:"read_only,omitempty"`
 	// Mode is editable (filesystem modes, bus policies).
 	Editable bool `json:"editable,omitempty"`
+	// Layer: as Row.Layer.
+	Layer string `json:"layer,omitempty"`
 }
 
 // fsToggles are the filesystem entries shown as switches.
