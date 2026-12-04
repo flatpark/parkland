@@ -226,7 +226,7 @@ func TestAbout(t *testing.T) {
 	a := d.About
 	if a == nil || a.Name.Zh != "建议权限夹具" || a.Version != "1.2.0" || len(a.Releases) != 3 || len(a.URLs) != 3 ||
 		a.Ref != "app/"+optID+"/x86_64/stable" || a.Origin != "test" || a.Installation != "user" ||
-		a.RunCommand != "flatpak run "+optID || len(a.Commit) != 12 || a.Installed == "" {
+		len(a.Commit) != 12 || a.Installed == "" {
 		t.Errorf("about %+v", a)
 	}
 	// No catalogue for the test remote; one with a newer release shows it.

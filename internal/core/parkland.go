@@ -55,6 +55,8 @@ type Options struct {
 	Languages []string
 	// Run runs host commands (uninstall); nil: ExecRunner.
 	Run Runner
+	// Launch starts an app (the Run button); nil: ExecLauncher.
+	Launch Launcher
 	// SelfInfo is the sandbox's own info file (default /.flatpak-info),
 	// read for the management mode.
 	SelfInfo string
@@ -71,6 +73,7 @@ type Parkland struct {
 	paths     perms.OverridePaths
 	disk      *diskuse.Runner
 	run       Runner
+	launch    Launcher
 	selfInfo  string
 
 	mu       sync.Mutex
@@ -97,7 +100,7 @@ func New(o Options) *Parkland {
 		o.Spawn = &p
 	}
 	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
-		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, selfInfo: o.SelfInfo}
+		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo}
 	if p.selfInfo == "" {
 		p.selfInfo = installs.SandboxInfoPath
 	}
