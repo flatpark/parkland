@@ -13,12 +13,12 @@ import (
 	"github.com/flatpark/parkland/internal/diskuse"
 )
 
-// What the Disk tabs do with the management profile: delete an app's
+// What the Disk tabs do in management mode: delete an app's
 // data or cache, delete left-over data, uninstall unused runtimes, and
 // measure a directory Parkland cannot read. All of it runs on the host
-// (flatpak-spawn --host, the talk-name the profile grants), like
-// uninstalling: the default profile reads ~/.var/app read-only, and the
-// profile stays one permission.
+// (flatpak-spawn --host, the talk-name the mode grants), like
+// uninstalling: the default mode reads ~/.var/app read-only, and the
+// mode stays one permission.
 
 // HostResult is what a host command did.
 type HostResult struct {

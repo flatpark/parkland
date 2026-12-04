@@ -81,7 +81,7 @@ func sandboxed(t *testing.T, f *fixture, info string, code int) (*Parkland, *[][
 const infoWithout = "[Application]\nname=org.flatpark.Parkland\n\n[Session Bus Policy]\norg.freedesktop.impl.portal.PermissionStore=talk\n"
 const infoWith = infoWithout + "org.freedesktop.Flatpak=talk\n"
 
-func TestManagementProfile(t *testing.T) {
+func TestManagementMode(t *testing.T) {
 	f := newFixture(t)
 	f.fp.Install(t, flatpaktest.App{ID: SelfID, Metadata: selfMeta}, false)
 	p, ran := sandboxed(t, f, infoWithout, 0)
@@ -91,9 +91,9 @@ func TestManagementProfile(t *testing.T) {
 	if mg.Active || mg.Requested || mg.Restart || !mg.InSandbox || mg.OverridePath != over {
 		t.Fatalf("off: %+v", mg)
 	}
-	// Uninstalling without the profile is refused, nothing runs.
+	// Uninstalling without the mode is refused, nothing runs.
 	if _, err := p.Uninstall(context.Background(), "user/org.example.Plain", false); !errors.Is(err, ErrNoManagement) {
-		t.Errorf("no profile: %v", err)
+		t.Errorf("no mode: %v", err)
 	}
 
 	// On: Parkland's own user override gets the talk-name, exactly as

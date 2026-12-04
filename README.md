@@ -44,13 +44,13 @@ If something else changes an override while Parkland is open (Flatseal,
   that use them (and uninstalls the unused ones).
 - **Uninstall** an app, with or without its data.
 
-### The management profile
+### Management mode
 
 Out of the box Parkland only reads and writes overrides; it cannot run
 `flatpak` or anything else on your system. Uninstalling, deleting data,
 uninstalling unused runtimes and measuring directories Parkland cannot read
-need that, so they are behind the
-**management profile**, which you turn on yourself: the uninstall dialog or
+need that, so they are behind
+**management mode**, which you turn on yourself: the uninstall dialog or
 the ⋯ menu adds `--talk-name=org.freedesktop.Flatpak` to Parkland's own
 override, and it takes effect after Parkland restarts. With it on, Parkland
 can run commands on your system; the ⋯ menu turns it off again.

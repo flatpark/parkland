@@ -69,20 +69,20 @@ type Portal struct {
 var (
 	unsetAllows = Text{
 		"Not set: allowed the first time the app asks, and then recorded as allowed.",
-		"未设置: 应用第一次请求时直接允许, 并记为允许。"}
+		"未设置: 应用首次请求时直接允许, 并记录为允许。"}
 	unsetAsks = Text{
 		"Not set: you are asked the first time the app asks.",
-		"未设置: 应用第一次请求时询问你。"}
+		"未设置: 应用首次请求时询问用户。"}
 	unsetDevice = Text{
 		"Not set: you are asked when a sound server asks on the app's behalf. Only xdg-desktop-portal before 1.19 reads this; newer versions ignore it.",
-		"未设置: 声音服务代应用请求时询问你。只有 1.19 之前的 xdg-desktop-portal 读这一项, 新版本不再使用。"}
+		"未设置: 声音服务代表应用请求时询问用户。仅 1.19 之前的 xdg-desktop-portal 读取此项, 新版本已不再使用。"}
 )
 
 // Portals is the list, in display order (Flatseal's).
 var Portals = []Portal{
 	{ID: "background", Table: "background", Entry: "background",
 		Label:       Text{"Background", "后台运行"},
-		Description: Text{"Keep running when its windows are closed, and start automatically at login.", "关闭窗口后继续运行, 以及登录时自动启动。"},
+		Description: Text{"Keep running when its windows are closed, and start automatically at login.", "关闭窗口后继续运行, 并可在登录时自动启动。"},
 		Unset:       unsetAllows, UnsetAllows: true},
 	{ID: "notifications", Table: "notifications", Entry: "notification",
 		Label:       Text{"Notifications", "通知"},
@@ -90,19 +90,19 @@ var Portals = []Portal{
 		Unset:       unsetAllows, UnsetAllows: true},
 	{ID: "microphone", Table: "devices", Entry: "microphone",
 		Label:       Text{"Microphone", "麦克风"},
-		Description: Text{"Record audio through the Device portal.", "经 Device 门户录音。"},
+		Description: Text{"Record audio through the Device portal.", "通过 Device 门户录音。"},
 		Unset:       unsetDevice, Obsolete: true},
 	{ID: "speakers", Table: "devices", Entry: "speakers",
 		Label:       Text{"Speakers", "扬声器"},
-		Description: Text{"Play audio through the Device portal.", "经 Device 门户放音。"},
+		Description: Text{"Play audio through the Device portal.", "通过 Device 门户播放音频。"},
 		Unset:       unsetDevice, Obsolete: true},
 	{ID: "camera", Table: "devices", Entry: "camera",
 		Label:       Text{"Camera", "摄像头"},
-		Description: Text{"Use cameras through the Camera portal.", "经 Camera 门户使用摄像头。"},
+		Description: Text{"Use cameras through the Camera portal.", "通过 Camera 门户使用摄像头。"},
 		Unset:       unsetAsks},
 	{ID: "location", Table: "location", Entry: "location", Location: true,
 		Label:       Text{"Location", "位置"},
-		Description: Text{"Know where this computer is, through the Location portal.", "经 Location 门户获取这台电脑的位置。"},
+		Description: Text{"Know where this computer is, through the Location portal.", "通过 Location 门户获取本机位置。"},
 		Unset:       unsetAsks},
 }
 

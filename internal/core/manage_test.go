@@ -70,11 +70,11 @@ func TestDeleteData(t *testing.T) {
 		t.Errorf("ran %v", *ran)
 	}
 
-	// Without the profile nothing runs.
+	// Without the mode nothing runs.
 	off, _, offRan := managed(t, infoWithout, ok)
 	offPlain := filepath.Join(off.varApp(), "org.example.Plain")
 	if _, err := off.DeleteData(context.Background(), offPlain, false); !errors.Is(err, ErrNoManagement) || len(*offRan) != 0 {
-		t.Errorf("no profile: %v %v", err, *offRan)
+		t.Errorf("no mode: %v %v", err, *offRan)
 	}
 }
 
@@ -149,7 +149,7 @@ func TestHostDu(t *testing.T) {
 	}
 }
 
-// A path Parkland cannot read is measured on the host, with the profile.
+// A path Parkland cannot read is measured on the host, with the mode.
 func TestDiskMeasureOnHost(t *testing.T) {
 	p, _, _ := managed(t, infoWith, func(argv []string) (string, int) {
 		return "4096\t" + argv[len(argv)-1] + "\n", 0

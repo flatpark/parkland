@@ -77,10 +77,14 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .chip:hover { border-color: var(--mute); }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .list { flex: 1; overflow: auto; padding: 4px 8px 8px; }
-.row { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 8px; }
+.row { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 10px; position: relative;
+  transition: background .12s; }
 .row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.row.sel { background: var(--accent-soft); }
-.row.sel .name { color: var(--accent); }
+/* The open app: a filled row with a bar on its left, so it stands out
+   while the page beside it scrolls. */
+.row.sel { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.row.sel::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.row.sel .name { color: var(--accent); font-weight: 650; }
 .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row .ico { width: 30px; height: 30px; border-radius: 6px; object-fit: contain; }
 .ico.blank { background: color-mix(in srgb, var(--text) 8%, transparent); border-radius: 6px; }
@@ -92,14 +96,25 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .row .marks { display: flex; gap: 4px; align-items: center; flex: none; margin-left: auto; }
 .row .sub { color: var(--mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
 .empty { color: var(--mute); padding: 12px 10px; font-size: 13px; }
-.sys { padding: 6px 8px; border-top: 1px solid var(--line); }
-.sys .row { font-weight: 550; }
+.sys { padding: 8px; border-top: 1px solid var(--line); }
+.sys .row .name { font-weight: 600; }
+/* The global settings' icon: sliders on an accent tile, the size of an
+   app icon in the list. */
+.gtile { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent)); box-shadow: inset 0 -1px 0 rgba(0,0,0,.12); }
+.gtile svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.gtile.big { width: 52px; height: 52px; border-radius: 12px; }
+.gtile.big svg { width: 30px; height: 30px; }
+.gtile.small { width: 20px; height: 20px; border-radius: 5px; }
+.gtile.small svg { width: 13px; height: 13px; stroke-width: 2.4; }
 
 /* ── badges and tags ─────────────────────────────────────────────────── */
 .badge { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 17px; padding: 0 7px;
   border-radius: 99px; white-space: nowrap; font-weight: 500;
   background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--mute); }
 .badge.fp { background: var(--accent-soft); color: var(--accent); }
+/* The remote an app comes from, at the right end of its list row. */
+.badge.origin { background: none; border: 1px solid var(--line); line-height: 15px; color: var(--mute); }
 .badge.mod { background: var(--warn-soft); color: var(--warn); }
 .badge.spawn { font-family: var(--mono); font-size: 10.5px; }
 .badge.spawn.live { background: var(--warn-soft); color: var(--warn); }
@@ -124,9 +139,14 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .topbar { height: 46px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
   padding: 0 48px; border-bottom: 1px solid transparent; transition: border-color .15s; }
 .topbar.scrolled { border-bottom-color: var(--line); }
-.top-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  opacity: 0; transition: opacity .15s; }
-.topbar.titled .top-title { opacity: 1; }
+/* The page's name, icon and marks, pinned here once its heading has
+   scrolled away. */
+.top-title { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13.5px; white-space: nowrap;
+  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; pointer-events: none; }
+.top-title b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.top-title .ico.small { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; }
+.top-title .marks { display: flex; gap: 4px; align-items: center; flex: none; }
+.topbar.titled .top-title { opacity: 1; transform: none; }
 /* GNOME's close button: a round grey button with a cross. */
 .winclose { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
   border: none; border-radius: 50%; display: grid; place-items: center; color: var(--text);
@@ -136,7 +156,7 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 main { flex: 1; min-height: 0; overflow: auto; }
 .page { max-width: 960px; margin: 0 auto; padding: 4px 32px 64px; }
 .head { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
-.head > .ico { width: 52px; height: 52px; border-radius: 10px; }
+.head > .ico { width: 52px; height: 52px; border-radius: 12px; object-fit: contain; }
 .head .grow { flex: 1; min-width: 220px; }
 .head h1 { font-size: 22px; font-weight: 650; margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
 .meta { color: var(--mute); margin-top: 4px; font-size: 13px; display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; }
@@ -170,7 +190,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .legend { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: center; color: var(--mute); font-size: 12px; margin: 10px 0 2px; }
 .legend .chip { margin-left: auto; color: var(--text); font-size: 12px; }
 
-section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 16px 0; scroll-margin-top: 56px; }
+section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 16px 0; scroll-margin-top: 56px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.03); }
 section.card > h2 { font-size: 12.5px; font-weight: 600; color: var(--mute); margin: 0; padding: 11px 18px;
   text-transform: uppercase; letter-spacing: .6px; display: flex; gap: 8px; align-items: center; }
 section.card > h2 .grow { flex: 1; min-width: 0; }
@@ -199,7 +220,9 @@ section.card > h2.fold:hover { color: var(--text); }
 .note.warn { color: var(--warn); }
 .note.err { color: var(--err); }
 .ro { color: var(--mute); font-size: 12px; margin-top: 3px; display: flex; gap: 6px; align-items: baseline; }
-.ro::before { content: "🔒"; font-size: 10px; filter: grayscale(1); opacity: .7; }
+.ro::before { content: ""; width: 10px; height: 11px; flex: none; align-self: center; background: currentColor; opacity: .7;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5' fill='none' stroke='black' stroke-width='1.4'/%3E%3Crect x='1' y='5' width='8' height='6' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 11'%3E%3Cpath d='M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5' fill='none' stroke='black' stroke-width='1.4'/%3E%3Crect x='1' y='5' width='8' height='6' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat; }
 
 /* Switch */
 .switch { position: relative; width: 40px; height: 22px; flex: none; margin-top: 1px; }

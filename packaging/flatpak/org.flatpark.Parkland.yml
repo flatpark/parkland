@@ -8,9 +8,9 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 command: org.flatpark.Parkland
-# The default profile: Flatseal's reach, without org.freedesktop.Flatpak.
+# The default mode: Flatseal's reach, without org.freedesktop.Flatpak.
 # Writing user overrides is itself a way out of the sandbox (the app could
-# grant itself anything), as it is for Flatseal; the management profile
+# grant itself anything), as it is for Flatseal; the management mode
 # (uninstalling) is switched on by the user and written as an override of
 # the app's own.
 finish-args:
@@ -28,7 +28,7 @@ finish-args:
   # Not --filesystem=xdg-run/.flatpak:ro: inside a sandbox that
   # path is flatpak's symlink to the sandbox's own instance directory, and
   # bwrap refuses to start the app ("Can't mount on symlink destination").
-  # Other apps' running instances cannot be seen from the default profile.
+  # Other apps' running instances cannot be seen from the default mode.
   # flatpark-spawn's config.yaml (the panel edits it) and the status files
   # its host side writes. flatpak has no xdg-state location
   # (1.18.6: "Unknown filesystem location"), so the state directory is
@@ -39,9 +39,9 @@ finish-args:
   # Portal permissions (Background, Notifications, Camera, Location...).
   - --talk-name=org.freedesktop.impl.portal.PermissionStore
   # Disk and About tabs, read-only: app data in ~/.var/app (sizes,
-  # left-over data; deleting needs the management profile), runtimes
+  # left-over data; deleting needs the management mode), runtimes
   # (sizes, which apps use them), the remotes' AppStream catalogues (newer
-  # releases). The management profile (uninstalling) is not here: the user
+  # releases). The management mode (uninstalling) is not here: the user
   # turns it on, and the app writes --talk-name=org.freedesktop.Flatpak
   # into its own user override.
   - --filesystem=~/.var/app:ro

@@ -335,7 +335,7 @@ func (s *Service) OpenDir(path string) error {
 }
 
 // DeleteReply is what a delete action of the Disk tabs did. Code is
-// management when it was refused for want of the profile.
+// management when it was refused for want of the mode.
 type DeleteReply struct {
 	Results []core.HostResult `json:"results,omitempty"`
 	OK      bool              `json:"ok"`
@@ -381,17 +381,17 @@ func (s *Service) RemoveRuntimes(paths []string) DeleteReply {
 	return deleteReply(r.Results, nil)
 }
 
-// Management is the management profile's state.
+// Management is the management mode's state.
 func (s *Service) Management() core.Management { return s.p.Management() }
 
-// ManagementResult is the profile after a change.
+// ManagementResult is the mode after a change.
 type ManagementResult struct {
 	Management core.Management `json:"management"`
 	Error      string          `json:"error,omitempty"`
 	Conflict   bool            `json:"conflict,omitempty"`
 }
 
-// SetManagement turns the management profile on or off (in Parkland's
+// SetManagement turns the management mode on or off (in Parkland's
 // own override; it takes effect at the next start).
 func (s *Service) SetManagement(on bool, revision string) ManagementResult {
 	mg, err := s.p.SetManagement(on, revision)
