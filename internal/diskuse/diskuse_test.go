@@ -92,8 +92,11 @@ func TestMeasureDedupesInodes(t *testing.T) {
 			t.Errorf("no child %s in %v", name, res.Children)
 		}
 	}
-	if d := res.Children["data"].Bytes; d < 100000 {
-		t.Errorf("data %d: the first link found should carry the file", d)
+	// Whichever child's worker reaches the inode first carries the file;
+	// with several workers that is either data or cache, never both.
+	data, cache := res.Children["data"].Bytes, res.Children["cache"].Bytes
+	if (data >= 100000) == (cache >= 100000) {
+		t.Errorf("data %d, cache %d: exactly one should carry the hard-linked file", data, cache)
 	}
 	// Each child agrees with du on its own (no links across children there).
 	if got, want := res.Children["config"].Bytes, du(t, filepath.Join(root, "config")); got != want {
