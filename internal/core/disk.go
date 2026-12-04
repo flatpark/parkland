@@ -16,8 +16,9 @@ import (
 
 // The Disk tabs. Sizes are measured in the background (diskuse.Runner)
 // and kept for the session; a page asks again while something is running
-// and shows the running totals. Nothing here deletes anything: that needs
-// the management profile, which this version does not have.
+// and shows the running totals. Deleting (data, caches, left-over data,
+// unused runtimes) and measuring what Parkland cannot read go through the
+// host and need the management profile (manage.go).
 
 // Measured is one measured path.
 type Measured struct {
@@ -69,6 +70,10 @@ type AppDisk struct {
 	// directories are their default names.
 	UserDirsGuessed bool `json:"user_dirs_guessed,omitempty"`
 	Running         bool `json:"running"`
+	// Management is the profile the page's delete actions need.
+	Management Management `json:"management"`
+	// Self: Parkland's own page (its data is not deleted from here).
+	Self bool `json:"self,omitempty"`
 }
 
 // RuntimeUse is the runtime an app runs on.
@@ -110,6 +115,8 @@ type GlobalDisk struct {
 	Uncertain []string     `json:"uncertain,omitempty"`
 	Runtimes  []RuntimeRow `json:"runtimes"`
 	Running   bool         `json:"running"`
+	// Management is the profile the page's delete actions need.
+	Management Management `json:"management"`
 }
 
 // AppData is one directory of ~/.var/app.
@@ -136,6 +143,7 @@ type RuntimeRow struct {
 	UsedBy      []string `json:"used_by"`
 	Unused      bool     `json:"unused,omitempty"`
 	Measured
+	inst installs.Installation
 }
 
 func (p *Parkland) varApp() string { return filepath.Join(p.env.Home, ".var", "app") }
@@ -176,7 +184,7 @@ func (p *Parkland) runtimes() []RuntimeRow {
 		for _, r := range diskuse.Runtimes(in.Path) {
 			index[r.Ref()] = append(index[r.Ref()], len(rows))
 			rows = append(rows, RuntimeRow{Ref: r.Ref(), ID: r.ID, Branch: r.Branch, Installation: in.Name(),
-				ExtensionOf: r.ExtensionOf, UsedBy: []string{}, Measured: Measured{Path: r.Dir}})
+				ExtensionOf: r.ExtensionOf, UsedBy: []string{}, Measured: Measured{Path: r.Dir}, inst: in})
 		}
 	}
 	for _, a := range apps {
@@ -258,7 +266,7 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 		return nil, err
 	}
 	h := p.host()
-	d := &AppDisk{Key: rowKey(a), UserDirsGuessed: h.UserDirs == nil}
+	d := &AppDisk{Key: rowKey(a), UserDirsGuessed: h.UserDirs == nil, Management: p.Management(), Self: a.ID == SelfID}
 	data := filepath.Join(p.varApp(), a.ID)
 	_, err = os.Stat(data)
 	d.DataExists = err == nil
@@ -315,7 +323,7 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 // GlobalDiskPage is the global Disk tab; with start, ~/.var/app and the
 // runtimes are measured.
 func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
-	g := &GlobalDisk{Apps: []AppData{}, Leftovers: []AppData{}}
+	g := &GlobalDisk{Apps: []AppData{}, Leftovers: []AppData{}, Management: p.Management()}
 	va := p.varApp()
 	p.mu.Lock()
 	apps := p.apps
@@ -392,11 +400,20 @@ func (p *Parkland) DiskMeasure(key, path string) (*AppDisk, error) {
 		return nil, err
 	}
 	for _, r := range d.Access {
-		if r.Path == path && r.Readable && !r.Host {
-			p.disk.Forget(path)
-			p.disk.Start(path, diskuse.Options{FollowRoot: true})
-			return p.AppDisk(key, false)
+		if r.Path != path || r.Host {
+			continue
 		}
+		o := diskuse.Options{FollowRoot: true}
+		if !r.Readable {
+			// Parkland cannot read it: the host's du measures it.
+			if !d.Management.Active {
+				return d, ErrNoManagement
+			}
+			o.Via = p.hostDu
+		}
+		p.disk.Forget(path)
+		p.disk.Start(path, o)
+		return p.AppDisk(key, false)
 	}
 	return d, ErrNotListed
 }

@@ -83,7 +83,11 @@ func (r *Runner) Start(path string, o Options) {
 			return
 		}
 		defer func() { <-sem }()
-		res, err := Measure(ctx, path, o)
+		measure := Measure
+		if o.Via != nil {
+			measure = o.Via
+		}
+		res, err := measure(ctx, path, o)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.jobs[path] != j {

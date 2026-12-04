@@ -334,6 +334,53 @@ func (s *Service) OpenDir(path string) error {
 	return s.OpenDirectory(p)
 }
 
+// DeleteReply is what a delete action of the Disk tabs did. Code is
+// management when it was refused for want of the profile.
+type DeleteReply struct {
+	Results []core.HostResult `json:"results,omitempty"`
+	OK      bool              `json:"ok"`
+	Error   string            `json:"error,omitempty"`
+	Code    string            `json:"code,omitempty"`
+}
+
+func deleteReply(results []core.HostResult, err error) DeleteReply {
+	r := DeleteReply{Results: results, OK: err == nil}
+	for _, x := range results {
+		if !x.OK {
+			r.OK = false
+			if r.Error == "" {
+				r.Error = x.Error
+			}
+		}
+	}
+	if err != nil {
+		r.Error = err.Error()
+		if errors.Is(err, core.ErrNoManagement) {
+			r.Code = "management"
+		}
+	}
+	return r
+}
+
+// DeleteData deletes a directory of ~/.var/app (an app's data, or left
+// over), or with cacheOnly its cache.
+func (s *Service) DeleteData(path string, cacheOnly bool) DeleteReply {
+	r, err := s.p.DeleteData(context.Background(), path, cacheOnly)
+	if err != nil {
+		return deleteReply(nil, err)
+	}
+	return deleteReply([]core.HostResult{*r}, nil)
+}
+
+// RemoveRuntimes uninstalls unused runtimes (by their directory).
+func (s *Service) RemoveRuntimes(paths []string) DeleteReply {
+	r, err := s.p.RemoveRuntimes(context.Background(), paths)
+	if err != nil {
+		return deleteReply(nil, err)
+	}
+	return deleteReply(r.Results, nil)
+}
+
 // Management is the management profile's state.
 func (s *Service) Management() core.Management { return s.p.Management() }
 

@@ -190,8 +190,9 @@ type UninstallInfo struct {
 // ErrSelf: Parkland does not uninstall itself.
 var ErrSelf = errors.New("Parkland does not uninstall itself; use a software centre or flatpak uninstall")
 
-// ErrNoManagement: uninstalling needs the management profile.
-var ErrNoManagement = errors.New("uninstalling needs the management profile (talk-name org.freedesktop.Flatpak)")
+// ErrNoManagement: uninstalling, deleting and measuring on the host need
+// the management profile.
+var ErrNoManagement = errors.New("this needs the management profile (talk-name org.freedesktop.Flatpak)")
 
 // UninstallInfo is the dialog's data; the data directory is measured in
 // the background (asked again while it runs).
