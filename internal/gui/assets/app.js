@@ -181,35 +181,58 @@ const WARN = {
   "override-error": "override 文件存在错误, flatpak 将拒绝运行该应用",
 };
 
-// appMarks are an app's marks: running, ⚠, spawn level, configured, and
-// last, at the right edge, the remote it comes from (the same for every
-// remote); the list rows and the pinned title use them.
+// appMarks are an app's state marks as badges: running, ⚠, spawn level,
+// configured; the pinned title uses them (a list row has listStates). The remote has its own badge
+// (originBadge), styled the same for every remote.
+const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("正在运行"))}"></span>`);
   if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(a.warnings.map((w) => t(WARN[w] || w)).join("\n"))}">⚠</span>`);
   if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
   if (a.has_override) marks.push(`<span class="badge mod" title="${esc(t("存在用户 override"))}">${esc(t("已配置"))}</span>`);
-  marks.push(`<span class="badge origin">${esc(remoteOf(a))}</span>`);
   return marks.join("");
 }
 
-// A list row is two lines: the name with its marks (running, ⚠, spawn level,
-// configured, remote), then the id (· installation when the id is in two).
+// listStates are the same states for a list row: one coloured dot each,
+// labelled while the row has room (fitStates drops the labels when not).
+function listStates(a) {
+  const st = (cls, label, title) => `<span class="st ${cls}" title="${esc(title || label)}"><i></i><span>${esc(label)}</span></span>`;
+  const out = [];
+  if (a.running) out.push(st("run", t("运行中"), t("正在运行")));
+  if (a.warnings && a.warnings.length) out.push(st("warn", t("警告"), a.warnings.map((w) => t(WARN[w] || w)).join("\n")));
+  if (a.spawn) out.push(st(a.spawn_active ? "spawn" : "spawn off", a.spawn_active ? a.spawn_level : "spawn off", "flatpark-spawn"));
+  if (a.has_override) out.push(st("mod", t("已配置"), t("存在用户 override")));
+  return out.join("");
+}
+
+// fitStates shows a row's states as bare dots when their labels do not fit.
+function fitStates() {
+  for (const el of document.querySelectorAll("#list .states")) {
+    el.classList.remove("dots");
+    if (el.scrollWidth > el.clientWidth) el.classList.add("dots");
+  }
+}
+
+// A list row is the name with the remote at the right end and, below it when
+// there is any, the states (running, ⚠, spawn level, configured) and, when
+// the same id is installed twice, the installation; a row with no second
+// line has its name centred beside the icon.
 function renderList() {
   const rows = shown();
   const dupe = (id) => apps.filter((a) => a.id === id).length > 1;
   $("#list").innerHTML = rows.length ? rows.map((a) => {
-    const sub = [a.id];
-    if (dupe(a.id)) sub.push(a.installation);
+    const inst = !dupe(a.id) ? "" : a.installation === "user" ? t("用户") : a.installation === "system" ? t("系统") : a.installation;
+    const states = listStates(a);
     return `<div class="row${sel === a.key ? " sel" : ""}" data-key="${esc(a.key)}" role="button" tabindex="0" title="${esc(a.name)}">
       ${iconHTML(a.key)}
-      <div class="txt"><div class="top"><span class="name">${esc(a.name)}</span><span class="marks">${appMarks(a)}</span></div>
-      <div class="sub" title="${esc(sub.join(" · "))}">${esc(sub.join(" · "))}</div></div></div>`;
+      <div class="txt"><div class="top"><span class="name">${esc(a.name)}</span>${originBadge(a)}</div>
+      ${states || inst ? `<div class="sub"><span class="states">${states}</span>${inst ? `<span class="badge inst" title="${esc(kindLabel(a.install_kind))}">${esc(inst)}</span>` : ""}</div>` : ""}</div></div>`;
   }).join("") : `<div class="empty">${esc(apps.length ? t("无匹配的应用") : t("未找到已安装的应用"))}</div>`;
   $("#global-btn").className = "row global" + (sel === "global" ? " sel" : "");
   const n = $("#filters .count");
   if (n) n.textContent = rows.length === apps.length ? String(apps.length) : `${rows.length}/${apps.length}`;
+  fitStates();
   loadIcons();
 }
 
@@ -271,7 +294,7 @@ function renderDetail() {
   main.scrollTop = scroll;
   setTopTitle(d.global
     ? `${GLOBAL_TILE("gtile small")}<b>${esc(t("全局设置"))}</b>`
-    : `${iconHTML(d.app.key, "ico small")}<b>${esc(d.app.name)}</b><span class="marks">${appMarks(d.app)}</span>`);
+    : `${iconHTML(d.app.key, "ico small")}<b>${esc(d.app.name)}</b><span class="marks">${appMarks(d.app)}${originBadge(d.app)}</span>`);
   loadIcons();
 }
 
@@ -329,8 +352,8 @@ function appHead(d) {
   const ver = [a.version, a.branch].filter(Boolean).join(" · ");
   return `<div class="head">${iconHTML(a.key)}
     <div class="grow"><h1>${esc(a.name)}</h1>
-    <div class="meta">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${a.flatpark ? `<span class="badge fp">FlatPark</span>` : ""}
-      ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(t("来源"))} ${esc(a.origin || t("本地"))}</span><span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
+    <div class="meta">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${originBadge(a)}
+      ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
       ${d.has_override ? `<span class="badge mod">${esc(t("已配置"))}</span>` : ""}</div></div>
     <div class="actions">
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除该应用的用户 override"))}">${esc(t("恢复默认"))}</button>
@@ -1435,3 +1458,6 @@ async function start() {
 }
 
 start().catch((e) => { $("#main").innerHTML = `<div class="page"><div class="banner err">${esc(String(e.message || e))}</div></div>`; });
+
+// The list's width changes with the window: refit the states.
+new ResizeObserver(() => fitStates()).observe($("#list"));

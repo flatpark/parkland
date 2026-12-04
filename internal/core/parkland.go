@@ -162,6 +162,7 @@ func (p *Parkland) Rescan() {
 	}
 	apps := make([]*installs.App, 0, len(order))
 	for _, k := range order {
+		useMetainfoName(pick[k], p.langs)
 		apps = append(apps, pick[k])
 	}
 	remotes := map[string]map[string]string{}
