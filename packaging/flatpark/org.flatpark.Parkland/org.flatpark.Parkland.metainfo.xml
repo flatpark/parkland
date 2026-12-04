@@ -82,6 +82,19 @@
   </screenshots>
   <!-- PLACEHOLDER: the first release's version and date. -->
   <releases>
+    <release version="0.4.0" date="2026-12-05">
+      <url>https://github.com/flatpark/parkland/releases/tag/v0.4.0</url>
+      <description>
+        <p>Unused runtimes are judged as flatpak uninstall --unused does, runtimes can be pinned, and Open brings the file manager to the front.</p>
+        <p xml:lang="zh-Hans">未使用的 runtime 按 flatpak uninstall --unused 的规则判断，runtime 可以固定，“打开”会把文件管理器带到前台。</p>
+        <ul>
+          <li>The Runtime tab follows runtimes, SDKs, extensions and pins like flatpak does, says why each runtime is kept, and can pin and unpin.</li>
+          <li xml:lang="zh-Hans">Runtime 标签页像 flatpak 一样追踪 runtime、SDK、扩展和固定项，说明每个 runtime 为何保留，并可固定或取消固定。</li>
+          <li>Open on the Disk tabs shows the data directory itself, in the desktop's file manager, and brings it to the front on GNOME and KDE.</li>
+          <li xml:lang="zh-Hans">磁盘页的“打开”直接进入数据目录本身，交给桌面的文件管理器，并在 GNOME 和 KDE 上切换到前台。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-04">
       <url>https://github.com/flatpark/parkland/releases/tag/v0.3.0</url>
       <description>
