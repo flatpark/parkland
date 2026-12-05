@@ -1,8 +1,7 @@
 # Local test build (make flatpak): packages dist/org.flatpark.Parkland (make
 # gui) as it is. The published package is FlatPark's
-# registry/org.flatpark.Parkland (drafted in packaging/flatpark/), which fetches
-# the release workflow's binary as extra-data; keep the finish-args of the two
-# the same.
+# registry/org.flatpark.Parkland, which fetches the release workflow's binary
+# as extra-data; keep the finish-args of the two the same.
 id: org.flatpark.Parkland
 runtime: org.gnome.Platform
 runtime-version: '51'
@@ -18,13 +17,13 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # User overrides: read and written.
-  - --filesystem=xdg-data/flatpak/overrides:create
-  # Apps of the user and the system installation: metadata, names, icons.
-  - --filesystem=xdg-data/flatpak/app:ro
-  - --filesystem=/var/lib/flatpak/app:ro
-  # System overrides, shown read-only.
-  - --filesystem=/var/lib/flatpak/overrides:ro
+  # The user installation, read and written: its overrides are what the app
+  # edits, and apps, runtimes and AppStream catalogues are what it shows.
+  # Writing overrides can give any app any permission, itself included, as
+  # Flatseal's grant can.
+  - --filesystem=xdg-data/flatpak
+  # The system installation, read-only: the same, with its overrides shown.
+  - --filesystem=/var/lib/flatpak:ro
   # Not --filesystem=xdg-run/.flatpak:ro: inside a sandbox that
   # path is flatpak's symlink to the sandbox's own instance directory, and
   # bwrap refuses to start the app ("Can't mount on symlink destination").
@@ -38,17 +37,11 @@ finish-args:
   - --filesystem=~/.local/state/flatpark-spawn:ro
   # Portal permissions (Background, Notifications, Camera, Location...).
   - --talk-name=org.freedesktop.impl.portal.PermissionStore
-  # Disk and About tabs, read-only: app data in ~/.var/app (sizes,
-  # left-over data; deleting needs the management mode), runtimes
-  # (sizes, which apps use them), the remotes' AppStream catalogues (newer
-  # releases). The management mode (uninstalling) is not here: the user
-  # turns it on, and the app writes --talk-name=org.freedesktop.Flatpak
-  # into its own user override.
+  # Disk tabs, read-only: app data in ~/.var/app (sizes, left-over data;
+  # deleting needs the management mode). The management mode (uninstalling)
+  # is not here: the user turns it on, and the app writes
+  # --talk-name=org.freedesktop.Flatpak into its own user override.
   - --filesystem=~/.var/app:ro
-  - --filesystem=xdg-data/flatpak/runtime:ro
-  - --filesystem=/var/lib/flatpak/runtime:ro
-  - --filesystem=xdg-data/flatpak/appstream:ro
-  - --filesystem=/var/lib/flatpak/appstream:ro
   # The Disk tabs' Open: the data directory itself in the desktop's file
   # manager (ShowFolders), with an activation token so it comes to the
   # front. Without it the portal's OpenFile opens the default app for

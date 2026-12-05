@@ -1,7 +1,8 @@
 # Cuts a GitHub Release when a vX.Y.Z tag is pushed: the window for x86_64
 # and aarch64 (org.flatpark.Parkland-x86_64, org.flatpark.Parkland-aarch64)
 # and SHA256SUMS, for FlatPark's extra-data to fetch
-# (registry/org.flatpark.Parkland, drafted in packaging/flatpark/).
+# (registry/org.flatpark.Parkland, whose <releases> FlatPark writes; this
+# repository keeps no release list).
 name: release
 
 on:
