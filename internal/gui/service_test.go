@@ -209,8 +209,14 @@ func TestServiceFlow(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The flatpark-spawn settings on the global page, and the codes the
-	// page words its messages by.
+	// The flatpark-spawn settings on the global page (there only with the
+	// extension deployed), and the codes the page words its messages by.
+	if g, _ := s.Detail("global"); g.Spawn != nil {
+		t.Errorf("global spawn tab without the extension: %+v", g.Spawn)
+	}
+	if err := os.MkdirAll(filepath.Join(fp.UserDir, "runtime", core.SpawnExtension, "x86_64", "1", "active"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	g, _ := s.Detail("global")
 	sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "listed", Stamp: g.Spawn.Stamp})
 	if sr.Error != "" || sr.Effect == nil || !sr.Effect.Global || sr.Detail.Spawn.Default != "listed" {

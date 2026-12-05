@@ -267,7 +267,6 @@ export const EN = {
   "文件不存在, 使用默认设置; 首次修改时创建": "no such file, the defaults apply; created on the first change",
   "查找路径需在 config.yaml 中手动编辑。": "Edit the lookup paths in config.yaml by hand.",
   "flatpark-spawn 全局设置": "flatpark-spawn global settings",
-  "未安装 flatpark-spawn 扩展 (org.flatpark.Spawn), 此处设置不会生效。安装声明了该扩展的应用时会自动安装。": "The flatpark-spawn extension (org.flatpark.Spawn) is not installed, so these settings have no effect. It is installed along with any app that declares it.",
   "无改动: config.yaml 已是该设置。": "Nothing changed: config.yaml says so already.",
   "跟随全局设置的应用": "apps that follow the global settings",
   "已为 {0} 启用 flatpark-spawn, 重启后生效。": "flatpark-spawn is on for {0}; it takes effect after a restart.",
