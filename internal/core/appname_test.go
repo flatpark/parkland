@@ -25,6 +25,8 @@ func TestUseMetainfoName(t *testing.T) {
 			`<developer><name>Wine Project</name></developer></component>`)
 	en := filepath.Join(dir, "en")
 	write(filepath.Join(en, "files/share/metainfo/org.example.En.metainfo.xml"), `<component><id>org.example.En</id><name>Builder</name></component>`)
+	fb := filepath.Join(dir, "fb")
+	write(filepath.Join(fb, "files/share/metainfo/org.flatpak.Builder.metainfo.xml"), `<component><id>org.flatpak.Builder</id><name>Flatpak Builder Flatpak</name></component>`)
 	broken := filepath.Join(dir, "broken")
 	write(filepath.Join(broken, "files/share/metainfo/org.example.Broken.metainfo.xml"), "<component><name>")
 	none := filepath.Join(dir, "none")
@@ -40,6 +42,7 @@ func TestUseMetainfoName(t *testing.T) {
 		{"org.example.Wine", wine, []string{"de_DE", "de", "C"}, "Wine"},
 		{"org.example.Wine", wine, nil, "Wine"},
 		{"org.example.En", en, zh, "Builder"},
+		{"org.flatpak.Builder", fb, zh, "Flatpak Builder"},
 		{"org.example.Broken", broken, zh, "From Desktop"},
 		{"org.example.None", none, zh, "From Desktop"},
 	} {
