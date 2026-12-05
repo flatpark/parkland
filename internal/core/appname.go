@@ -13,7 +13,13 @@ import (
 // Chinese when a Chinese locale comes before English in langs and there is
 // a Chinese name, English otherwise. No metainfo, or a broken one, keeps
 // the name: the about page reports the error.
+//
+// nameOverrides wins over both: apps whose every source of a name is ugly.
 func useMetainfoName(a *installs.App, langs []string) {
+	if n, ok := nameOverrides[a.ID]; ok {
+		a.Name = n
+		return
+	}
 	info, err := appinfo.Load(a.DeployDir, a.ID)
 	if err != nil {
 		return
@@ -33,4 +39,11 @@ func useMetainfoName(a *installs.App, langs []string) {
 	if name != "" {
 		a.Name = name
 	}
+}
+
+// nameOverrides are display names for apps with no usable name anywhere.
+var nameOverrides = map[string]string{
+	// Flathub's metainfo and AppStream catalogue both say "Flatpak Builder
+	// Flatpak", and there is no desktop file.
+	"org.flatpak.Builder": "Flatpak Builder",
 }
