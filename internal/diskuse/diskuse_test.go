@@ -316,3 +316,32 @@ func TestHostVarApp(t *testing.T) {
 		n++
 	}
 }
+
+func TestMountsUnderAndExclude(t *testing.T) {
+	root := t.TempDir()
+	mi := filepath.Join(root, "mountinfo")
+	dir := filepath.Join(root, "app")
+	os.WriteFile(mi, []byte("1 0 0:1 / / rw - x x rw\n"+
+		"2 1 0:1 / "+dir+" rw - x x rw\n"+
+		"3 2 0:1 / "+dir+"/data/flatpak rw - x x rw\n"+
+		"4 2 0:1 / "+dir+"/a\\040b rw - x x rw\n"+
+		"5 1 0:1 / "+dir+"x rw - x x rw\n"+
+		"6 2 0:1 / "+dir+"/data/flatpak rw - x x rw\n"), 0o644)
+	got := MountsUnder(mi, dir)
+	want := []string{filepath.Join(dir, "data/flatpak"), filepath.Join(dir, "a b")}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("mounts %q, want %q", got, want)
+	}
+	if MountsUnder(filepath.Join(root, "none"), dir) != nil {
+		t.Error("missing mountinfo")
+	}
+	for rel, n := range map[string]int{"keep/f": 10, "data/flatpak/big": 1000, "a b/c": 100} {
+		p := filepath.Join(dir, rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, make([]byte, n), 0o644)
+	}
+	r, err := Measure(context.Background(), dir, Options{Split: true, Exclude: got})
+	if err != nil || r.Bytes != 10 || r.Children["data"].Bytes != 0 || r.Children["a b"] != (Size{}) {
+		t.Errorf("measured %+v %v", r, err)
+	}
+}

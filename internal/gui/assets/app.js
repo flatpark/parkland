@@ -1085,7 +1085,7 @@ function globalDiskTab() {
   let va = `<div class="pad"><div class="kv"><span>${esc(t("总占用"))}</span><span>${sizeOf(x.var_app)} <code class="path">${esc(x.var_app.path)}</code></span></div>`;
   if (x.var_app_error) va += `<div class="note err">${esc(x.var_app_error)}</div>`;
   const sized = (x.apps || []).filter((a) => a.sized && a.installed);
-  if (sized.length) va += bars(sized.slice(0, 20).map((a) => ({ label: a.name || a.id, title: a.id, bytes: a.size.bytes, key: a.key })));
+  if (sized.length) va += bars(sized.map((a) => ({ label: a.name || a.id, title: a.id, bytes: a.size.bytes, key: a.key })));
   va += `<div class="note">${esc(t("点击条目查看对应应用的磁盘占用。"))}</div></div>`;
   h += card("gdisk-apps", esc(t("应用数据 (~/.var/app)")), va, "", false);
 

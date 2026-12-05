@@ -274,3 +274,43 @@ func TestGlobalDisk(t *testing.T) {
 		t.Errorf("dump %+v", dump.Disk)
 	}
 }
+
+// In the sandbox, the host directories flatpak mounts inside Parkland's
+// own ~/.var/app/<id> for its permissions (xdg-data/flatpak, …) are not
+// its data: ~/.var/app counts only what is there on the host.
+func TestGlobalDiskSkipsOwnMounts(t *testing.T) {
+	f := diskFixture(t)
+	va := filepath.Join(f.fp.Home, ".var", "app")
+	self := filepath.Join(va, SelfID)
+	put(t, self, map[string]string{
+		"config/parkland.ini":       strings.Repeat("o", 100),
+		"data/flatpak/repo/objects": strings.Repeat("F", 90000), // the user installation, mounted
+		"config/flatpark spawn/a":   strings.Repeat("S", 5000),  // xdg-config/…, mounted
+	})
+	mi := filepath.Join(f.fp.Root, "mountinfo")
+	if err := os.WriteFile(mi, []byte(
+		"1 0 0:1 / / rw - btrfs /dev/x rw\n"+
+			"2 1 0:1 /@home"+va+" "+va+" ro - btrfs /dev/x rw\n"+
+			"3 2 0:1 /@home"+self+" "+self+" rw - btrfs /dev/x rw\n"+
+			"4 3 0:1 /@home/u/.local/share/flatpak "+self+"/data/flatpak rw - btrfs /dev/x rw\n"+
+			"5 3 0:1 /@home/u/.config/flatpark\\040spawn "+self+"/config/flatpark\\040spawn rw - btrfs /dev/x rw\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := mountinfo
+	mountinfo = mi
+	t.Cleanup(func() { mountinfo = old })
+	p, _ := sandboxed(t, f, infoWithout, 0)
+	f.p = p
+	p.GlobalDiskPage(true)
+	waitFor(t, f, GlobalKey)
+	g := p.GlobalDiskPage(false)
+	all, _ := diskuse.Measure(context.Background(), va, diskuse.Options{})
+	if want := all.Bytes - 90000 - 5000; g.VarApp.Size.Bytes != want {
+		t.Errorf("~/.var/app %d bytes, want %d (mounts left out)", g.VarApp.Size.Bytes, want)
+	}
+	for _, a := range g.Apps {
+		if a.ID == SelfID && a.Size.Bytes != 100 {
+			t.Errorf("own data %d bytes, want 100", a.Size.Bytes)
+		}
+	}
+}

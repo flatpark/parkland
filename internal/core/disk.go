@@ -355,7 +355,32 @@ func isAncestor(dir, path string) bool {
 	return err == nil && !strings.HasPrefix(rel, "..")
 }
 
-var dirOptions = diskuse.Options{Split: true}
+// mountinfo is where the sandbox's mounts are listed (tests change it).
+var mountinfo = "/proc/self/mountinfo"
+
+// dataOptions measure a directory of ~/.var/app, split by entry. In the
+// sandbox, Parkland's own ~/.var/app/<id> holds the host directories
+// flatpak mounts there for its permissions (xdg-data/flatpak: the user
+// installation, …): they are what it may reach, not its data, and are
+// left out of its data and of ~/.var/app as a whole.
+// A filesystem permission's target that holds ~/.var/app leaves them out
+// too (accessOptions).
+func (p *Parkland) dataOptions() diskuse.Options {
+	return diskuse.Options{Split: true, Exclude: p.ownMounts()}
+}
+
+func (p *Parkland) accessOptions() diskuse.Options {
+	return diskuse.Options{FollowRoot: true, Exclude: p.ownMounts()}
+}
+
+// ownMounts are the mount points inside Parkland's own ~/.var/app/<id>
+// (none outside the sandbox).
+func (p *Parkland) ownMounts() []string {
+	if !p.env.InSandbox {
+		return nil
+	}
+	return diskuse.MountsUnder(mountinfo, filepath.Join(p.varApp(), SelfID))
+}
 
 // AppDisk is an app's Disk tab; with start, the measurements that run
 // without asking are started (those already made are kept).
@@ -385,11 +410,11 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 			p.disk.Start(rt.Path, diskuse.Options{})
 		}
 		if d.DataExists {
-			p.disk.Start(data, dirOptions)
+			p.disk.Start(data, p.dataOptions())
 		}
 		for _, r := range p.accessRows(st, h) {
 			if r.Auto {
-				p.disk.Start(r.Path, diskuse.Options{FollowRoot: true})
+				p.disk.Start(r.Path, p.accessOptions())
 			}
 		}
 	}
@@ -440,7 +465,7 @@ func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
 		g.VarAppErr = err.Error()
 	}
 	if start && err == nil {
-		p.disk.Start(va, dirOptions)
+		p.disk.Start(va, p.dataOptions())
 	}
 	if start {
 		p.forgetPins()
@@ -503,7 +528,7 @@ func (p *Parkland) DiskMeasure(key, path string) (*AppDisk, error) {
 		if r.Path != path || r.Host {
 			continue
 		}
-		o := diskuse.Options{FollowRoot: true}
+		o := p.accessOptions()
 		if !r.Readable {
 			// Parkland cannot read it: the host's du measures it.
 			if !d.Management.Active {

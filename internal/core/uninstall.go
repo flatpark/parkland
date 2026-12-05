@@ -210,7 +210,7 @@ func (p *Parkland) UninstallInfo(key string) (*UninstallInfo, error) {
 	}
 	if _, err := os.Stat(data); err == nil {
 		u.DataExists = true
-		p.disk.Start(data, dirOptions)
+		p.disk.Start(data, p.dataOptions())
 		u.Data = measured(data, p.disk.Get(data))
 		u.Data.Children = nil
 	}

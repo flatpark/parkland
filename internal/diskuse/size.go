@@ -48,6 +48,9 @@ type Options struct {
 	Split bool
 	// FollowRoot measures what a symbolic link at the root points to.
 	FollowRoot bool
+	// Exclude are paths below the root that are neither counted nor
+	// gone into (mount points: see MountsUnder).
+	Exclude []string
 	// Progress, when set, receives the running total now and then (from
 	// the measuring goroutines; keep it short).
 	Progress func(Size)
@@ -73,6 +76,7 @@ type walker struct {
 	wg       sync.WaitGroup
 	seenMu   sync.Mutex
 	seen     map[devIno]struct{}
+	exclude  map[string]bool
 	bytes    atomic.Int64
 	alloc    atomic.Int64
 	files    atomic.Int64
@@ -104,6 +108,12 @@ func Measure(ctx context.Context, path string, o Options) (Result, error) {
 		seen: map[devIno]struct{}{}}
 	if o.Split {
 		w.children = map[string]*Size{}
+	}
+	if len(o.Exclude) > 0 {
+		w.exclude = map[string]bool{}
+		for _, x := range o.Exclude {
+			w.exclude[filepath.Clean(x)] = true
+		}
 	}
 	w.count(st, "")
 	if fi.IsDir() {
@@ -202,6 +212,9 @@ func (w *walker) dir(path, child string) {
 				c = e.Name()
 			}
 			p := filepath.Join(path, e.Name())
+			if w.exclude[p] {
+				continue
+			}
 			info, err := e.Info()
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
