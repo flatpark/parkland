@@ -169,10 +169,8 @@ type SpawnPanel struct {
 	Active         bool        `json:"active"`
 	Status         SpawnStatus `json:"status"`
 
-	// Global settings (the global page). Installed: the extension
-	// (runtime/org.flatpark.Spawn) is deployed in some installation; without
-	// it the settings do nothing and the page shows them greyed out.
-	Installed         bool     `json:"installed"`
+	// Global settings (the global page, only while the extension
+	// runtime/org.flatpark.Spawn is deployed in some installation).
 	UseLoginShellPath bool     `json:"use_login_shell_path,omitempty"`
 	IncludePath       []string `json:"include_path,omitempty"`
 	ExcludePath       []string `json:"exclude_path,omitempty"`
@@ -278,7 +276,6 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 	s.fill(panel)
 	panel.Level = string(s.cfg.Default)
 	panel.Source = "default"
-	panel.Installed = p.spawnInstalled()
 	panel.UseLoginShellPath = s.cfg.UseLoginShellPath
 	panel.IncludePath, panel.ExcludePath = s.cfg.IncludePath, s.cfg.ExcludePath
 	panel.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)

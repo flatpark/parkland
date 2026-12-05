@@ -38,7 +38,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 		for _, c := range denied {
 			d.GlobalDenied = append(d.GlobalDenied, itemRef(c.Item))
 		}
-		d.GlobalHints = consequences(without, with)
+		d.GlobalHints = consequences(without, with, a.HasExtension(SpawnExtension))
 	}
 	d.Portals = p.portalPanel(a.ID)
 	if a.HasExtension(SpawnExtension) {
@@ -77,7 +77,10 @@ func (p *Parkland) globalDetail() *Detail {
 	sys.Groups = buildGroups(ss, p.version, readOnly)
 	sys.Effective = string(ss.Effective().InfoText())
 	d.System = sys
-	d.Spawn = p.spawnGlobal()
+	// Without the extension deployed the settings do nothing: no tab.
+	if p.spawnInstalled() {
+		d.Spawn = p.spawnGlobal()
+	}
 	p.remember(d)
 	return d
 }

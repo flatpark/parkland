@@ -259,12 +259,13 @@ func impactChanges(cs []perms.ItemChange) []ImpactChange {
 }
 
 func impact(a *installs.App, cs []perms.ItemChange, before, after *perms.Context) AppImpact {
-	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after)}
+	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after, a.HasExtension(SpawnExtension))}
 }
 
 // consequences are the hint codes for going from effective permissions
-// before to after.
-func consequences(before, after *perms.Context) []string {
+// before to after; spawn: the app declares flatpark-spawn's extension
+// point (no-spawn means nothing to an app without it).
+func consequences(before, after *perms.Context, spawn bool) []string {
 	on := func(c *perms.Context, k perms.ItemKind, name string) bool {
 		return c.StateOf(perms.Item{Kind: k, Name: name}).Value == "on"
 	}
@@ -295,7 +296,9 @@ func consequences(before, after *perms.Context) []string {
 	lost("no-sound", func(c *perms.Context) bool { return on(c, perms.KindSocket, "pulseaudio") })
 	lost("no-gpu", gpu)
 	lost("no-home", home)
-	lost("no-spawn", hasTalkName)
+	if spawn {
+		lost("no-spawn", hasTalkName)
+	}
 	return out
 }
 

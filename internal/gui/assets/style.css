@@ -284,8 +284,6 @@ select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; ba
 .level .lines { font-size: 12.5px; flex: 1; min-width: 0; }
 .level .lines .m { color: var(--mute); }
 .level.cur { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
-.spawn-off { opacity: .5; }
-.spawn-off .level, .spawn-off .level:hover { cursor: default; border-color: var(--line); }
 .level.pick { border-color: var(--warn); border-style: dashed; }
 .level .badge { margin-left: auto; flex: none; }
 .lists { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; align-items: start; }

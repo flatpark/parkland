@@ -419,6 +419,7 @@ func TestPortalPanel(t *testing.T) {
 
 func TestSpawnPanel(t *testing.T) {
 	f := newFixture(t)
+	f.deploySpawn(t)
 	if d, _ := f.p.Detail("user/org.example.Spawned"); d.Spawn == nil || d.Spawn.Suggested == nil ||
 		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note.Zh == "" {
 		t.Errorf("suggestion %+v", d.Spawn)
@@ -529,21 +530,31 @@ apps:
 	}
 }
 
-// The global flatpark-spawn tab knows whether the extension is deployed.
+// deploySpawn deploys the flatpark-spawn extension in the user
+// installation (runtime/org.flatpark.Spawn/<arch>/<branch>/active).
+func (f *fixture) deploySpawn(t *testing.T) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(f.fp.UserDir, "runtime", SpawnExtension, "x86_64", "1", "active"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The global page has the flatpark-spawn tab only while the extension is
+// deployed.
 func TestSpawnInstalled(t *testing.T) {
 	f := newFixture(t)
 	g, _ := f.p.Detail(GlobalKey)
-	if g.Spawn == nil || g.Spawn.Installed {
-		t.Fatalf("no extension, installed: %+v", g.Spawn)
+	if g.Spawn != nil {
+		t.Fatalf("no extension, global spawn tab: %+v", g.Spawn)
 	}
 	// Only a deployed branch (active/) counts.
 	base := filepath.Join(f.fp.UserDir, "runtime", SpawnExtension, "x86_64", "1")
 	os.MkdirAll(base, 0o755)
-	if g, _ = f.p.Detail(GlobalKey); g.Spawn.Installed {
+	if g, _ = f.p.Detail(GlobalKey); g.Spawn != nil {
 		t.Error("branch without active/ counts as installed")
 	}
-	os.MkdirAll(filepath.Join(base, "active"), 0o755)
-	if g, _ = f.p.Detail(GlobalKey); !g.Spawn.Installed {
+	f.deploySpawn(t)
+	if g, _ = f.p.Detail(GlobalKey); g.Spawn == nil {
 		t.Error("deployed extension not seen")
 	}
 }

@@ -18,6 +18,7 @@ const spawnKey = "user/" + spawnID
 func spawnFixture(t *testing.T, cfg string) *fixture {
 	t.Helper()
 	f := newFixture(t)
+	f.deploySpawn(t)
 	if err := os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755); err != nil {
 		t.Fatal(err)
 	}
