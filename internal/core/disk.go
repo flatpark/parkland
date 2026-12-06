@@ -116,7 +116,10 @@ type GlobalDisk struct {
 	// not look (installations.d invisible in the sandbox, …).
 	Uncertain []string     `json:"uncertain,omitempty"`
 	Runtimes  []RuntimeRow `json:"runtimes"`
-	Running   bool         `json:"running"`
+	// StaleOverrides are the user overrides of apps that are not
+	// installed (Uncertain applies to them too).
+	StaleOverrides []StaleOverride `json:"stale_overrides"`
+	Running        bool            `json:"running"`
 	// Management is the mode the page's delete actions need.
 	Management Management `json:"management"`
 }
@@ -131,6 +134,16 @@ type AppData struct {
 	Modified  string       `json:"modified,omitempty"`
 	Size      diskuse.Size `json:"size"`
 	Sized     bool         `json:"sized"` // Size is known (the whole directory was measured)
+}
+
+// StaleOverride is a user override file (overrides/<id>) of an app that
+// no visible installation has.
+type StaleOverride struct {
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Modified string `json:"modified,omitempty"`
+	// Content is the file as it is (an override is a few lines).
+	Content string `json:"content"`
 }
 
 // RuntimeRow is one installed runtime or extension, and whether
@@ -459,7 +472,7 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 // GlobalDiskPage is the global Disk tab; with start, ~/.var/app and the
 // runtimes are measured.
 func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
-	g := &GlobalDisk{Apps: []AppData{}, Leftovers: []AppData{}, Management: p.Management()}
+	g := &GlobalDisk{Apps: []AppData{}, Leftovers: []AppData{}, StaleOverrides: []StaleOverride{}, Management: p.Management()}
 	va := p.varApp()
 	p.mu.Lock()
 	apps := p.apps
@@ -505,6 +518,7 @@ func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
 		}
 	}
 	sort.SliceStable(g.Apps, func(i, j int) bool { return g.Apps[i].Size.Bytes > g.Apps[j].Size.Bytes })
+	g.StaleOverrides = p.staleOverrides()
 	g.Runtimes = p.runtimes()
 	g.Running = g.VarApp.State == diskuse.StateRunning
 	for _, r := range g.Runtimes {
@@ -523,6 +537,63 @@ func (p *Parkland) GlobalDiskPage(start bool) *GlobalDisk {
 		}
 	}
 	return g
+}
+
+// staleOverrides lists the user overrides of apps no visible
+// installation has (any branch, any installation: a user override applies
+// to them all). The global override is not one.
+func (p *Parkland) staleOverrides() []StaleOverride {
+	p.mu.Lock()
+	all := p.allApps
+	p.mu.Unlock()
+	installed := map[string]bool{}
+	for _, a := range all {
+		installed[a.ID] = true
+	}
+	out := []StaleOverride{}
+	dir := filepath.Dir(p.paths.UserAppOverridePath(SelfID))
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if !e.Type().IsRegular() || name == "global" || strings.HasPrefix(name, ".") || installed[name] {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		so := StaleOverride{ID: name, Path: path, Content: string(data)}
+		if fi, err := e.Info(); err == nil {
+			so.Modified = fi.ModTime().UTC().Format(time.RFC3339)
+		}
+		out = append(out, so)
+	}
+	return out
+}
+
+// DeleteStaleOverrides deletes user overrides the global Disk tab lists
+// as stale (by path); any other path is refused. It needs no management
+// mode: Parkland writes the user overrides itself.
+func (p *Parkland) DeleteStaleOverrides(paths []string) error {
+	stale := map[string]bool{}
+	for _, s := range p.staleOverrides() {
+		stale[s.Path] = true
+	}
+	for _, path := range paths {
+		if !stale[filepath.Clean(path)] {
+			return fmt.Errorf("%s: %w", path, ErrNotListed)
+		}
+	}
+	for _, path := range paths {
+		if err := perms.ResetOverride(filepath.Clean(path)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ErrNotListed: a path the page does not show; Parkland only measures

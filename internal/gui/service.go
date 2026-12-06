@@ -421,6 +421,12 @@ func (s *Service) DeleteData(path string, cacheOnly bool) DeleteReply {
 	return deleteReply([]core.HostResult{*r}, nil)
 }
 
+// DeleteStaleOverrides deletes the user overrides of apps that are not
+// installed (by path, as the global Disk tab lists them).
+func (s *Service) DeleteStaleOverrides(paths []string) DeleteReply {
+	return deleteReply(nil, s.p.DeleteStaleOverrides(paths))
+}
+
 // RemoveRuntimes uninstalls unused runtimes (by their directory).
 func (s *Service) RemoveRuntimes(paths []string) DeleteReply {
 	r, err := s.p.RemoveRuntimes(context.Background(), paths)

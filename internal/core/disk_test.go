@@ -275,6 +275,43 @@ func TestGlobalDisk(t *testing.T) {
 	}
 }
 
+// The user overrides of apps no visible installation has are listed and
+// can be deleted; installed apps' and the global override are not.
+func TestStaleOverrides(t *testing.T) {
+	f := diskFixture(t)
+	gone := f.fp.OverridePath("org.example.Gone", false)
+	put(t, filepath.Dir(gone), map[string]string{
+		"org.example.Gone":  "[Context]\nshared=network;\n",
+		"org.example.Plain": "[Context]\nshared=!network;\n",
+		"global":            "[Context]\nsockets=!x11;\n",
+	})
+	g := f.p.GlobalDiskPage(false)
+	if len(g.StaleOverrides) != 1 || g.StaleOverrides[0].ID != "org.example.Gone" || g.StaleOverrides[0].Path != gone ||
+		!strings.Contains(g.StaleOverrides[0].Content, "network") || g.StaleOverrides[0].Modified == "" {
+		t.Fatalf("stale %+v", g.StaleOverrides)
+	}
+	for _, bad := range []string{f.fp.OverridePath("org.example.Plain", false), f.fp.OverridePath("", false), "/etc/passwd"} {
+		if err := f.p.DeleteStaleOverrides([]string{gone, bad}); !errors.Is(err, ErrNotListed) {
+			t.Errorf("deleted %s: %v", bad, err)
+		}
+	}
+	if _, err := os.Stat(gone); err != nil {
+		t.Fatal("a refused call deleted something:", err)
+	}
+	if err := f.p.DeleteStaleOverrides([]string{gone}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Errorf("still there: %v", err)
+	}
+	if _, err := os.Stat(f.fp.OverridePath("org.example.Plain", false)); err != nil {
+		t.Errorf("installed app's override: %v", err)
+	}
+	if g := f.p.GlobalDiskPage(false); len(g.StaleOverrides) != 0 {
+		t.Errorf("after delete %+v", g.StaleOverrides)
+	}
+}
+
 // In the sandbox, the host directories flatpak mounts inside Parkland's
 // own ~/.var/app/<id> for its permissions (xdg-data/flatpak, …) are not
 // its data: ~/.var/app counts only what is there on the host.
