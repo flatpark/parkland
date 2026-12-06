@@ -11,6 +11,8 @@ any other remote or a local bundle).
 - **FlatPark extras.** Suggested permissions of FlatPark apps as switches,
   and the flatpark-spawn panel.
 
+![An app's permissions, with where each comes from](docs/preview/app.png)
+
 ## Permissions (Flatseal)
 
 Pick an app on the left; its Permissions tab shows every permission with
@@ -33,7 +35,8 @@ If something else changes an override while Parkland is open (Flatseal,
 
 - An app list with search and filters: remote, runtime, user or system
   installation, changed permissions, FlatPark suggestions, flatpark-spawn,
-  warnings.
+  warnings, apps `rpak patch` changed (with what it changed, on the About
+  tab).
 - **Disk** tab: the app's size, its data in `~/.var/app`, and the size of
   every directory it is allowed to reach; open its data directory in your
   file manager, clear its cache or delete its data.
@@ -45,6 +48,8 @@ If something else changes an override while Parkland is open (Flatseal,
   `flatpak uninstall --unused` would take, and can be uninstalled; any
   runtime can be pinned or unpinned.
 - **Uninstall** an app, with or without its data.
+
+![The Disk tab: how much room an app and its data take](docs/preview/disk.png)
 
 ### Management mode
 
