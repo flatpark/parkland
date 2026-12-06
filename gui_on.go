@@ -13,7 +13,8 @@ import (
 )
 
 // runGUI opens the window on app's page (an app id, "global" or "").
-// A second launch hands its --app to this window, which switches to it:
+// A second launch hands its --app to this window, which switches to it
+// (app may also be "settings"):
 // the single-instance bus name is org.flatpark.Parkland.SingleInstance,
 // which a Flatpak app may own under its own id without extra permissions.
 func runGUI(app string) error {
@@ -50,6 +51,7 @@ func runGUI(app string) error {
 		},
 	})
 	svc.OpenURL = a.Browser.OpenURL
+	svc.Quit = a.Quit
 	svc.OpenDirectory = func(p string) error { return portal.OpenDirectory("", p, activationToken()) }
 	win = a.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     title,

@@ -52,10 +52,11 @@ Out of the box Parkland only reads and writes overrides; it cannot run
 `flatpak` or anything else on your system. Uninstalling, deleting data,
 uninstalling unused runtimes, pinning them and measuring directories Parkland cannot read
 need that, so they are behind
-**management mode**, which you turn on yourself: the uninstall dialog or
-the ⋯ menu adds `--talk-name=org.freedesktop.Flatpak` to Parkland's own
-override, and it takes effect after Parkland restarts. With it on, Parkland
-can run commands on your system; the ⋯ menu turns it off again.
+**management mode**, which you turn on yourself: the uninstall dialog, a
+Disk tab or Parkland's settings (the gear at the top of the list) add
+`--talk-name=org.freedesktop.Flatpak` to Parkland's own override after you
+confirm, and Parkland restarts so that it takes effect. With it on, Parkland
+can run commands on your system; the settings turn it off again.
 
 ## FlatPark extras
 
@@ -88,8 +89,9 @@ Open a given app's page directly (an open window switches to it):
 flatpak run org.flatpark.Parkland --app <app-id>
 ```
 
-Parkland is in English and Chinese and follows your system's language;
-`FPM_LANG=en` or `FPM_LANG=zh` picks one.
+Parkland is in English and Chinese and follows your system's language
+unless its settings pick one (`FPM_LANG=en` or `FPM_LANG=zh` stands in for
+the system's language). Its theme follows the system's, or the settings'.
 
 ## License
 

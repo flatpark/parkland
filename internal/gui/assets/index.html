@@ -11,7 +11,8 @@
   <div class="brand" style="--wails-draggable:drag">
     <img src="logo.svg" alt="">
     <span id="title"></span>
-    <button class="icon-btn" id="menu-btn" aria-haspopup="menu" style="--wails-draggable:no-drag"></button>
+    <button class="icon-btn" id="reload-btn" style="--wails-draggable:no-drag"></button>
+    <button class="icon-btn" id="settings-btn" style="--wails-draggable:no-drag"></button>
   </div>
   <div class="search"><input id="q" type="search" autocomplete="off" spellcheck="false"></div>
   <div class="filters" id="filters"></div>
@@ -26,7 +27,6 @@
   <main id="main"></main>
 </div>
 <dialog id="dlg"></dialog>
-<div class="menu" id="menu" role="menu" hidden></div>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

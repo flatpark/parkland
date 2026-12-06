@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/flatpark/parkland/internal/core"
+	"github.com/flatpark/parkland/internal/gui"
 	"github.com/flatpark/parkland/internal/portal"
 )
 
@@ -18,7 +20,8 @@ var version = "dev"
 const usage = `Parkland (org.flatpark.Parkland) %s
 
 Usage:
-  org.flatpark.Parkland [--app <id>]         open the window (on <id>'s page);
+  org.flatpark.Parkland [--app <id>]         open the window (on <id>'s page;
+                                            global or settings for those pages);
                                             a running window switches to it
   org.flatpark.Parkland --dump [--app <id>] [--no-disk]
                                             print what the window shows as JSON
@@ -36,6 +39,10 @@ func main() {
 	dump := fs.Bool("dump", false, "")
 	noDisk := fs.Bool("no-disk", false, "")
 	showVersion := fs.Bool("version", false, "")
+	// --restarted (not in the usage): started by Restart, so wait until
+	// the old window has given up the single-instance name; else this
+	// launch would only hand its --app to that window and exit.
+	restarted := fs.Bool("restarted", false, "")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
@@ -56,6 +63,9 @@ func main() {
 		}
 	default:
 		warnNoDisplay(os.Stderr, os.Getenv)
+		if *restarted {
+			portal.WaitNameReleased(gui.AppID+".SingleInstance", 100, func() { time.Sleep(100 * time.Millisecond) })
+		}
 		if err := runGUI(*app); err != nil {
 			fmt.Fprintln(os.Stderr, "org.flatpark.Parkland:", err)
 			os.Exit(1)

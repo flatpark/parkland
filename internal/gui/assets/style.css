@@ -1,7 +1,8 @@
 /* Parkland's page. The palette, type, spacing and controls are
    cellar's (../cellar/internal/gui/assets/index.html, same author, MIT here),
    so the two look like one family; the accent is Parkland's own green.
-   Dark follows the system. */
+   Dark follows the system unless the settings pick a theme
+   (html[data-theme]); the dark palette is written twice for that. */
 :root {
   --bg: #f6f5f3; --panel: #ffffff; --side: #efedea; --line: #e2dfda; --soft: #f3f1ee;
   --text: #1f1d1a; --mute: #77726b; --faint: #a8a29a;
@@ -12,7 +13,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #1b1a19; --panel: #232220; --side: #161514; --line: #34322f; --soft: #2a2927;
     --text: #ebe8e3; --mute: #9b958c; --faint: #6c675f;
     --accent: #5cc0a2; --accent-soft: #1f3631; --on: #3f9e83;
@@ -20,6 +21,14 @@
     --sys: #8fb3e8; --sys-soft: #1f2a3a;
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #1b1a19; --panel: #232220; --side: #161514; --line: #34322f; --soft: #2a2927;
+  --text: #ebe8e3; --mute: #9b958c; --faint: #6c675f;
+  --accent: #5cc0a2; --accent-soft: #1f3631; --on: #3f9e83;
+  --ok: #6cc28f; --warn: #e0a54a; --warn-soft: #3a2f1c; --err: #ef6b62; --err-soft: #3d2220;
+  --sys: #8fb3e8; --sys-soft: #1f2a3a;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -45,8 +54,11 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
   display: flex; gap: 8px; align-items: center; }
 .brand img { width: 24px; height: 24px; }
 .brand span { flex: 1; min-width: 0; }
-.icon-btn { border: none; background: none; padding: 2px 8px; border-radius: 6px; font-size: 18px; line-height: 1; color: var(--mute); }
+.icon-btn { border: none; background: none; padding: 5px; border-radius: 6px; line-height: 0; color: var(--mute); }
 .icon-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.icon-btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.icon-btn + .icon-btn { margin-left: -6px; }
+#reload-btn.busy svg { animation: spin .7s linear infinite; }
 .search { padding: 4px 12px; }
 .search input { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .search input:focus { outline: none; border-color: var(--accent); }
@@ -332,6 +344,9 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16
 
 /* ── intro ───────────────────────────────────────────────────────────── */
 .intro h1 { font-size: 24px; margin: 8px 0 6px; }
+.intro .ihead { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
+.intro .ihead h1 { margin: 0; }
+.intro .ihead .btn { flex: none; }
 .intro h2 { font-size: 13px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .6px; margin: 26px 0 8px; }
 .intro p { max-width: 70ch; }
 .intro li { margin: 4px 0; }
@@ -341,13 +356,6 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16
 .spectrum div.out { border-color: var(--warn); background: var(--warn-soft); }
 
 /* ── menu, toast ─────────────────────────────────────────────────────── */
-.menu { position: fixed; z-index: 10; min-width: 190px; display: flex; flex-direction: column; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
-.menu[hidden] { display: none; }
-.menu button { border: none; background: none; text-align: left; padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
-.menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
-.menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 2px; }
-.menu .note { padding: 4px 10px; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: 80vw; background: var(--text); color: var(--bg);
   padding: 8px 16px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: pre-wrap; z-index: 20; }
 #toast.show { opacity: .94; }
@@ -418,3 +426,15 @@ pre.output { max-height: 220px; overflow: auto; background: var(--soft); border-
 .impact .grow { flex: 1; min-width: 0; }
 .impact input { margin-top: 3px; }
 .banner .impacts { background: var(--panel); }
+/* The settings page: a control sits level with its label. */
+.settings .item { align-items: center; }
+.settings .item .ctl { flex: none; }
+/* The language list drawn as the theme's segments are (WebKitGTK's own
+   select is taller and grey): same height, border and panel. */
+.settings .item select { -webkit-appearance: none; appearance: none; min-width: 140px; height: 28px; padding: 0 28px 0 12px;
+  font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+  background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a847c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.settings .item select:hover { border-color: var(--mute); }
+.settings .item select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings .item .desc .btnrow { margin-top: 6px; }
+.settings .card .pad .btnrow { margin-top: 12px; }

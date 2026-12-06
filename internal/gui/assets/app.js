@@ -12,6 +12,13 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const L = (x) => (x ? (getLang() === "en" ? x.en : x.zh) || x.en || "" : "");
 
 const INTRO = "\u0000intro";
+// SETTINGS is Parkland's own settings page (the gear by the reload
+// button); the service takes "settings" as a start page too.
+const SETTINGS = "settings";
+const RELOAD_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const GEAR_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M18.66 9.84L20.99 10.03L20.99 13.97L18.66 14.16L18.24 15.18L19.75 16.96L16.96 19.75L15.18 18.24L14.16 18.66L13.97 20.99L10.03 20.99L9.84 18.66L8.82 18.24L7.04 19.75L4.25 16.96L5.76 15.18L5.34 14.16L3.01 13.97L3.01 10.03L5.34 9.84L5.76 8.82L4.25 7.04L7.04 4.25L8.82 5.76L9.84 5.34L10.03 3.01L13.97 3.01L14.16 5.34L15.18 5.76L16.96 4.25L19.75 7.04L18.24 8.82Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+const SITE = { zh: "https://flatpark.org/zh-Hans/", en: "https://flatpark.org/" };
+const REPO = "https://github.com/flatpark/parkland";
 // GLOBAL_TILE is the global settings' icon: sliders on a tile the size of
 // an app icon.
 const GLOBAL_TILE = (cls = "gtile") => `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>`;
@@ -24,7 +31,10 @@ const DOCS = {
 
 let env = {};
 let apps = [];
-let sel = null;      // row key, "global" or INTRO
+let sel = null;      // row key, "global", SETTINGS or INTRO
+// The page the intro was opened from (settings), which its button goes
+// back to; null on the first start, when the button starts instead.
+let introBack = null;
 let detail = null;   // the shown page
 // The list's search and filters (kept for the session, not saved):
 // within a group any selected value matches, the groups must all match.
@@ -243,6 +253,7 @@ function renderList() {
       ${states || inst ? `<div class="sub"><span class="states">${states}</span>${inst ? `<span class="badge inst" title="${esc(kindLabel(a.install_kind))}">${esc(inst)}</span>` : ""}</div>` : ""}</div></div>`;
   }).join("") : `<div class="empty">${esc(apps.length ? t("无匹配的应用") : t("未找到已安装的应用"))}</div>`;
   $("#global-btn").className = "row global" + (sel === "global" ? " sel" : "");
+  $("#settings-btn").setAttribute("aria-pressed", String(sel === SETTINGS || (sel === INTRO && introBack === SETTINGS)));
   const n = $("#filters .count");
   if (n) n.textContent = rows.length === apps.length ? String(apps.length) : `${rows.length}/${apps.length}`;
   fitStates();
@@ -280,6 +291,7 @@ function renderFilters() {
 // ---------- pages ----------
 
 async function select(key) {
+  if (key === INTRO && sel !== INTRO) introBack = env.intro_seen ? sel : null;
   if (sel !== key) { disk = null; diskKey = null; openHelp.clear(); }
   sel = key;
   spawnMsg = null; routeRes = null;
@@ -288,6 +300,13 @@ async function select(key) {
   const row = document.querySelector("#list .row.sel");
   if (row) row.scrollIntoView({ block: "nearest" });
   if (key === INTRO) { detail = null; renderIntro(); return; }
+  if (key === SETTINGS) {
+    detail = null;
+    renderSettings();
+    try { mgmt = await call("Management"); } catch { /* keep */ }
+    if (sel === SETTINGS) renderSettings();
+    return;
+  }
   try {
     detail = await call("Detail", key);
   } catch (e) {
@@ -1012,8 +1031,8 @@ const MODE = { ro: "只读", rw: "读写", create: "可创建" };
 // management mode is not active ("" when it is).
 function mgmtNote(m) {
   if (!m || m.active) return "";
-  if (m.requested) return `<span class="note warn">${esc(t("管理模式已开启, 重启 Parkland 后生效。"))}</span>`;
-  return `<span class="note">${esc(t("需要管理模式"))}</span> <button class="btn small" data-menu="mgmt-on">${esc(t("开启管理模式"))}</button>`;
+  if (m.requested) return `<span class="note warn">${esc(t("管理模式已开启, 重启 Parkland 后生效。"))}</span> <button class="btn small" data-act="restart">${esc(t("立即重启"))}</button>`;
+  return `<span class="note">${esc(t("需要管理模式"))}</span> <button class="btn small" data-mgmt="on">${esc(t("开启管理模式"))}</button>`;
 }
 const offTitle = (m) => (m && m.active ? "" : ` title="${esc(t("需要管理模式"))}"`);
 
@@ -1221,7 +1240,7 @@ function renderUninstall() {
   if (!m.active) {
     h += `<div class="banner"><b>${esc(t("卸载需开启管理模式"))}</b>
       <div class="note">${esc(t("管理模式在 Parkland 自身的 override 中添加 --talk-name=org.freedesktop.Flatpak。开启后, 本应用可在宿主上执行命令。"))}</div>
-      ${m.requested ? `<div class="note warn">${esc(t("已开启, 重启 Parkland 后生效。"))}</div>`
+      ${m.requested ? `<div class="btnrow"><span class="note warn">${esc(t("已开启, 重启 Parkland 后生效。"))}</span><button class="btn small" data-act="restart">${esc(t("立即重启"))}</button></div>`
         : `<div class="btnrow"><button class="btn small" data-mgmt="on">${esc(t("开启管理模式"))}</button></div>`}</div>`;
   }
   h += `<div class="row"><button class="btn" data-ans="no" ${u.running ? "disabled" : ""}>${esc(t("取消"))}</button>
@@ -1247,13 +1266,41 @@ async function runUninstall() {
   renderUninstall();
 }
 
+// setMgmt turns the management mode on or off after asking, then
+// restarts Parkland: the mode is a permission of Parkland's own sandbox,
+// fixed when it starts.
 async function setMgmt(on) {
-  const cur = mgmt || await call("Management");
-  const r = await call("SetManagement", on, cur.revision);
+  if (uninst) { uninst = null; $("#dlg").close(); }
+  const body = on
+    ? `<p>${esc(t("管理模式在 Parkland 自身的 override 中添加 --talk-name=org.freedesktop.Flatpak。开启后, 本应用可在宿主上执行命令。"))}</p><p>${esc(t("用于卸载应用、删除数据与残留、卸载未使用的 runtime。可随时在设置中关闭。"))}</p>`
+    : `<p>${esc(t("关闭后 Parkland 不能再在宿主上执行命令, 卸载应用、删除数据与残留、卸载未使用的 runtime 都将不可用。"))}</p>`;
+  const ok = await ask(on ? t("开启管理模式?") : t("关闭管理模式?"),
+    body + `<p class="note">${esc(t("权限在启动时确定, 确认后 Parkland 将自动重启。"))}</p>`, on ? t("开启并重启") : t("关闭并重启"));
+  if (!ok) return;
+  let r;
+  try { r = await call("SetManagement", on, (await call("Management")).revision); } catch (e) { toast(String(e.message || e), true); return; }
   mgmt = r.management;
-  if (r.error) toast(r.conflict ? t("文件已被外部修改并重新加载, 本次修改未写入。") : r.error, true);
-  else toast(on ? t("管理模式已开启, 重启 Parkland 后生效。") : t("管理模式已关闭, 重启 Parkland 后生效。"));
-  if (uninst) { uninst.info.management = mgmt; renderUninstall(); }
+  if (r.error) {
+    toast(r.conflict ? t("文件已被外部修改并重新加载, 本次修改未写入。") : r.error, true);
+    return mgmtChanged();
+  }
+  return restart();
+}
+
+// restart starts a new Parkland on the shown page and closes this one.
+async function restart() {
+  try {
+    await call("Restart", sel === INTRO ? "" : sel || "");
+    toast(t("正在重启 Parkland"));
+  } catch (e) {
+    toast(t("无法自动重启 ({0}), 请手动重启 Parkland。", String(e.message || e)), true);
+    mgmtChanged();
+  }
+}
+
+// mgmtChanged draws again what shows the management mode.
+function mgmtChanged() {
+  if (sel === SETTINGS) renderSettings();
   else if (detail && diskShown()) loadDisk(false);
 }
 
@@ -1342,7 +1389,9 @@ async function pinRuntime(path, on) {
 function renderIntro() {
   const zh = getLang() !== "en";
   setTopTitle(`<b>${esc(t("欢迎使用 Parkland"))}</b>`);
-  $("#main").innerHTML = `<div class="page intro"><h1>${esc(t("欢迎使用 Parkland"))}</h1>
+  const btn = introBack ? `<button class="btn primary" data-act="intro-back">${esc(introBack === SETTINGS ? t("返回设置") : t("返回"))}</button>`
+    : `<button class="btn primary" data-act="intro-done">${esc(t("开始使用"))}</button>`;
+  $("#main").innerHTML = `<div class="page intro"><div class="ihead"><h1>${esc(t("欢迎使用 Parkland"))}</h1>${btn}</div>
   <p>${esc(t("Parkland 管理所有已安装应用的权限, 不限来源 (Flathub、FlatPark、其他 remote、本地安装包)。改动即时写入用户级 override, 格式与 flatpak override 完全一致, 应用下次启动时生效。"))}</p>
   <h2>${esc(t("权限分级"))}</h2>
   <div class="spectrum">
@@ -1370,8 +1419,99 @@ function renderIntro() {
     <li><a data-open="spawn">${esc(t("flatpark-spawn 的级别"))}</a></li>
     <li><a data-open="trust">${esc(t("信任与安全"))}</a></li>
   </ul>
-  <p><button class="btn primary" data-act="intro-done">${esc(t("开始使用"))}</button></p></div>`;
+  </div>`;
   void zh;
+}
+
+// ---------- settings ----------
+// Parkland's own settings: language, theme, the management mode, help and
+// what Parkland is. Language and theme are kept in settings.json
+// (gui.Prefs); the management mode in Parkland's own override.
+
+function prefSeg(name, cur, opts) {
+  return `<div class="seg" role="group">${opts.map(([v, label]) =>
+    `<button data-pref="${name}" data-value="${v}" aria-pressed="${cur === v}">${esc(label)}</button>`).join("")}</div>`;
+}
+const setItem = (label, desc, ctl = "") => `<div class="item"><div class="txt"><div class="label">${esc(label)}</div>${desc ? `<div class="desc">${desc}</div>` : ""}</div>${ctl ? `<div class="ctl">${ctl}</div>` : ""}</div>`;
+const setCard = (title, body) => `<section class="card"><h2>${esc(title)}</h2><div class="body">${body}</div></section>`;
+
+function renderSettings() {
+  setTopTitle(`<img class="ico small" src="logo.svg" alt=""><b>${esc(t("Parkland 设置"))}</b>`);
+  const p = env.prefs || {}, en = getLang() === "en";
+  let h = `<div class="page settings"><div class="head"><img class="ico" src="logo.svg" alt=""><div class="grow"><h1>${esc(t("Parkland 设置"))}</h1>
+    <div class="meta">${esc(t("Parkland 自身的设置, 不影响任何应用的权限。"))}</div></div></div>`;
+
+  h += setCard(t("外观"),
+    setItem(t("语言"), "", `<select data-prefsel="lang">${[["", t("跟随系统")], ["zh", "中文"], ["en", "English"]].map(([v, label]) =>
+      `<option value="${v}" ${(p.lang || "") === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`) +
+    setItem(t("主题"), "", prefSeg("theme", p.theme || "", [["", t("跟随系统")], ["light", t("浅色")], ["dark", t("深色")]])));
+
+  const m = mgmt;
+  let mg;
+  if (m && !m.in_sandbox) {
+    mg = setItem(t("管理模式"), esc(t("Parkland 未在 Flatpak 沙箱中运行, 可直接在宿主上执行命令, 不需要管理模式。")));
+  } else {
+    const desc = esc(m && m.active ? t("已开启: Parkland 可在宿主上执行命令, 用于卸载应用、删除数据与残留、卸载未使用的 runtime。")
+      : t("开启后 Parkland 可在宿主上执行命令, 用于卸载应用、删除数据与残留、卸载未使用的 runtime。")) +
+      (m && m.restart ? `<div class="btnrow"><span class="note warn">${esc(m.requested ? t("已开启, 重启 Parkland 后生效。") : t("已关闭, 重启 Parkland 后生效。"))}</span><button class="btn small" data-act="restart">${esc(t("立即重启"))}</button></div>` : "");
+    const sw = `<label class="switch"><input type="checkbox" data-mgmtsw ${m && m.requested ? "checked" : ""} ${m ? "" : "disabled"}><span></span></label>`;
+    mg = setItem(t("管理模式"), desc, sw);
+  }
+  h += setCard(t("高级"), mg);
+
+  const doc = (k, label) => `<button class="btn small" data-open="${k}">${esc(label)}</button>`;
+  h += setCard(t("帮助"),
+    setItem(t("使用说明"), esc(t("权限分级、哪些权限会离开沙箱, 以及 Parkland 的使用方式。")), `<button class="btn small" data-act="intro">${esc(t("打开"))}</button>`) +
+    setItem(t("文档"), `<div class="btnrow">${doc("override", t("flatpak override 与常见场景"))}${doc("store", t("门户权限 (permission store)"))}${doc("spawn", t("flatpark-spawn 的级别"))}${doc("trust", t("信任与安全"))}</div>`));
+
+  const kv = [[t("版本"), `<code>${esc(env.version)}</code>`], ["flatpak", `<code>${esc(env.flatpak_version || "?")}</code>`], [t("许可证"), "<code>MIT</code>"]];
+  const site = SITE[en ? "en" : "zh"];
+  h += setCard(t("关于"), `<div class="pad"><div class="kv">${kv.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div>
+    <div class="btnrow"><button class="btn small" data-url="${esc(site)}" title="${esc(site)}">${esc(t("官网"))}</button>
+    <button class="btn small" data-url="${REPO}" title="${REPO}">${esc(t("源代码"))}</button>
+    <button class="btn small" data-url="${REPO}/issues" title="${REPO}/issues">${esc(t("问题反馈"))}</button></div></div>`);
+  const main = $("#main"), scroll = main.scrollTop;
+  main.innerHTML = h + `</div>`;
+  main.scrollTop = scroll;
+}
+
+// applyTheme puts the chosen theme on the page ("" follows the system).
+function applyTheme() {
+  const th = (env.prefs || {}).theme || "";
+  if (th) document.documentElement.dataset.theme = th;
+  else delete document.documentElement.dataset.theme;
+}
+
+// setPref saves one setting and redraws what it changes.
+async function setPref(name, value) {
+  const prefs = { ...(env.prefs || {}), [name]: value };
+  let e;
+  try { e = await call("SetPrefs", prefs); } catch (err) { toast(String(err.message || err), true); return; }
+  env.prefs = e.prefs; env.lang = e.lang; env.system_lang = e.system_lang;
+  applyTheme();
+  if (getLang() !== env.lang) {
+    setLang(env.lang);
+    chrome();
+    renderFilters();
+    renderList();
+  }
+  if (sel === SETTINGS) renderSettings();
+}
+
+// reload reads the app list and the shown page again; the button turns
+// while it does.
+async function reload() {
+  const b = $("#reload-btn");
+  if (b.classList.contains("busy")) return;
+  b.classList.add("busy");
+  const at = Date.now();
+  try {
+    await refocus();
+    if (sel === SETTINGS) await select(SETTINGS);
+    else if (sel && sel !== INTRO) await select(sel);
+  } finally {
+    setTimeout(() => b.classList.remove("busy"), Math.max(0, 500 - (Date.now() - at)));
+  }
 }
 
 // ---------- actions ----------
@@ -1602,7 +1742,7 @@ async function route(form) {
 
 async function refocus() {
   if (busy) return;
-  const key = sel && sel !== INTRO ? sel : "";
+  const key = sel && sel !== INTRO && sel !== SETTINGS ? sel : "";
   let r;
   try { r = await call("Focus", key); } catch { return; }
   apps = r.list || [];
@@ -1621,28 +1761,10 @@ async function refocus() {
   renderList();
 }
 
-async function openMenu() {
-  const m = $("#menu");
-  const b = $("#menu-btn").getBoundingClientRect();
-  try { mgmt = await call("Management"); } catch { /* keep */ }
-  let prof = "";
-  if (mgmt && mgmt.in_sandbox) {
-    prof = mgmt.requested ? `<button data-menu="mgmt-off">${esc(t("关闭管理模式"))}</button>` : `<button data-menu="mgmt-on">${esc(t("开启管理模式"))}</button>`;
-    if (mgmt.restart) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理模式变更将在重启 Parkland 后生效"))}</div>`;
-    else if (mgmt.active) prof += `<div class="note" style="padding:4px 10px">${esc(t("管理模式已开启: 本应用可在宿主上执行命令"))}</div>`;
-  }
-  m.innerHTML = `<button data-menu="intro">${esc(t("使用说明"))}</button><button data-menu="global">${esc(t("全局设置"))}</button>
-    <button data-menu="rescan">${esc(t("重新加载"))}</button><hr>${prof}<div class="note" style="padding:4px 10px">${esc(t("版本 {0} · flatpak {1}", env.version, env.flatpak_version || "?"))}</div>`;
-  m.style.left = b.left + "px";
-  m.style.top = b.bottom + 4 + "px";
-  m.hidden = false;
-}
-
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],#global-btn,#menu-btn");
-  if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
   const d = el.dataset;
@@ -1679,15 +1801,11 @@ document.addEventListener("click", async (ev) => {
   if (d.rtpin) return pinRuntime(d.rtpin, d.on === "1");
   if (d.spawnsuggest !== undefined && detail && detail.spawn && detail.spawn.suggested) return spawnSet({ op: "level", level: detail.spawn.suggested.level });
   if (el.id === "global-btn") return select("global");
-  if (el.id === "menu-btn") return openMenu();
-  if (d.menu === "intro") return select(INTRO);
-  if (d.menu === "global") return select("global");
-  if (d.menu === "mgmt-off") return setMgmt(false);
-  if (d.menu === "mgmt-on") {
-    if (await ask(t("开启管理模式?"), `<p>${esc(t("管理模式在 Parkland 自身的 override 中添加 --talk-name=org.freedesktop.Flatpak。开启后, 本应用可在宿主上执行命令。"))}</p><p>${esc(t("用于卸载应用、删除数据与残留、卸载未使用的 runtime。重启 Parkland 后生效, 可随时在此菜单中关闭。"))}</p>`, t("开启管理模式"))) return setMgmt(true);
-    return;
-  }
-  if (d.menu === "rescan") { await refocus(); if (sel && sel !== INTRO) select(sel); return; }
+  if (el.id === "reload-btn") return reload();
+  if (el.id === "settings-btn") return select(SETTINGS);
+  if (d.pref && el.getAttribute("aria-pressed") !== "true") return setPref(d.pref, d.value);
+  if (d.act === "intro") return select(INTRO);
+  if (d.act === "restart") return restart();
   if (d.key) return select(d.key);
   if (d.fold) { folded.has(d.fold) ? folded.delete(d.fold) : folded.add(d.fold); renderDetail(); return; }
   if (d.only !== undefined) { onlyChanged = !onlyChanged; renderDetail(); return; }
@@ -1723,6 +1841,7 @@ document.addEventListener("click", async (ev) => {
     return loadDisk(false);
   }
   if (d.act === "appstream" && detail && detail.app) return call("Open", "appstream:" + detail.app.id).catch((e) => toast(String(e.message || e), true));
+  if (d.act === "intro-back") return select(introBack || SETTINGS);
   if (d.act === "intro-done") { await call("IntroSeen"); env.intro_seen = true; const first = shown()[0]; return first ? select(first.key) : select("global"); }
   if (d.portal !== undefined && el.tagName === "BUTTON") return setPortal(d.portal, d.value);
   if (d.revert) return apply({ op: "revert", entry: d.revert, name: d.name });
@@ -1852,7 +1971,8 @@ document.addEventListener("keydown", (ev) => {
   if (completing(ev.target) && suggestKey(ev)) return;
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".row")) { ev.preventDefault(); select(ev.target.id === "global-btn" ? "global" : ev.target.dataset.key); }
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("[data-diskapp]")) { ev.preventDefault(); tab = "disk"; select(ev.target.dataset.diskapp); }
-  if (ev.key === "Escape") { $("#menu").hidden = true; if (filterOpen) { filterOpen = false; renderFilters(); renderList(); } }
+  if (ev.key === "Escape" && filterOpen) { filterOpen = false; renderFilters(); renderList(); }
+  if (ev.key === "F5" || ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "r")) { ev.preventDefault(); reload(); }
 });
 
 document.addEventListener("change", (ev) => {
@@ -1865,6 +1985,8 @@ document.addEventListener("change", (ev) => {
   }
   if (el.dataset.deldata !== undefined && uninst) { uninst.deleteData = el.checked; renderUninstall(); return; }
   if (el.dataset.option) return setOption(el.dataset.option, el.checked);
+  if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
+  if (el.dataset.mgmtsw !== undefined) { const on = el.checked; el.checked = !on; return setMgmt(on); }
   if (el.dataset.toggle) return apply({ op: "toggle", entry: el.dataset.toggle, on: el.checked });
   if (el.dataset.set) return apply({ op: "set", entry: el.dataset.set, name: el.dataset.name, value: el.value });
 });
@@ -1937,18 +2059,28 @@ Events.On("select", (ev) => { const key = ev.data; if (key) select(key); });
 
 // ---------- start ----------
 
-async function start() {
-  env = await call("Env");
-  try { mgmt = await call("Management"); } catch { /* the Run button stays off */ }
-  setLang(env.lang);
+// chrome is the window's fixed text, again when the language changes.
+function chrome() {
   document.title = t("Parkland");
   $("#title").textContent = t("Parkland");
-  $("#menu-btn").textContent = "⋯";
-  $("#menu-btn").title = t("菜单");
+  $("#reload-btn").innerHTML = RELOAD_ICON;
+  $("#reload-btn").title = t("重新加载 (F5)");
+  $("#reload-btn").setAttribute("aria-label", t("重新加载"));
+  $("#settings-btn").innerHTML = GEAR_ICON;
+  $("#settings-btn").title = t("Parkland 设置");
+  $("#settings-btn").setAttribute("aria-label", t("Parkland 设置"));
   $("#winclose").title = t("关闭");
   $("#winclose").setAttribute("aria-label", t("关闭"));
   $("#q").placeholder = t("搜索应用");
   $("#global-btn").innerHTML = `${GLOBAL_TILE()}<div class="txt"><div class="name">${esc(t("全局设置"))}</div><div class="sub">${esc(t("所有应用共用的 override"))}</div></div>`;
+}
+
+async function start() {
+  env = await call("Env");
+  applyTheme();
+  try { mgmt = await call("Management"); } catch { /* the Run button stays off */ }
+  setLang(env.lang);
+  chrome();
   renderFilters();
   apps = await call("List");
   renderList();
