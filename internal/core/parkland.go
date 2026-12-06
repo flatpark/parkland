@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/rpak/patches"
 
 	"github.com/flatpark/parkland/internal/diskuse"
 	"github.com/flatpark/parkland/internal/installs"
@@ -82,8 +83,9 @@ type Parkland struct {
 	pinCache map[string]*installs.Pins // installation path → pins the host listed (nil: it could not)
 	insts    []installs.Installation
 	problems []string
-	remotes  map[string]map[string]string // installation path → remote → url
-	seen     map[string]string            // watched file → fingerprint
+	remotes  map[string]map[string]string      // installation path → remote → url
+	patches  map[string]map[string]patches.App // installation path → ref → rpak's record
+	seen     map[string]string                 // watched file → fingerprint
 	// undo is what the last global layer edit's files were (global.go).
 	undo []fileSnap
 
@@ -181,8 +183,10 @@ func (p *Parkland) Rescan() {
 	for _, in := range insts {
 		remotes[in.Path] = readRemotes(filepath.Join(in.Path, "repo", "config"))
 	}
+	pats, pprobs := loadPatches(insts)
+	probs = append(probs, pprobs...)
 	p.mu.Lock()
-	p.apps, p.allApps, p.insts, p.problems, p.remotes = apps, all, insts, probs, remotes
+	p.apps, p.allApps, p.insts, p.problems, p.remotes, p.patches = apps, all, insts, probs, remotes, pats
 	p.pinCache = nil
 	p.mu.Unlock()
 }
@@ -266,6 +270,8 @@ type AppRow struct {
 	// GlobalDenied: the user global override takes something away from
 	// the app (Detail.GlobalDenied says what).
 	GlobalDenied bool `json:"global_denied,omitempty"`
+	// Patch is what rpak patch changed about the app (nil: nothing).
+	Patch *PatchInfo `json:"patch,omitempty"`
 }
 
 func instKey(in installs.Installation) string {
@@ -335,6 +341,9 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 	}
 	denied, _, _ := globalDenied(st)
 	r.GlobalDenied = len(denied) > 0
+	if r.Patch = p.patchOf(a); r.Patch != nil && r.Patch.Lost {
+		r.Warnings = append(r.Warnings, "rpak-patch-lost")
+	}
 	return r
 }
 

@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/flatpark/flatpark-spawn v0.3.2
+	github.com/flatpark/rpak v0.5.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/wailsapp/wails/v3 v3.0.0-beta.28
 )

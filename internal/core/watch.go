@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/flatpark/rpak/patches"
 )
 
 // The window reloads a page when it regains focus and a file the page was
@@ -28,7 +30,7 @@ func (p *Parkland) files(d *Detail) []string {
 	if d.App != nil {
 		fs = append(fs, d.OverridePath, filepath.Join(sysOver, d.App.ID), p.spawn.StatusFile(d.App.ID))
 		if a, err := p.find(d.Key); err == nil {
-			fs = append(fs, a.MetadataPath)
+			fs = append(fs, a.MetadataPath, patches.Path(a.Installation.Path))
 		}
 	}
 	sort.Strings(fs)

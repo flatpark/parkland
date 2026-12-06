@@ -120,6 +120,7 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .st.spawn.off { --c: var(--faint); }
 .st.mod { --c: var(--warn); }
 .st.gdeny { --c: var(--err); }
+.st.patch { --c: var(--sys); }
 .empty { color: var(--mute); padding: 12px 10px; font-size: 13px; }
 .sys { padding: 8px; border-top: 1px solid var(--line); }
 .sys .row .name { font-weight: 600; }
@@ -142,6 +143,7 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
    of its list row's second line and beside the id on its page. */
 .badge.origin { background: var(--accent-soft); color: var(--accent); }
 .badge.mod { background: var(--warn-soft); color: var(--warn); }
+.badge.patch { font-family: var(--mono); font-size: 10.5px; }
 .badge.spawn { font-family: var(--mono); font-size: 10.5px; }
 .badge.spawn.live { background: var(--warn-soft); color: var(--warn); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }

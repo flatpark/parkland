@@ -160,6 +160,7 @@ const GROUPS = {
 const STATUS = {
   changed: { label: "已配置权限", test: (a) => a.has_override },
   spawn: { label: "启用 flatpark-spawn", test: (a) => a.spawn },
+  patch: { label: "rpak 补丁", test: (a) => !!a.patch },
   options: { label: "含 FlatPark 建议权限", test: (a) => a.has_options },
   warn: { label: "存在警告", test: (a) => (a.warnings || []).length > 0 },
   gdeny: { label: "受全局拒绝影响", test: (a) => a.global_denied },
@@ -196,6 +197,7 @@ const WARN = {
   "spawn-talk-name": "flatpark-spawn 级别与 talk-name 权限不一致",
   "spawn-config": "flatpark-spawn 的 config.yaml 存在错误",
   "override-error": "override 文件存在错误, flatpak 将拒绝运行该应用",
+  "rpak-patch-lost": "rpak 补丁已失效 (可能被原版 flatpak 更新或重装), 运行 rpak update 重新应用",
 };
 // warnText is a warning code of an app in words; a spawn mismatch the
 // global override causes says so, so it is not taken for this app's fault.
@@ -214,6 +216,7 @@ function appMarks(a) {
   if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(warnTitle(a))}">⚠</span>`);
   if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
   if (a.has_override) marks.push(`<span class="badge mod" title="${esc(t("存在用户 override"))}">${esc(t("已配置"))}</span>`);
+  if (a.patch) marks.push(`<span class="badge patch" title="${esc(patchTitle(a.patch))}">${esc(t("rpak 补丁"))}</span>`);
   return marks.join("");
 }
 
@@ -227,7 +230,18 @@ function listStates(a) {
   if (a.global_denied) out.push(st("gdeny", t("全局拒绝"), t("全局设置拒绝了此应用的部分权限")));
   if (a.spawn) out.push(st(a.spawn_active ? "spawn" : "spawn off", a.spawn_active ? a.spawn_level : "spawn off", "flatpark-spawn"));
   if (a.has_override) out.push(st("mod", t("已配置"), t("存在用户 override")));
+  if (a.patch) out.push(st("patch", t("rpak 补丁"), patchTitle(a.patch)));
   return out.join("");
+}
+
+// shortRuntime is a runtime ref as id branch (org.freedesktop.Platform 26.08).
+const shortRuntime = (r) => { const p = (r || "").split("/"); return p.length === 3 ? `${p[0]} ${p[2]}` : r || ""; };
+// patchTitle says in a line what rpak changed about an app.
+function patchTitle(p) {
+  const parts = [];
+  if (p.runtime) parts.push(t("运行时 {0} → {1}", shortRuntime(p.original_runtime), (p.runtime || "").split("/")[2] || p.runtime));
+  if ((p.sources || []).length) parts.push(t("替换了 {0} 个 extra-data 文件", p.sources.length));
+  return `rpak patch: ${parts.join("; ") || (p.kinds || []).join(", ")}`;
 }
 
 // fitStates shows a row's states as bare dots when their labels do not fit.
@@ -272,9 +286,9 @@ function renderFilters() {
     const remotes = counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
     const runtimes = counts(runtimeKey).map(([r, c]) => [r, r, c]);
     // A status no app has is left out unless it is chosen (spawn: no app
-    // declares the extension).
+    // declares the extension; patch: rpak patched nothing).
     const status = Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length])
-      .filter(([k, , c]) => k !== "spawn" || c > 0 || filter.status.has(k));
+      .filter(([k, , c]) => (k !== "spawn" && k !== "patch") || c > 0 || filter.status.has(k));
     pop = `<div class="fpop" role="dialog">${group("Remote", "remote", remotes)}${group("Runtime", "runtime", runtimes)}${group(t("状态"), "status", status)}
       <div class="fnote note">${esc(t("组内满足任一项即可, 各组之间需同时满足。"))}</div></div>`;
   }
@@ -998,6 +1012,7 @@ function aboutTab(d) {
     [t("来源"), esc(ab.origin || t("本地"))], [t("安装"), esc(ab.installation)], [t("安装时间"), esc(fmtDate(ab.installed))]];
   if (ab.runtime) inst.push(["runtime", `<code>${esc(ab.runtime)}</code>`]);
   h += card("about-install", esc(t("安装信息")), `<div class="pad"><div class="kv">${inst.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div></div>`);
+  if (d.app.patch) h += patchCard(d.app);
 
   const rel = [];
   for (const r of ab.newer || []) rel.push(releaseHTML(r, false, `<span class="badge warn">${esc(t("未安装"))}</span>`));
@@ -1005,6 +1020,29 @@ function aboutTab(d) {
   rel.splice(RELEASES_SHOWN);
   h += card("about-releases", esc(t("更新记录")), rel.length ? `<div class="pad rels">${rel.join("")}</div>` : `<div class="pad note">${esc(t("metainfo 中没有更新记录。"))}</div>`);
   return h;
+}
+
+// patchCard is the About tab's account of the app's rpak patches: what
+// upstream built and what rpak changed, read from rpak's patches file.
+function patchCard(a) {
+  const p = a.patch;
+  let h = "";
+  if (p.lost) h += `<div class="banner"><b>${esc(t("补丁已失效"))}</b> <span class="note">${esc(t("部署的应用与 rpak 的记录不一致, 可能被原版 flatpak 更新或重装过。运行 rpak update 会重新应用补丁。"))}</span></div>`;
+  const kv = [];
+  if (p.remote) kv.push([t("上游 remote"), esc(p.remote)]);
+  if (p.runtime) {
+    kv.push([t("上游运行时"), `<code>${esc(p.original_runtime || "")}</code>`]);
+    kv.push([t("补丁后运行时"), `<code>${esc(p.runtime)}</code>`]);
+    if (p.method) kv.push([t("方式"), `<code>${esc(p.method)}</code> <span class="note">${esc(p.method === "reexport" ? t("经 rpak-local 重新导出") : t("原地改写 metadata"))}</span>`]);
+  }
+  for (const s of p.sources || []) {
+    kv.push([`extra-data <code>${esc(s.name)}</code>`, `<code>${esc(s.url)}</code>${s.base ? `<div class="note">${esc(t("上游: {0}", s.base))}</div>` : ""}`]);
+  }
+  const other = (p.kinds || []).filter((k) => k !== "force-runtime" && k !== "extra-data");
+  if (other.length) kv.push([t("其他补丁"), other.map((k) => `<code>${esc(k)}</code>`).join(" ")]);
+  h += `<div class="kv">${kv.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("")}</div>`;
+  h += `<div class="note">${esc(t("实验性: 应用未以这种方式测试过, 可能出问题。撤销:"))} <code>rpak patch --reset ${esc(a.id)}</code></div>`;
+  return card("about-patch", esc(t("rpak 补丁")), `<div class="pad">${h}</div>`);
 }
 
 // ---------- disk ----------
