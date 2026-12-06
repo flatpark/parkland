@@ -377,6 +377,39 @@ func TestResetOverride(t *testing.T) {
 	}
 }
 
+// Taking every entry out leaves no file behind (not an empty one), and an
+// empty file someone else left is not an override.
+func TestBlankOverride(t *testing.T) {
+	o := newOracle(t)
+	o.writeLayers(t, layerFlags{userApp: []string{"--nosocket=x11"}})
+	path := o.paths.UserAppOverridePath(oracleApp)
+	st := o.stack(false)
+	data, err := st.ApplyUser(Plan{Drops: []Item{{KindSocket, "x11"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !Blank(data) {
+		t.Fatalf("not blank after dropping the only entry:\n%s", data)
+	}
+	if err := WriteOverride(path, data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("empty override still there: %v", err)
+	}
+	for _, c := range []string{"", "[Context]\n", "# note\n\n[Context]\n[Session Bus Policy]\n"} {
+		if err := os.WriteFile(path, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if o.stack(false).HasUserOverride() {
+			t.Errorf("%q counts as an override", c)
+		}
+	}
+	if Blank([]byte("[Context]\nsockets=!x11;\n")) {
+		t.Error("an override with a key is blank")
+	}
+}
+
 // The global page edits <user dir>/overrides/global, which applies to every
 // app; the written file matches flatpak override and flatpak applies it.
 func TestGlobalStack(t *testing.T) {

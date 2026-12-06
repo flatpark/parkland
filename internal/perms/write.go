@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/flatpark/parkland/internal/keyfile"
 )
 
 // ApplyOverride does what `flatpak override <flags>` does to an override
@@ -337,7 +339,13 @@ func (s *Stack) ApplyUser(p Plan) ([]byte, error) {
 
 // WriteOverride writes override file contents atomically, creating the
 // overrides directory like flatpak_save_override_keyfile (mode 0755).
+// Contents without a single key (every entry was taken out) delete the
+// file instead, as ResetOverride does: flatpak reads both the same, and
+// an empty file would still count as "has an override".
 func WriteOverride(path string, data []byte) error {
+	if Blank(data) {
+		return ResetOverride(path)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -359,6 +367,22 @@ func WriteOverride(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// Blank reports whether override file contents set nothing: no key in any
+// group (only group headers, comments or blank lines). Unparsable contents
+// are not blank.
+func Blank(data []byte) bool {
+	kf, err := keyfile.Parse(data)
+	if err != nil {
+		return false
+	}
+	for _, g := range kf.Groups() {
+		if keys, _ := kf.Keys(g); len(keys) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // ResetOverride is "restore defaults": delete the user override file, as

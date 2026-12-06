@@ -145,8 +145,13 @@ func (s *Stack) Errors() []error {
 	return out
 }
 
-// HasUserOverride reports whether the app has a user-level override file.
-func (s *Stack) HasUserOverride() bool { return s.Layers[LayerUserApp].Exists }
+// HasUserOverride reports whether the app has a user-level override file
+// that sets something (an empty one, e.g. left behind by `flatpak override`
+// after every entry was taken out, does not count).
+func (s *Stack) HasUserOverride() bool {
+	l := s.Layers[LayerUserApp]
+	return l.Exists && (l.Err != nil || !Blank(l.Data))
+}
 
 func (s *Stack) manifest() *Context {
 	if c := s.Layers[LayerManifest].Context; c != nil {
