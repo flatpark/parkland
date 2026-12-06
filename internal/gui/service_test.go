@@ -354,3 +354,50 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 		t.Errorf("uninstall %+v ran %v", r, ran)
 	}
 }
+
+// TestPrefsAndRestart: the settings page's language and theme are kept
+// and change Env's language; Restart starts the new Parkland on the shown
+// page before it quits.
+func TestPrefsAndRestart(t *testing.T) {
+	home := t.TempDir()
+	p := core.New(core.Options{Env: installs.Env{Getenv: func(string) string { return "" }, Home: home}, FlatpakVersion: "1.18.6"})
+	s := NewService(p, "test", SettingsKey)
+	s.ConfigDir = filepath.Join(home, "cfg")
+	s.lang = "zh"
+
+	if e := s.Env(); e.Start != SettingsKey || e.Lang != "zh" || e.Prefs != (Prefs{}) {
+		t.Errorf("env %+v", e)
+	}
+	e, err := s.SetPrefs(Prefs{Lang: "en", Theme: "dark"})
+	if err != nil || e.Lang != "en" || e.SystemLang != "zh" || e.Prefs.Theme != "dark" {
+		t.Errorf("set: %v %+v", err, e)
+	}
+	if _, err := s.SetPrefs(Prefs{Theme: "blue"}); err == nil || s.Env().Prefs.Theme != "dark" {
+		t.Errorf("an invalid theme was taken: %v", err)
+	}
+	os.WriteFile(s.prefsFile(), []byte("{broken"), 0o644)
+	if e := s.Env(); e.Lang != "zh" || e.Prefs != (Prefs{}) {
+		t.Errorf("a broken file: %+v", e)
+	}
+
+	s.Spawn, s.Quit = nil, nil
+	if s.Restart("global") == nil {
+		t.Error("restarted without a window")
+	}
+	var argv []string
+	quit := make(chan bool, 1)
+	s.Spawn = func(a []string) error { argv = a; return nil }
+	s.Quit = func() { quit <- true }
+	if err := s.Restart("user/org.x.Y"); err != nil {
+		t.Fatal(err)
+	}
+	<-quit
+	if len(argv) != 4 || argv[1] != "--restarted" || AppArg(argv) != "user/org.x.Y" {
+		t.Errorf("argv %q", argv)
+	}
+	s.Spawn = func([]string) error { return os.ErrPermission }
+	s.Quit = func() { t.Error("quit after a failed spawn") }
+	if s.Restart("") == nil {
+		t.Error("no error from a failed spawn")
+	}
+}

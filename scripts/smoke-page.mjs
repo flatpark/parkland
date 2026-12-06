@@ -32,7 +32,7 @@ function el(sel) {
     els[sel] = {
       sel, innerHTML: "", textContent: "", className: "", hidden: true, scrollTop: 0, dataset: {}, style: {},
       placeholder: "", title: "",
-      addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+      addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => [],
       getBoundingClientRect: () => ({ left: 0, bottom: 0 }),
       showModal() { this.open = true; }, close() { this.open = false; }, focus() {}, scrollIntoView() {}, open: false,
       classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
@@ -42,7 +42,7 @@ function el(sel) {
 }
 const handlers = {};
 globalThis.document = {
-  documentElement: {}, title: "",
+  documentElement: { dataset: {} }, title: "",
   querySelector: el, querySelectorAll: () => [], addEventListener(type, f) { handlers[type] = f; },
 };
 globalThis.FormData = class { constructor(f) { this.f = f.fields; } get(k) { return this.f[k]; } };
@@ -63,7 +63,7 @@ const Call = {
     const m = name.split(".").pop();
     calls.push(m);
     switch (m) {
-      case "Env": return { version: "smoke", lang, flatpak_version: "1.18.6", intro_seen: true, start: "" };
+      case "Env": return { version: "smoke", lang, system_lang: lang, prefs: {}, flatpak_version: "1.18.6", intro_seen: true, start: "" };
       case "List": return list;
       case "Detail": if (!pages[args[0]]) throw new Error("no page " + args[0]); return structuredClone(pages[args[0]]);
       case "Icon": return "";
@@ -73,7 +73,7 @@ const Call = {
       case "SetSpawn": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
       case "SetOption": return { detail: structuredClone(pages[args[0]]) };
       case "AppDisk": return disks[args[0]] || { key: args[0], deploy: { path: "/x" }, data: { path: "/d" }, data_exists: false, access: [] };
-      case "GlobalDisk": return disks.global || { var_app: { path: "/v" }, apps: [], leftovers: [], runtimes: [] };
+      case "GlobalDisk": return { management: { active: false, in_sandbox: true }, ...(disks.global || { var_app: { path: "/v" }, apps: [], leftovers: [], runtimes: [] }) };
       case "DiskRefresh": return null;
       case "Management": return { active: false, requested: false, in_sandbox: true, revision: "" };
       case "UninstallInfo": {
@@ -103,7 +103,7 @@ await import(pathToFileURL(path.join(tmp, "app.js")));
 await new Promise((r) => setTimeout(r, 50));
 
 let n = 0, bad = 0;
-for (const key of [...Object.keys(pages), "\u0000intro"]) {
+for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
   els["#main"].innerHTML = "";
   selectHandler({ data: key });
   await new Promise((r) => setTimeout(r, 10));

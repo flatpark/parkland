@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
@@ -33,8 +35,13 @@ type Service struct {
 	lang    string
 	// OpenURL opens a link outside (the Wails browser manager).
 	OpenURL func(string) error
-	// ConfigDir keeps Parkland's own state (intro-seen).
+	// ConfigDir keeps Parkland's own state (intro-seen, settings.json).
 	ConfigDir string
+	// Spawn starts a new Parkland (Restart); the Flatpak portal's Spawn
+	// inside the sandbox, a detached process outside. Quit closes this
+	// one (set by the window).
+	Spawn func(argv []string) error
+	Quit  func()
 	// OpenDirectory opens a directory in the file manager
 	// (portal.OpenDirectory; the window sets one that passes an activation
 	// token, tests replace it).
@@ -48,7 +55,8 @@ type Service struct {
 func NewService(p *core.Parkland, version, start string) *Service {
 	dir, _ := os.UserConfigDir()
 	s := &Service{p: p, version: version, lang: Lang(os.Getenv), ConfigDir: filepath.Join(dir, "parkland"),
-		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p, "") }}
+		OpenDirectory: func(p string) error { return portal.OpenDirectory("", p, "") },
+		Spawn:         spawn}
 	s.SetStart(start)
 	return s
 }
@@ -70,12 +78,16 @@ func Lang(getenv func(string) string) string {
 	return "en"
 }
 
+// SettingsKey is Parkland's own Settings page as a start page (--app
+// settings, what a restart from that page reopens).
+const SettingsKey = "settings"
+
 // SetStart picks the page to show (a second launch with --app).
 func (s *Service) SetStart(idOrKey string) string {
 	key := ""
 	switch {
-	case idOrKey == core.GlobalKey:
-		key = core.GlobalKey
+	case idOrKey == core.GlobalKey, idOrKey == SettingsKey:
+		key = idOrKey
 	case idOrKey != "":
 		if key = s.p.Resolve(idOrKey); key == "" {
 			s.p.Rescan()
@@ -90,8 +102,11 @@ func (s *Service) SetStart(idOrKey string) string {
 
 // Env is what the page needs once.
 type Env struct {
-	Version        string `json:"version"`
+	Version string `json:"version"`
+	// Lang is the page's language: Prefs.Lang, else SystemLang.
 	Lang           string `json:"lang"`
+	SystemLang     string `json:"system_lang"`
+	Prefs          Prefs  `json:"prefs"`
 	FlatpakVersion string `json:"flatpak_version"`
 	InSandbox      bool   `json:"in_sandbox"`
 	IntroSeen      bool   `json:"intro_seen"`
@@ -110,7 +125,12 @@ func (s *Service) Env() Env {
 	s.mu.Unlock()
 	_, err := os.Stat(s.introFile())
 	_, sandbox := os.Stat("/.flatpak-info")
-	return Env{Version: s.version, Lang: s.lang, FlatpakVersion: s.p.FlatpakVersion(), InSandbox: sandbox == nil,
+	prefs := s.prefs()
+	lang := s.lang
+	if prefs.Lang != "" {
+		lang = prefs.Lang
+	}
+	return Env{Version: s.version, Lang: lang, SystemLang: s.lang, Prefs: prefs, FlatpakVersion: s.p.FlatpakVersion(), InSandbox: sandbox == nil,
 		IntroSeen: err == nil, Start: start, Problems: s.p.Problems()}
 }
 
@@ -464,6 +484,46 @@ func (s *Service) SetManagement(on bool, revision string) ManagementResult {
 		r.Error, r.Conflict = err.Error(), errors.Is(err, core.ErrConflict)
 	}
 	return r
+}
+
+// Restart starts a new Parkland on page start (a key, "global",
+// "settings" or "") and quits this one. The management mode is a
+// permission of Parkland's own sandbox, so it only takes effect in a new
+// one. The new process waits for this one's single-instance name
+// (--restarted) before it opens its window.
+func (s *Service) Restart(start string) error {
+	if s.Spawn == nil || s.Quit == nil {
+		return errNoRestart
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	argv := []string{exe, "--restarted"}
+	if start != "" {
+		argv = append(argv, "--app", start)
+	}
+	if err := s.Spawn(argv); err != nil {
+		return err
+	}
+	// After the call has answered the page.
+	go s.Quit()
+	return nil
+}
+
+// spawn starts a new Parkland: in a new sandbox through the Flatpak
+// portal (which reads Parkland's override again), or outside Flatpak as a
+// process of its own session that outlives this one.
+func spawn(argv []string) error {
+	if _, err := os.Stat("/.flatpak-info"); err == nil {
+		return portal.Spawn("", argv)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 // UninstallInfo is the uninstall dialog's data.

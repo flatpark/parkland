@@ -11,7 +11,7 @@ DATA holds sets of --dump output, one directory each (list.json and one
 <key with / as _>.json per page), APPDIR are
 Flatpak app directories (…/flatpak/app) to take icons from, read-only.
 SHOTS.json is a list of {"name", "data", "lang", "start", "dark", "js",
-"width", "height"}: data is the set (default host), start is a row key, "global" or "intro"; js runs on the page
+"width", "height"}: data is the set (default host), start is a row key, "global", "settings" or "intro"; js runs on the page
 before the picture is taken (to open a section, a dialog, scroll).
 """
 import base64

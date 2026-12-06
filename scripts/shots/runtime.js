@@ -20,9 +20,15 @@ const page = async (key) => (await dump(key)).app;
 const handlers = {
   async Env() {
     const start = q.get("start") || "";
-    return { version: "0.1.0", lang: q.get("lang") || "zh", flatpak_version: q.get("flatpak") || "1.18.6",
+    return { version: "0.1.0", lang: q.get("lang") || "zh", system_lang: q.get("lang") || "zh", prefs: {}, flatpak_version: q.get("flatpak") || "1.18.6",
       in_sandbox: true, intro_seen: start !== "intro", start: start === "intro" ? "" : start };
   },
+  // The settings page's choices, kept for the page's life.
+  async SetPrefs(p) {
+    const sys = q.get("lang") || "zh";
+    return { lang: p.lang || sys, system_lang: sys, prefs: p };
+  },
+  async Restart() { throw new Error("not in screenshots"); },
   List: getList,
   Detail: page,
   async Icon(key) {
