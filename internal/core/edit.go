@@ -28,6 +28,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: p.version,
 		OverridePath: p.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
 		Groups: buildGroups(st, p.version, editApp), Effective: string(st.Effective().InfoText())}
+	p.fsSuggest(d.Groups)
 	d.Revision = fingerprint(d.OverridePath)
 	d.RunningKnown = p.RunningKnown()
 	for _, err := range st.Errors() {
@@ -64,6 +65,7 @@ func (p *Parkland) globalDetail() *Detail {
 	for _, err := range st.Errors() {
 		d.Errors = append(d.Errors, err.Error())
 	}
+	p.fsSuggest(d.Groups)
 	global := st.Layers[perms.LayerUserApp].Context
 	markLayers(d.Groups, global)
 	d.Summary = p.globalSummary(global)
@@ -285,6 +287,20 @@ func change(st *perms.Stack, e Edit) (perms.Change, error) {
 	return perms.Change{}, fmt.Errorf("unknown edit %q", e.Op)
 }
 
+// trimDirSlash drops the "/" a completed directory ends in ("~/Games/"
+// is ~/Games), as long as a path is left: "~/", "/" and "xdg-run/" stay as
+// typed.
+func trimDirSlash(v string) string {
+	if strings.Contains(v, ":") {
+		return v
+	}
+	t := strings.TrimRight(v, "/")
+	if strings.Contains(t, "/") {
+		return t
+	}
+	return v
+}
+
 func itemOf(ce perms.Entry, name string) (perms.Item, error) {
 	if ce.Type == perms.Toggle {
 		return perms.Item{Kind: ce.Kind, Name: ce.Name}, nil
@@ -305,6 +321,7 @@ func AddFlag(entry, value, policy string) (string, error) {
 	}
 	switch entry {
 	case "filesystem:other":
+		v = trimDirSlash(v)
 		if rest, ok := strings.CutPrefix(v, "!"); ok {
 			return "--nofilesystem=" + rest, nil
 		}

@@ -339,6 +339,7 @@ export const EN = {
   "开发者": "Developer",
   "开启管理模式": "Turn on management mode",
   "开启管理模式?": "Turn on management mode?",
+  "开启管理模式后可补全宿主上的路径": "Turn on management mode to complete paths on the host",
   "总占用": "Total",
   "总大小": "Total",
   "无法打开: {0}": "Cannot open: {0}",

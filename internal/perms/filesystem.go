@@ -45,6 +45,13 @@ var xdgUserDirPrefixes = []string{
 	"xdg-public-share", "xdg-templates", "xdg-videos", "xdg-data", "xdg-cache", "xdg-config",
 }
 
+// XdgNames are the xdg-* names a filesystem permission can start with, in
+// the order a completion lists them: xdgUserDirPrefixes, then "xdg-run/"
+// (flatpak takes xdg-run only with a subdirectory).
+func XdgNames() []string {
+	return append(append([]string(nil), xdgUserDirPrefixes...), "xdg-run/")
+}
+
 // errInvalidPathChars corresponds to G_IO_ERROR_INVALID_DATA from
 // flatpak_validate_path_characters: flatpak hard-fails metadata with it,
 // while other filesystem errors only drop the entry.

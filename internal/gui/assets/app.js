@@ -710,7 +710,11 @@ function listRow(r, global) {
       const names = { talk: "talk", own: "own", none: global ? t("拒绝 (none)") : t("收回 (none)"), set: t("设置"), unset: global ? t("拒绝 (移除)") : t("移除") };
       sel = `<select data-policy>${r.policies.map((p) => `<option value="${p}">${esc(names[p] || p)}</option>`).join("")}</select>`;
     }
-    add = `<form class="add" data-add="${esc(r.entry)}"><input placeholder="${esc(t("例如 {0}", r.example || ""))}" spellcheck="false" ${busy ? "disabled" : ""}>${sel}<button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
+    let input = `<input placeholder="${esc(t("例如 {0}", r.example || ""))}" spellcheck="false" ${busy ? "disabled" : ""}>`;
+    if (r.suggest && r.suggest.length) {
+      input = `<span class="combo">${input.replace("<input ", `<input data-suggest autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" `)}<div class="sugg" role="listbox" hidden></div></span>`;
+    }
+    add = `<form class="add" data-add="${esc(r.entry)}">${input}${sel}<button class="btn small" ${busy ? "disabled" : ""}>${esc(t("添加"))}</button></form>`;
   }
   return `<div class="item${r.supported ? "" : " off"}"><div class="txt">
     <div class="label">${esc(L(r.label))}${r.extra ? `<span class="badge">+</span>` : ""}</div>
@@ -1700,7 +1704,125 @@ document.addEventListener("click", async (ev) => {
   if (d.spawnop && el.tagName === "BUTTON") return spawnSet({ op: d.spawnop, list: d.list || "", name: d.name || "" });
 });
 
+// ---------- completion ----------
+// An add field with data-suggest completes what can be typed in it. Other
+// files: without a "/" the names flatpak takes (the row's suggest list:
+// xdg-*, home, host…, ~/, /, with where each points), filtered by prefix
+// with or without "xdg-"; after a "/" the entries of that directory on
+// the host (ListPath, kept a few seconds). ↑/↓ choose, Enter or Tab take
+// one (a directory goes on to its entries), Esc closes.
+let sugg = null; // { input, items, active }
+const dirCache = new Map(); // typed directory → { at, list } (list: a promise until it comes)
+const DIR_TTL = 10000;
+
+function suggestList(input) {
+  const entry = input.closest("form")?.dataset.add;
+  for (const g of (detail && detail.groups) || []) {
+    for (const r of g.rows || []) if (r.entry === entry) return r.suggest || [];
+  }
+  return [];
+}
+// listDir is the entries of a typed directory, or null while they are
+// asked for (the field is filled in again when they come).
+function listDir(dir, input) {
+  const c = dirCache.get(dir);
+  if (c && Date.now() - c.at < DIR_TTL) return c.list instanceof Promise ? null : c.list;
+  const list = call("ListPath", dir).catch(() => ({ dir, reason: "error" }));
+  dirCache.set(dir, { at: Date.now(), list });
+  list.then((l) => {
+    dirCache.set(dir, { at: Date.now(), list: l });
+    if (document.activeElement === input) showSuggest(input, sugg && sugg.input === input ? sugg.active : -1);
+  });
+  return null;
+}
+// completions is what the field's text completes to: items to take, or a
+// note.
+function completions(input) {
+  const v = input.value.replace(/^\s+/, "");
+  // A mode (:ro) is past what completes.
+  if (v.includes(":") || v.startsWith("!")) return { items: [] };
+  const slash = v.lastIndexOf("/");
+  if (slash < 0) {
+    const q = v.toLowerCase();
+    return { items: suggestList(input).filter((s) => s.name !== q && (s.name.startsWith(q) || (s.name.startsWith("xdg-") && s.name.slice(4).startsWith(q)))) };
+  }
+  const dir = v.slice(0, slash + 1), base = v.slice(slash + 1);
+  const l = listDir(dir, input);
+  if (!l) return { items: [] };
+  if (l.reason === "management") return { items: [], note: t("开启管理模式后可补全宿主上的路径") };
+  const b = base.toLowerCase();
+  const items = (l.entries || [])
+    .filter((n) => (b.startsWith(".") || !n.startsWith(".")) && n.toLowerCase().startsWith(b) && n !== base)
+    .slice(0, 200)
+    .map((n) => ({ name: dir + n, short: n }));
+  return { items };
+}
+function showSuggest(input, active = -1) {
+  const box = input.parentElement.querySelector(".sugg");
+  const { items, note } = completions(input);
+  if (!items.length && !note) return hideSuggest();
+  sugg = { input, items, active: Math.min(active, items.length - 1) };
+  box.innerHTML = items.map((s, i) => {
+    const hint = s.path || L(s.label);
+    const sub = s.path && s.label ? `<span>${esc(L(s.label))} · ${esc(s.path)}</span>` : hint ? `<span>${esc(hint)}</span>` : "";
+    return `<div class="opt${i === sugg.active ? " on" : ""}" role="option" data-sug="${i}"><code>${esc(s.short || s.name)}</code>${sub}</div>`;
+  }).join("") + (note ? `<div class="snote">${esc(note)}</div>` : "");
+  box.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  box.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+}
+function hideSuggest() {
+  if (!sugg) return;
+  const box = sugg.input.parentElement?.querySelector(".sugg");
+  if (box) { box.hidden = true; box.innerHTML = ""; }
+  sugg.input.setAttribute("aria-expanded", "false");
+  sugg = null;
+}
+function pickSuggest(i) {
+  const { input, items } = sugg;
+  if (!items[i]) return;
+  input.value = items[i].name;
+  hideSuggest();
+  // A directory (or xdg-run/, ~/, /) goes on: its entries next.
+  if (input.value.endsWith("/")) showSuggest(input);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+// suggestKey handles a key in a completing field; true when it took it.
+function suggestKey(ev) {
+  const input = ev.target;
+  if (sugg && sugg.input !== input) hideSuggest();
+  if (!sugg || !sugg.items.length) {
+    if (ev.key === "ArrowDown" && !sugg) { showSuggest(input, 0); ev.preventDefault(); return true; }
+    if (ev.key === "Escape" && sugg) { hideSuggest(); ev.preventDefault(); return true; }
+    return false;
+  }
+  const n = sugg.items.length;
+  switch (ev.key) {
+    case "ArrowDown": showSuggest(input, (sugg.active + 1) % n); break;
+    case "ArrowUp": showSuggest(input, sugg.active <= 0 ? n - 1 : sugg.active - 1); break;
+    case "Enter": if (sugg.active < 0) return false; pickSuggest(sugg.active); break;
+    case "Tab": if (ev.shiftKey) return false; pickSuggest(Math.max(sugg.active, 0)); break;
+    case "Escape": hideSuggest(); break;
+    default: return false;
+  }
+  ev.preventDefault();
+  return true;
+}
+const completing = (el) => el && el.matches && el.matches("input[data-suggest]");
+document.addEventListener("focusin", (ev) => { if (completing(ev.target)) showSuggest(ev.target); });
+document.addEventListener("focusout", (ev) => { if (sugg && ev.target === sugg.input) hideSuggest(); });
+document.addEventListener("input", (ev) => { if (completing(ev.target)) showSuggest(ev.target); });
+// A click on a suggestion keeps the focus in the field.
+document.addEventListener("mousedown", (ev) => {
+  const o = ev.target.closest && ev.target.closest("[data-sug]");
+  if (!o || !sugg) return;
+  ev.preventDefault();
+  pickSuggest(Number(o.dataset.sug));
+});
+
 document.addEventListener("keydown", (ev) => {
+  if (completing(ev.target) && suggestKey(ev)) return;
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".row")) { ev.preventDefault(); select(ev.target.id === "global-btn" ? "global" : ev.target.dataset.key); }
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches("[data-diskapp]")) { ev.preventDefault(); tab = "disk"; select(ev.target.dataset.diskapp); }
   if (ev.key === "Escape") { $("#menu").hidden = true; if (filterOpen) { filterOpen = false; renderFilters(); renderList(); } }

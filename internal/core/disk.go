@@ -67,8 +67,9 @@ type AppDisk struct {
 	Data       Measured    `json:"data"`
 	DataExists bool        `json:"data_exists"`
 	Access     []AccessRow `json:"access"`
-	// UserDirsGuessed: user-dirs.dirs could not be read, the xdg-*
-	// directories are their default names.
+	// UserDirsGuessed: the host's user-dirs.dirs could not be read (or
+	// only flatpak's partial copy), so some xdg-* directory in Access is
+	// its default name.
 	UserDirsGuessed bool `json:"user_dirs_guessed,omitempty"`
 	Running         bool `json:"running"`
 	// Management is the mode the page's delete actions need.
@@ -176,17 +177,25 @@ func (p *Parkland) host() diskuse.Host {
 		h.ConfigHome, h.DataHome = get("XDG_CONFIG_HOME"), get("XDG_DATA_HOME")
 		h.CacheHome, h.StateHome = get("XDG_CACHE_HOME"), get("XDG_STATE_HOME")
 	}
-	// flatpak binds the host's user-dirs.dirs into the app's own config
-	// directory; outside a sandbox it is the host's.
-	files := []string{}
-	if c := get("XDG_CONFIG_HOME"); c != "" {
-		files = append(files, filepath.Join(c, "user-dirs.dirs"))
-	}
-	files = append(files, filepath.Join(h.Home, ".config", "user-dirs.dirs"))
+	// The host's user-dirs.dirs. In a sandbox it is usually out of sight
+	// and the app's own XDG_CONFIG_HOME holds the copy flatpak writes,
+	// which names only some directories (UserDirsPartial); it is read
+	// when the host's cannot be.
+	var files []string
 	if h.ConfigHome != "" {
 		files = append(files, filepath.Join(h.ConfigHome, "user-dirs.dirs"))
 	}
-	h.UserDirs = diskuse.LoadUserDirs(h.Home, files...)
+	files = append(files, filepath.Join(h.Home, ".config", "user-dirs.dirs"))
+	appCopy := -1
+	if c := get("XDG_CONFIG_HOME"); c != "" {
+		if p.env.InSandbox {
+			appCopy = len(files)
+		}
+		files = append(files, filepath.Join(c, "user-dirs.dirs"))
+	}
+	var from int
+	h.UserDirs, from = diskuse.LoadUserDirsFrom(h.Home, files...)
+	h.UserDirsPartial = from >= 0 && from == appCopy
 	return h
 }
 
@@ -390,7 +399,7 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 		return nil, err
 	}
 	h := p.host()
-	d := &AppDisk{Key: rowKey(a), UserDirsGuessed: h.UserDirs == nil, Management: p.Management(), Self: a.ID == SelfID}
+	d := &AppDisk{Key: rowKey(a), Management: p.Management(), Self: a.ID == SelfID}
 	data := filepath.Join(p.varApp(), a.ID)
 	_, err = os.Stat(data)
 	d.DataExists = err == nil
@@ -434,6 +443,9 @@ func (p *Parkland) AppDisk(key string, start bool) (*AppDisk, error) {
 	}
 	d.Data = measured(data, p.disk.Get(data))
 	d.Access = p.accessRows(st, h)
+	for _, r := range d.Access {
+		d.UserDirsGuessed = d.UserDirsGuessed || r.Guessed
+	}
 	d.Running = d.Deploy.State == diskuse.StateRunning || d.Data.State == diskuse.StateRunning ||
 		d.Runtime != nil && d.Runtime.State == diskuse.StateRunning
 	for _, r := range d.Access {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -368,6 +369,196 @@ func TestSystemAppAndGlobal(t *testing.T) {
 		t.Logf("dri source %q", r.Prov.Source)
 	}
 	f.check(t, pd, false)
+}
+
+// The other-files row completes flatpak's xdg-* names with where they
+// point on the host; a user directory that is not set is left out.
+func TestFsSuggest(t *testing.T) {
+	f := newFixture(t)
+	suggest := func(d *Detail) map[string]string {
+		out := map[string]string{}
+		for _, s := range findRow(d, "filesystem:other").Suggest {
+			out[s.Name] = s.Path
+		}
+		return out
+	}
+	d, _ := f.p.Detail("user/org.example.Plain")
+	got := suggest(d)
+	// No user-dirs.dirs: the default names.
+	want := map[string]string{
+		"xdg-desktop": "~/Desktop", "xdg-documents": "~/Documents", "xdg-download": "~/Downloads",
+		"xdg-music": "~/Music", "xdg-pictures": "~/Pictures", "xdg-public-share": "~/Public",
+		"xdg-templates": "~/Templates", "xdg-videos": "~/Videos",
+		"xdg-data": "~/.local/share", "xdg-cache": "~/.cache", "xdg-config": "~/.config",
+		"xdg-run/": f.fp.RunDir + "/…",
+		"home":     "~", "host": "/", "host-os": "/usr", "host-etc": "/etc", "host-root": "/",
+		"~/": f.fp.Home, "/": "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("suggest %v, want %v", got, want)
+	}
+	r := findRow(d, "filesystem:other")
+	var names []string
+	for _, s := range r.Suggest {
+		names = append(names, s.Name)
+	}
+	if strings.Join(names, " ") != "xdg-desktop xdg-documents xdg-download xdg-music xdg-pictures xdg-public-share xdg-templates xdg-videos xdg-data xdg-cache xdg-config xdg-run/ home host host-os host-etc host-root ~/ /" {
+		t.Errorf("order %v", names)
+	}
+	if s := r.Suggest[len(r.Suggest)-7]; s.Name != "home" || s.Label == nil || s.Label.Zh != "主目录" {
+		t.Errorf("home %+v", s)
+	}
+	// Each flatpak takes as an override ("/" only starts a path: flatpak
+	// wants host for it).
+	for _, n := range names[:len(names)-1] {
+		v := n
+		if strings.HasSuffix(v, "/") && v != "~/" && v != "/" {
+			v += "sub"
+		}
+		f.fp.Override(t, false, "org.example.Plain", nil, "--filesystem="+v+":ro")
+	}
+	// A flatpak older than host-root (1.17) is not offered it.
+	f.p.version = "1.16.0"
+	if got := suggest(f.detail(t, "user/org.example.Plain")); got["host-os"] != "/usr" || got["host-root"] != "" {
+		t.Errorf("1.16 %v", got)
+	} else if _, ok := got["host-root"]; ok {
+		t.Errorf("1.16 offers host-root")
+	}
+	f.p.version = "1.18.6"
+
+	put(t, f.fp.Home, map[string]string{".config/user-dirs.dirs": "XDG_DOWNLOAD_DIR=\"$HOME/下载\"\nXDG_MUSIC_DIR=\"$HOME\"\n"})
+	d, _ = f.p.Detail("user/org.example.Plain")
+	got = suggest(d)
+	if got["xdg-download"] != "~/下载" {
+		t.Errorf("xdg-download %q", got["xdg-download"])
+	}
+	if _, ok := got["xdg-music"]; ok {
+		t.Errorf("xdg-music is the home directory, still suggested")
+	}
+	if got["xdg-config"] != "~/.config" {
+		t.Errorf("xdg-config %q", got["xdg-config"])
+	}
+
+	// The global page completes too; the system's (read only) does not.
+	g, _ := f.p.Detail(GlobalKey)
+	if got := suggest(g); got["xdg-download"] != "~/下载" {
+		t.Errorf("global suggest %v", got)
+	}
+	for _, grp := range g.System.Groups {
+		for _, r := range grp.Rows {
+			if len(r.Suggest) > 0 {
+				t.Errorf("system row %s suggests %v", r.Entry, r.Suggest)
+			}
+		}
+	}
+}
+
+// In a sandbox the app's own user-dirs.dirs is flatpak's partial copy
+// (only DOWNLOAD here): the directories it leaves out are guessed, not
+// dropped; the host's own file wins when it can be read.
+func TestSandboxUserDirs(t *testing.T) {
+	f := newFixture(t)
+	appCfg := filepath.Join(f.fp.Root, "appcfg")
+	put(t, appCfg, map[string]string{"user-dirs.dirs": "XDG_DOWNLOAD_DIR=\"" + f.fp.Home + "/下载\"\n"})
+	hostCfg := filepath.Join(f.fp.Root, "hostcfg")
+	env := map[string]string{"XDG_CONFIG_HOME": appCfg, "HOST_XDG_CONFIG_HOME": hostCfg}
+	p := New(Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
+		FlatpakVersion: "1.18.6", Portals: f.store, Spawn: &f.spawn})
+	h := p.host()
+	if !h.UserDirsPartial {
+		t.Fatalf("app copy not partial: %+v", h)
+	}
+	if r := h.Resolve("xdg-download"); r.Path != filepath.Join(f.fp.Home, "下载") || r.Guessed {
+		t.Errorf("download %+v", r)
+	}
+	if r := h.Resolve("xdg-pictures/x"); r.Path != filepath.Join(f.fp.Home, "Pictures", "x") || !r.Guessed || r.Unset {
+		t.Errorf("pictures %+v", r)
+	}
+	g, _ := p.Detail(GlobalKey)
+	var names []string
+	for _, s := range findRow(g, "filesystem:other").Suggest {
+		names = append(names, s.Name)
+	}
+	if !slices.Contains(names, "xdg-pictures") || !slices.Contains(names, "xdg-music") {
+		t.Errorf("suggest %v", names)
+	}
+	// The host's file, when readable, is the whole truth.
+	put(t, hostCfg, map[string]string{"user-dirs.dirs": "XDG_PICTURES_DIR=\"$HOME/图片\"\n"})
+	h = p.host()
+	if h.UserDirsPartial || h.Resolve("xdg-pictures").Path != filepath.Join(f.fp.Home, "图片") || !h.Resolve("xdg-music").Unset {
+		t.Errorf("host file %+v", h)
+	}
+}
+
+func (f *fixture) detail(t *testing.T, key string) *Detail {
+	t.Helper()
+	d, err := f.p.Detail(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// A typed path completes with the entries of its directory on the host.
+func TestListPath(t *testing.T) {
+	f := newFixture(t)
+	put(t, f.fp.Home, map[string]string{
+		"Games/save.dat": "s", "Games/b/x": "x", "Games/A/x": "x", "Games/.hidden/x": "x",
+		".config/MyApp/c": "c", "Downloads/sub/x": "x",
+	})
+	os.Symlink(filepath.Join(f.fp.Home, "Games", "A"), filepath.Join(f.fp.Home, "Games", "link"))
+	games := []string{".hidden/", "A/", "b/", "link/", "save.dat"}
+	for _, dir := range []string{"~/Games/", "home/Games/", f.fp.Home + "/Games/", "~/Games//"} {
+		if l := f.p.ListPath(dir); !reflect.DeepEqual(l.Entries, games) || l.Reason != "" {
+			t.Errorf("%s: %+v", dir, l)
+		}
+	}
+	if l := f.p.ListPath("xdg-config/"); !slices.Contains(l.Entries, "MyApp/") {
+		t.Errorf("xdg-config: %+v", l)
+	}
+	if l := f.p.ListPath("xdg-download/"); !reflect.DeepEqual(l.Entries, []string{"sub/"}) {
+		t.Errorf("xdg-download (the default name): %+v", l)
+	}
+	for _, dir := range []string{"~/Nope/", "host/", "xdg-nope/", "~/Games", "~/Games/save.dat/"} {
+		if l := f.p.ListPath(dir); l.Entries != nil || l.Reason == "" {
+			t.Errorf("%s: %+v", dir, l)
+		}
+	}
+
+	// In a sandbox the host's directories come through the management
+	// mode, with find on the host.
+	p, ran := sandboxed(t, f, infoWithout, 0)
+	if l := p.ListPath("~/Games/"); l.Reason != "management" || len(*ran) != 0 {
+		t.Errorf("no management: %+v %v", l, *ran)
+	}
+	p, ran = sandboxed(t, f, infoWith, 0)
+	p.run = func(ctx context.Context, argv []string) (string, int, error) {
+		*ran = append(*ran, argv)
+		return "d/Music\x00f/a.txt\x00l/broken\x00d/.cfg\x00", 0, nil
+	}
+	l := p.ListPath("~/")
+	if !reflect.DeepEqual(l.Entries, []string{".cfg/", "Music/", "a.txt", "broken"}) {
+		t.Errorf("host list %+v", l)
+	}
+	if len(*ran) != 1 || (*ran)[0][0] != "flatpak-spawn" || (*ran)[0][len((*ran)[0])-1] != f.fp.Home {
+		t.Errorf("ran %v", *ran)
+	}
+	p.run = func(ctx context.Context, argv []string) (string, int, error) { return "", 3, nil }
+	if l := p.ListPath("/nope/"); l.Reason != "missing" {
+		t.Errorf("host missing %+v", l)
+	}
+}
+
+func TestAddDirSlash(t *testing.T) {
+	for in, want := range map[string]string{
+		"~/Games/": "--filesystem=~/Games", "xdg-config/MyApp//": "--filesystem=xdg-config/MyApp",
+		"~/": "--filesystem=~/", "/": "--filesystem=/", "xdg-run/": "--filesystem=xdg-run/",
+		"!/mnt/x/": "--nofilesystem=/mnt/x", "~/a/:ro": "--filesystem=~/a/:ro",
+	} {
+		if got, _ := AddFlag("filesystem:other", in, ""); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
 }
 
 func TestConflict(t *testing.T) {
