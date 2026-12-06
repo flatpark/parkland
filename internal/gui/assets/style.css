@@ -204,6 +204,8 @@ main { flex: 1; min-height: 0; overflow: auto; }
 .banner.err { border-color: var(--err); background: color-mix(in srgb, var(--err) 8%, transparent); }
 .banner b { font-weight: 600; }
 .banner .note { margin-top: 2px; }
+.banner.withbtn { display: flex; align-items: center; gap: 12px; }
+.banner.withbtn .grow { flex: 1; min-width: 0; }
 
 /* The section bar: jump to a group, show only what was changed. It sticks
    under the window's top edge while the page scrolls. */

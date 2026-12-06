@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -104,4 +105,42 @@ func (p *Parkland) Launch(key string) error {
 		return fmt.Errorf("flatpak run %s: %w", a.ID, err)
 	}
 	return nil
+}
+
+// stopScript stops every running instance of app $1 on the host (flatpak
+// kill: no chance to save) and waits up to 10 seconds until flatpak ps
+// no longer lists it. An app that does not run is no error.
+const stopScript = `running() { flatpak ps --columns=application | grep -qxF "$1"; }
+running "$1" || exit 0
+flatpak kill "$1" || exit
+i=0
+while running "$1"; do
+  i=$((i+1)); [ "$i" -ge 50 ] && { echo "$1 is still running" >&2; exit 1; }
+  sleep 0.2
+done`
+
+// RestartApp stops the app (all its instances) and starts it again, so
+// it reads its overrides again. It forces the app closed: unsaved work is
+// lost, which the window says before it calls this.
+func (p *Parkland) RestartApp(key string) error {
+	a, err := p.find(key)
+	if err != nil {
+		return err
+	}
+	if a.ID == SelfID {
+		return ErrSelfLaunch
+	}
+	if !p.Management().Active {
+		return ErrNoManagement
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if r := p.runHost(ctx, p.hostCommand("sh", "-c", stopScript, "sh", a.ID)); !r.OK {
+		msg := strings.TrimSpace(r.Output)
+		if msg == "" {
+			msg = r.Error
+		}
+		return fmt.Errorf("flatpak kill %s: %s", a.ID, msg)
+	}
+	return p.Launch(key)
 }

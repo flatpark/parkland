@@ -236,6 +236,9 @@ func (s *Service) Reset(key string) Result { return result(s.p.Reset(key)) }
 // Launch starts an app on the host (management mode).
 func (s *Service) Launch(key string) error { return s.p.Launch(key) }
 
+// RestartApp stops an app and starts it again (management mode).
+func (s *Service) RestartApp(key string) error { return s.p.RestartApp(key) }
+
 // PortalResult is the portal panel after a change.
 type PortalResult struct {
 	Panel *core.PortalPanel `json:"panel"`
