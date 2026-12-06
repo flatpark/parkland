@@ -22,6 +22,11 @@ type Host struct {
 	// UserDirs are XDG_<NAME>_DIR of user-dirs.dirs by name (DOWNLOAD,
 	// …); nil when that file could not be read (see LoadUserDirs).
 	UserDirs map[string]string
+	// UserDirsPartial: UserDirs is the copy flatpak writes into a sandbox
+	// (the app's own XDG_CONFIG_HOME), which names only some of the host's
+	// directories (1.18.6: only DOWNLOAD for an app without access to
+	// the others); a directory it does not name is guessed, not unset.
+	UserDirsPartial bool
 }
 
 func (h Host) config() string { return or(h.ConfigHome, filepath.Join(h.Home, ".config")) }
@@ -39,14 +44,21 @@ func or(a, b string) string {
 // LoadUserDirs reads the first user-dirs.dirs of files that can be read
 // (inside a sandbox the host's is usually not visible); nil when none.
 func LoadUserDirs(home string, files ...string) map[string]string {
-	for _, f := range files {
+	m, _ := LoadUserDirsFrom(home, files...)
+	return m
+}
+
+// LoadUserDirsFrom is LoadUserDirs, with the index in files of the one
+// read (-1 none).
+func LoadUserDirsFrom(home string, files ...string) (map[string]string, int) {
+	for i, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			continue
 		}
-		return ParseUserDirs(string(data), home)
+		return ParseUserDirs(string(data), home), i
 	}
-	return nil
+	return nil, -1
 }
 
 // ParseUserDirs reads user-dirs.dirs lines, XDG_DOWNLOAD_DIR="$HOME/Downloads".
@@ -145,6 +157,8 @@ func (h Host) Resolve(name string) Target {
 			dir, t.Guessed = filepath.Join(h.Home, ud[1]), true
 		} else if d, ok := h.UserDirs[ud[0]]; ok && d != h.Home {
 			dir = d
+		} else if !ok && h.UserDirsPartial {
+			dir, t.Guessed = filepath.Join(h.Home, ud[1]), true
 		} else {
 			return Target{Unset: true}
 		}

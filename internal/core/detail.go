@@ -101,6 +101,18 @@ type Row struct {
 	Add      bool     `json:"add,omitempty"`
 	Modes    []string `json:"modes,omitempty"`
 	Policies []string `json:"policies,omitempty"`
+	// Suggest completes the add field (filesystem:other: the names
+	// flatpak takes, see Parkland.fsSuggest; paths go on with ListPath).
+	Suggest []Suggestion `json:"suggest,omitempty"`
+}
+
+// Suggestion is one completion of a list's add field.
+type Suggestion struct {
+	Name string `json:"name"`
+	// Path is where it points on this host (~ for the home directory), ""
+	// unknown; Label says what it is, when the name does not.
+	Path  string `json:"path,omitempty"`
+	Label *Text  `json:"label,omitempty"`
 }
 
 // Prov is where an effective entry comes from.

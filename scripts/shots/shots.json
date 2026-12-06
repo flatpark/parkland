@@ -26,5 +26,7 @@
   {"name": "gdeny-ask-zh", "data": "gdeny", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click()"},
   {"name": "gdeny-ask-en", "data": "gdeny", "lang": "en", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click()"},
   {"name": "gdeny-app-zh", "data": "gdeny", "start": "system/org.example.Sys"},
-  {"name": "gdeny-undo-zh", "data": "gdeny", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click(); setTimeout(() => document.querySelector('[data-ans=yes]').click(), 300)"}
+  {"name": "gdeny-undo-zh", "data": "gdeny", "start": "global", "js": "document.querySelector('[data-layer=\"socket:wayland\"][data-value=deny]').click(); setTimeout(() => document.querySelector('[data-ans=yes]').click(), 300)"},
+  {"name": "fs-complete-zh", "start": "global", "js": "const i = document.querySelector('[data-add=\"filesystem:other\"] input'); i.scrollIntoView({block: 'center'}); i.focus(); i.dispatchEvent(new Event('input', {bubbles: true}))"},
+  {"name": "fs-complete-en-dark", "lang": "en", "dark": true, "start": "global", "js": "const i = document.querySelector('[data-add=\"filesystem:other\"] input'); i.scrollIntoView({block: 'center'}); i.focus(); i.value = 'd'; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))"}
 ]

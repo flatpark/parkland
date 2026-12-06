@@ -128,6 +128,10 @@ func (s *Service) List() []core.AppRow { return s.p.List() }
 // Detail is a page.
 func (s *Service) Detail(key string) (*core.Detail, error) { return s.p.Detail(key) }
 
+// ListPath lists the host directory a typed filesystem path is in, for
+// its completion.
+func (s *Service) ListPath(dir string) core.PathList { return s.p.ListPath(dir) }
+
 // Result is a page after an edit, with the edit's error (the page is then
 // the disk's state). Conflict: the file had changed outside.
 type Result struct {
