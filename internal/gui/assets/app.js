@@ -325,9 +325,9 @@ function tabsBar(list, cur) {
 
 // card is a section of a page: a heading that folds it away (the state is
 // kept per section id while the window is open) and its body.
-function card(id, title, body, extra = "", fold = true) {
-  return `<section class="card${fold && folded.has(id) ? " folded" : ""}" id="sec-${esc(id)}">
-    <h2${fold ? ` class="fold" data-fold="${esc(id)}"` : ""}><span class="grow">${title}</span>${extra}</h2><div class="body">${body}</div></section>`;
+function card(id, title, body, extra = "") {
+  return `<section class="card${folded.has(id) ? " folded" : ""}" id="sec-${esc(id)}">
+    <h2 class="fold" data-fold="${esc(id)}"><span class="grow">${title}</span>${extra}</h2><div class="body">${body}</div></section>`;
 }
 
 // secnav is the bar that jumps to a section; n is the number of changed
@@ -622,7 +622,7 @@ function optionsCard(d) {
       <div class="label">${esc(title)}<button class="qmark" data-help="${esc(o.slug)}" aria-expanded="${open}" title="${esc(help || o.flags.map((f) => f.flag).join(" "))}">?</button></div>
       ${o.valid ? "" : `<div class="why">${esc(t("该建议格式有误, 无法使用: {0}", o.error))}</div>`}${state}${detail}</div>${sw}</div>`;
   }).join("");
-  return card("options", esc(t("FlatPark 建议")), `<div class="pad note">${esc(t("打包者建议的可选权限。开启时写入用户 override; 关闭时删除相应条目并恢复默认 (不写入否定项)。"))}</div>` + rows, "", false);
+  return card("options", esc(t("FlatPark 建议")), `<div class="pad note">${esc(t("打包者建议的可选权限。开启时写入用户 override; 关闭时删除相应条目并恢复默认 (不写入否定项)。"))}</div>` + rows);
 }
 
 function groupsHTML(groups, global) {
@@ -958,23 +958,23 @@ function aboutTab(d) {
   if (ab.project_license) kv.push([t("许可证"), `<code>${esc(ab.project_license)}</code>`]);
   if ((ab.categories || []).length) kv.push([t("分类"), ab.categories.map((c) => `<span class="badge">${esc(c)}</span>`).join(" ")]);
   if (kv.length) desc += `<div class="kv">${kv.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div>`;
-  h += card("about-desc", esc(t("描述")), `<div class="pad prose">${desc}</div>`, "", false);
+  h += card("about-desc", esc(t("描述")), `<div class="pad prose">${desc}</div>`);
 
   const links = (ab.urls || []).map((u) => `<button class="btn small" data-url="${esc(u.url)}" title="${esc(u.url)}">${esc(URLS[u.type] ? t(URLS[u.type]) : u.type)}</button>`);
   if (ab.origin === "flatpark") links.push(`<button class="btn small" data-url="${esc(REGISTRY + d.app.id)}" title="${esc(REGISTRY + d.app.id)}">manifest</button>`);
   links.push(`<button class="btn small" data-act="appstream">${esc(t("在软件中心查看"))}</button>`);
-  h += card("about-links", esc(t("链接")), `<div class="pad btnrow">${links.join("")}</div>`, "", false);
+  h += card("about-links", esc(t("链接")), `<div class="pad btnrow">${links.join("")}</div>`);
 
   const inst = [[t("ref"), `<code>${esc(ab.ref)}</code>`], [t("commit"), `<code>${esc(ab.commit || "")}</code>`],
     [t("来源"), esc(ab.origin || t("本地"))], [t("安装"), esc(ab.installation)], [t("安装时间"), esc(fmtDate(ab.installed))]];
   if (ab.runtime) inst.push(["runtime", `<code>${esc(ab.runtime)}</code>`]);
-  h += card("about-install", esc(t("安装信息")), `<div class="pad"><div class="kv">${inst.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div></div>`, "", false);
+  h += card("about-install", esc(t("安装信息")), `<div class="pad"><div class="kv">${inst.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div></div>`);
 
   const rel = [];
   for (const r of ab.newer || []) rel.push(releaseHTML(r, false, `<span class="badge warn">${esc(t("未安装"))}</span>`));
   (ab.releases || []).forEach((r, i) => rel.push(releaseHTML(r, i === 0, i === 0 ? `<span class="badge fp">${esc(t("已安装"))}</span>` : "")));
   rel.splice(RELEASES_SHOWN);
-  h += card("about-releases", esc(t("更新记录")), rel.length ? `<div class="pad rels">${rel.join("")}</div>` : `<div class="pad note">${esc(t("metainfo 中没有更新记录。"))}</div>`, "", false);
+  h += card("about-releases", esc(t("更新记录")), rel.length ? `<div class="pad rels">${rel.join("")}</div>` : `<div class="pad note">${esc(t("metainfo 中没有更新记录。"))}</div>`);
   return h;
 }
 
@@ -1038,7 +1038,7 @@ function diskTab(d) {
       ` <span class="note">${esc(r.shared_with ? t("与另外 {0} 个应用共用", r.shared_with) : t("仅该应用使用"))}</span>`}</span>`;
   }
   app += `</div><div class="note">${esc(t("按 inode 去重统计 (与 du -sb 一致), ostree 硬链接不重复计算。"))}</div></div>`;
-  h += card("disk-app", esc(t("应用文件")), app, "", false);
+  h += card("disk-app", esc(t("应用文件")), app);
 
   let data;
   if (!x.data_exists) data = `<div class="pad note">${esc(t("尚无数据目录 (应用未运行过, 或数据已删除)。"))} <code>${esc(x.data.path)}</code></div>`;
@@ -1050,7 +1050,7 @@ function diskTab(d) {
     data += `<div class="btnrow"><button class="btn small" data-opendir="${esc(x.data.path)}">${esc(t("打开"))}</button>
       <button class="btn small" data-diskdel="${esc(x.data.path)}" data-cache="1" data-size="${cache ? cache.size.bytes : ""}" ${off}${offTitle(m)}>${esc(t("清空缓存"))}</button><button class="btn small danger" data-diskdel="${esc(x.data.path)}" data-size="${x.data.state === "done" ? x.data.size.bytes : ""}" ${off}${offTitle(m)}>${esc(t("删除数据"))}</button>${x.self ? `<span class="note">${esc(t("Parkland 不删除自身数据"))}</span>` : mgmtNote(m)}</div></div>`;
   }
-  h += card("disk-data", esc(t("数据目录")), data, "", false);
+  h += card("disk-data", esc(t("数据目录")), data);
 
   let acc = "";
   if (x.user_dirs_guessed) acc += `<div class="pad note">${esc(t("无法读取宿主的 user-dirs.dirs, xdg-download 等目录按默认名称推测。"))}</div>`;
@@ -1067,7 +1067,7 @@ function diskTab(d) {
     return `<div class="item"><div class="txt"><div class="label"><code>${esc(r.display)}</code><span class="badge mode">${esc(t(MODE[r.mode] || r.mode))}</span>${provBadges(r.prov, false)}</div>
       ${r.path ? `<div class="desc"><code class="path">${esc(r.path)}</code>${r.guessed ? ` <span class="badge warn">${esc(t("推测"))}</span>` : ""}</div>` : ""}</div><div class="sz">${size}</div></div>`;
   }).join("");
-  h += card("disk-access", esc(t("可访问的目录")), acc, "", false);
+  h += card("disk-access", esc(t("可访问的目录")), acc);
   return h;
 }
 
@@ -1091,7 +1091,7 @@ function globalDiskTab() {
   const sized = (x.apps || []).filter((a) => a.sized && a.installed);
   if (sized.length) va += bars(sized.map((a) => ({ label: a.name || a.id, title: a.id, bytes: a.size.bytes, key: a.key })));
   va += `<div class="note">${esc(t("点击条目查看对应应用的磁盘占用。"))}</div></div>`;
-  h += card("gdisk-apps", esc(t("应用数据 (~/.var/app)")), va, "", false);
+  h += card("gdisk-apps", esc(t("应用数据 (~/.var/app)")), va);
 
   let left = `<div class="pad note">${esc(t("~/.var/app 中没有对应已安装应用的目录 (所有可见安装中均不存在该 id)。"))}</div>`;
   if ((x.uncertain || []).length) left += `<div class="pad note warn">${esc(t("部分安装不可见 (installations.d), 此处列出的应用可能安装在其中。"))}</div>`;
@@ -1101,7 +1101,17 @@ function globalDiskTab() {
     <div class="sz">${a.sized ? `<b>${esc(fmtBytes(a.size.bytes))}</b>` : sizeOf(x.var_app)}</div>
     <div class="ctl"><button class="btn small" data-opendir="${esc(a.path)}">${esc(t("打开"))}</button><button class="btn small danger" data-diskdel="${esc(a.path)}" data-size="${a.sized ? a.size.bytes : ""}" ${x.management.active ? "" : "disabled"}${offTitle(x.management)}>${esc(t("删除"))}</button></div></div>`).join("");
   if (x.leftovers.length && !x.management.active) left += `<div class="pad">${mgmtNote(x.management)}</div>`;
-  h += card("gdisk-left", esc(t("残留数据")), left, x.leftovers.length ? `<span class="badge mod n">${x.leftovers.length}</span>` : "", false);
+  h += card("gdisk-left", esc(t("残留数据")), left, x.leftovers.length ? `<span class="badge mod n">${x.leftovers.length}</span>` : "");
+
+  const so = x.stale_overrides || [];
+  let ov = `<div class="pad note">${esc(t("用户 override 中对应应用已不在任何可见安装里的文件; 删除不影响其他应用。"))}</div>`;
+  if (so.length && (x.uncertain || []).length) ov += `<div class="pad note warn">${esc(t("部分安装不可见 (installations.d), 此处列出的应用可能安装在其中。"))}</div>`;
+  if (!so.length) ov += `<div class="pad note">${esc(t("无无用的 override。"))}</div>`;
+  ov += so.map((o) => `<div class="item"><div class="txt"><div class="label"><code>${esc(o.id)}</code></div>
+    <div class="desc">${esc(t("最后修改: {0}", fmtDate(o.modified)))}</div></div>
+    <div class="ctl"><button class="btn small danger" data-ovdel="${esc(o.path)}">${esc(t("删除"))}</button></div></div>`).join("");
+  if (so.length > 1) ov += `<div class="btnrow right"><button class="btn small danger" data-ovdel="*">${esc(t("全部删除"))}</button></div>`;
+  h += card("gdisk-overrides", esc(t("无用的 override")), ov, so.length ? `<span class="badge mod n">${so.length}</span>` : "");
   return h;
 }
 
@@ -1147,7 +1157,7 @@ function runtimeTab() {
   if ((x.runtimes || []).some((r) => r.pins_unknown)) rtFoot += `<div class="pad note">${esc(t("沙箱内读不到 pin 设置: 开启管理模式后向宿主 flatpak 查询, 之前无依赖的 runtime 只标「未核对」。"))}</div>`;
   rtFoot += `<div class="pad note">${esc(t("与 flatpak uninstall --unused 的判定一致: 应用、固定的 runtime 及它们的 runtime、SDK、扩展都算在用。"))}</div>`;
   h += card("gdisk-runtimes", esc(t("Runtime")), (rts || `<div class="pad note">${esc(t("未找到 runtime。"))}</div>`) + rtFoot,
-    unused.length ? `<span class="badge mod n">${unused.length}</span>` : "", false);
+    unused.length ? `<span class="badge mod n">${unused.length}</span>` : "");
   return h;
 }
 
@@ -1271,6 +1281,22 @@ async function deleteData(path, cacheOnly, size) {
   if (r.ok) toast(cacheOnly ? t("已清空缓存") : t("已删除数据"));
   else showResults(cacheOnly ? t("清空缓存失败") : t("删除数据失败"), r);
   loadDisk(true);
+}
+
+// deleteOverrides deletes stale user overrides ("*": all listed),
+// showing what each one held first.
+async function deleteOverrides(which) {
+  const all = (disk && disk.stale_overrides) || [];
+  const rows = which === "*" ? all : all.filter((o) => o.path === which);
+  if (!rows.length) return;
+  const body = rows.map((o) => `<div><code class="path">${esc(o.path)}</code></div><pre class="output">${esc(o.content.trim() || t("(空文件)"))}</pre>`).join("") +
+    `<p class="note">${esc(t("重新安装这些应用时将使用默认权限。"))}</p>`;
+  if (!(await ask(rows.length === 1 ? t("删除 {0} 的 override?", rows[0].id) : t("删除 {0} 个无用的 override?", rows.length), body, t("删除")))) return;
+  let r;
+  try { r = await call("DeleteStaleOverrides", rows.map((o) => o.path)); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  if (r.ok) toast(t("已删除 override"));
+  else showResults(t("删除 override 失败"), r);
+  loadDisk(false);
 }
 
 async function removeRuntimes(which) {
@@ -1615,7 +1641,7 @@ async function openMenu() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],#global-btn,#menu-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-menu],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],#global-btn,#menu-btn");
   if (!$("#menu").hidden && !(el && el.id === "menu-btn")) $("#menu").hidden = true;
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
@@ -1648,6 +1674,7 @@ document.addEventListener("click", async (ev) => {
   if (d.diskapp) { tab = "disk"; return select(d.diskapp); }
   if (d.mgmt) return setMgmt(d.mgmt === "on");
   if (d.diskdel) return deleteData(d.diskdel, d.cache === "1", d.size);
+  if (d.ovdel) return deleteOverrides(d.ovdel);
   if (d.rtdel) return removeRuntimes(d.rtdel);
   if (d.rtpin) return pinRuntime(d.rtpin, d.on === "1");
   if (d.spawnsuggest !== undefined && detail && detail.spawn && detail.spawn.suggested) return spawnSet({ op: "level", level: detail.spawn.suggested.level });
