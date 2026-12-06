@@ -55,6 +55,7 @@ let onlyChanged = false;
 const icons = new Map(); // key → data URL ("" none), loaded lazily
 let busy = false;
 const edited = new Set(); // pages changed in this session
+const restarted = new Set(); // apps restarted from their page (their running banner is gone until the next edit)
 // The spawn panel's "where would a command go" form.
 let routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
 
@@ -400,14 +401,23 @@ function appHead(d) {
     </div></div>`;
 }
 
+// restartAppBtn is the restart button of the "takes effect on restart"
+// banner: Parkland's own page restarts Parkland, another app is forced
+// closed and started again (management mode, like Run).
+function restartAppBtn(a) {
+  if (a.id === "org.flatpark.Parkland") return `<button class="btn small" data-act="restart">${esc(t("立即重启"))}</button>`;
+  const off = !(mgmt && mgmt.active);
+  return `<button class="btn small" data-act="restart-app" ${off || busy ? "disabled" : ""}${offTitle(mgmt)}>${esc(t("立即重启"))}</button>`;
+}
+
 function appPage(d) {
   const a = d.app;
   let h = `<div class="page">` + appHead(d);
   h += tabsBar([["perm", t("权限")], ["disk", t("磁盘")], ["about", t("关于")]], tab);
   if (tab === "disk") return h + diskTab(d) + `</div>`;
   if (tab === "about") return h + aboutTab(d) + `</div>`;
-  if (a.running) h += `<div class="banner"><b>${esc(t("重启 {0} 后生效", a.name))}</b><div class="note">${esc(t("应用正在运行, 权限在启动时确定。"))}</div></div>`;
-  else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info">${esc(t("改动将在 {0} 下次启动时生效; 若应用正在运行, 请重启。", a.name))} <span class="note">${esc(t("(沙箱内无法获知其他应用的运行状态)"))}</span></div>`;
+  if (a.running && (!restarted.has(d.key) || edited.has(d.key))) h += `<div class="banner withbtn"><div class="grow"><b>${esc(t("重启 {0} 后生效", a.name))}</b><div class="note">${esc(t("应用正在运行, 权限在启动时确定。"))}</div></div>${restartAppBtn(a)}</div>`;
+  else if (!d.running_known && edited.has(d.key)) h += `<div class="banner info withbtn"><div class="grow">${esc(t("改动将在 {0} 下次启动时生效; 若应用正在运行, 请重启。", a.name))} <span class="note">${esc(t("(沙箱内无法获知其他应用的运行状态)"))}</span></div>${restartAppBtn(a)}</div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak 无法解析此文件, 应用将无法启动:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("该应用存在系统级 override (由管理员设置, 此处只读); 用户级设置优先于它。"))}</div>`;
   h += globalDeniedBanner(d);
@@ -1598,6 +1608,30 @@ async function launch() {
   }
 }
 
+// restartApp forces the shown app closed and starts it again, once the
+// user confirms that unsaved work may be lost.
+async function restartApp() {
+  if (!detail || !detail.app) return;
+  const key = detail.key, name = detail.app.name;
+  const ok = await ask(t("重启 {0}?", name),
+    `<p>${esc(t("将强制关闭 {0} 的所有窗口并重新启动, 未保存的数据可能丢失。", name))}</p><p class="note">${esc(t("更稳妥的做法是在应用内正常退出, 再重新打开。"))}</p>`,
+    t("强制重启"));
+  if (!ok) return;
+  busy = true;
+  if (detail && detail.key === key) renderDetail();
+  try {
+    await call("RestartApp", key);
+    edited.delete(key);
+    restarted.add(key);
+    toast(t("已重启 {0}", name));
+  } catch (e) {
+    toast(String(e.message || e), true);
+  } finally {
+    busy = false;
+  }
+  if (sel === key) await select(key);
+}
+
 async function reset() {
   if (!detail) return;
   const r = await call("Reset", detail.key);
@@ -1836,6 +1870,7 @@ document.addEventListener("click", async (ev) => {
   if (d.act === "reset") return reset();
   if (d.act === "uninstall") return openUninstall();
   if (d.act === "launch") return launch();
+  if (d.act === "restart-app") return restartApp();
   if (d.act === "disk-refresh") {
     try { await call("DiskRefresh", detail.key); } catch (e) { toast(String(e.message || e), true); }
     return loadDisk(false);
