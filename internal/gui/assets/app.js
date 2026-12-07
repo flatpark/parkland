@@ -38,8 +38,12 @@ let introBack = null;
 let detail = null;   // the shown page
 // The list's search and filters (kept for the session, not saved):
 // within a group any selected value matches, the groups must all match.
-let filter = { q: "", remote: new Set(), runtime: new Set(), status: new Set() };
+let filter = { q: "", conds: [], any: false };
 let filterOpen = false;
+// The permission index (PermissionIndex: every permission, the apps that
+// have it or asked for it), read when a permission condition or the global
+// page needs it and again after the list changed.
+let permIdx = null, permStale = true, permLoading = null;
 // The tab of an app page and of the global page; kept when another app is
 // opened.
 let tab = "perm", gtab = "perm";
@@ -177,13 +181,568 @@ const remoteOf = (a) => a.origin || t("本地");
 
 function shown() {
   const q = filter.q.trim().toLowerCase();
-  const st = [...filter.status];
-  return apps.filter((a) =>
-    (!filter.remote.size || filter.remote.has(remoteOf(a))) &&
-    (!filter.runtime.size || filter.runtime.has(runtimeKey(a))) &&
-    (!st.length || st.some((k) => STATUS[k] && STATUS[k].test(a))) &&
+  return apps.filter((a) => condsMatch(a, filter.conds, filter.any) &&
     (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q) ||
       (a.developer || "").toLowerCase().includes(q) || (a.origin || "").toLowerCase().includes(q)));
+}
+
+// ---------- the permission index ----------
+
+// loadPermIdx reads the index when it is stale; the list and the filter
+// are drawn again once it is in.
+function loadPermIdx() {
+  if (!permStale && permIdx) return Promise.resolve(permIdx);
+  if (permLoading) return permLoading;
+  permStale = false;
+  permLoading = call("PermissionIndex").then((x) => {
+    const terms = (x && x.terms) || [];
+    permIdx = { terms, byId: new Map(terms.map((tm) => [tm.id, tm])) };
+    return permIdx;
+  }).catch((e) => { permStale = true; toast(String(e.message || e), true); return permIdx; })
+    .finally(() => { permLoading = null; });
+  return permLoading;
+}
+const hasPermConds = (conds = filter.conds) => conds.some((c) => c.field === "perm" && c.values.length);
+// listChanged marks the index stale after the list was read again or an
+// app's permissions changed; a permission condition or the global page's
+// counts read it again.
+function listChanged() {
+  permStale = true;
+  if (hasPermConds() || sel === "global" || adv) {
+    loadPermIdx().then(() => {
+      renderFilters();
+      renderList();
+      if (adv) renderAdv();
+      if (sel === "global" && detail && detail.global) renderDetail();
+    });
+  }
+}
+
+const PWANT = { has: "拥有", denied: "被拒", changed: "改过" };
+const PWANT_TIP = {
+  has: "此刻能用到: 自己声明的、override 加的, 或经更大的权限覆盖 (如经 home 访问 ~/Downloads)",
+  denied: "manifest 申请了, 但被全局设置、系统或它自己的 override 拒绝",
+  changed: "此项与 manifest 不同 (被加上或被拒绝)",
+};
+// permHit is an app's hit for a permission when it is what want asks.
+function permHit(a, id, want) {
+  const tm = permIdx && permIdx.byId.get(id);
+  const h = tm && tm.apps[a.key];
+  if (!h) return null;
+  if (want === "has" ? h.granted : want === "denied" ? !h.granted : h.changed) return h;
+  return null;
+}
+// termLabel names a permission: a switch by its label, a list value by
+// its group and the value.
+function termLabel(tm) {
+  if (!tm) return "";
+  if (tm.label) return L(tm.label);
+  return `${t(GROUPS[tm.group] || tm.group)}: ${tm.name}`;
+}
+const termName = (id) => termLabel(permIdx && permIdx.byId.get(id)) || id;
+// rowHitText is a list row's mark for a permission: its short name and
+// what the app has of it (where it comes from is in the tooltip).
+function rowHitText(id, h) {
+  const tm = permIdx && permIdx.byId.get(id);
+  const parts = [tm && tm.name ? tm.name : termName(id)];
+  if (!h.granted) parts.push(t("被拒"));
+  else {
+    if (["ro", "create", "own", "see"].includes(h.value)) parts.push(h.value);
+    else if (h.value && h.value.startsWith("if:")) parts.push(t("条件"));
+    if (h.via) parts.push(t("经 {0}", h.via));
+  }
+  return parts.join(" · ");
+}
+function hitTitle(id, h) {
+  const name = termName(id);
+  if (!h.granted) return t("{0}: manifest 申请了 ({1}), 被{2}拒绝", name, h.value, sourceName(h.source));
+  if (h.via) return t("{0}: 经 {1} 获得 ({2}), 来自{3}", name, h.via, h.value, sourceName(h.source));
+  return t("{0}: {1}, 来自{2}", name, h.value, sourceName(h.source));
+}
+function termCounts(tm) {
+  let has = 0, denied = 0;
+  for (const h of Object.values(tm.apps)) h.granted ? has++ : denied++;
+  return { has, denied };
+}
+// termHay is what the search looks in: both labels, the flag spelling,
+// the value and where it points.
+function termHay(tm) {
+  const ce = tm.label ? `${tm.label.en} ${tm.label.zh}` : "";
+  return `${ce} ${tm.id} ${tm.name || ""} ${tm.path || ""} ${t(GROUPS[tm.group] || tm.group)}`.toLowerCase();
+}
+// termsFor is the permissions a search finds; the common ones when it is
+// empty.
+function termsFor(q) {
+  const terms = permIdx ? permIdx.terms : [];
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return terms.filter((tm) => tm.common).sort((x, y) => x.common - y.common);
+  return terms.filter((tm) => { const h = termHay(tm); return words.every((w) => h.includes(w)); })
+    .map((tm) => [tm, termCounts(tm)])
+    .sort((x, y) => (y[1].has + y[1].denied) - (x[1].has + x[1].denied) || termLabel(x[0]).localeCompare(termLabel(y[0])))
+    .slice(0, 80).map(([tm]) => tm);
+}
+
+// ---------- conditions ----------
+
+// The list's filter is one list of conditions, which the quick popover and
+// the advanced dialog both edit. A condition is a field, its values (any
+// of them matches), whether it is negated and, for permissions, what an
+// app must have of them (has, denied, changed). Conditions all match
+// unless filter.any. The popover edits the plain ones: one per field,
+// not negated, all to match; the rest are "advanced" and shown there as
+// a count.
+const FIELDS = { remote: "Remote", runtime: "Runtime", status: "状态", perm: "权限" };
+const fieldName = (f) => (f === "remote" || f === "runtime" ? FIELDS[f] : t(FIELDS[f]));
+function condMatch(a, c) {
+  if (!c.values.length) return true;
+  let m;
+  switch (c.field) {
+    case "remote": m = c.values.includes(remoteOf(a)); break;
+    case "runtime": m = c.values.includes(runtimeKey(a)); break;
+    case "status": m = c.values.some((k) => STATUS[k] && STATUS[k].test(a)); break;
+    case "perm":
+      if (!permIdx) return true;
+      m = c.values.some((id) => permHit(a, id, c.want));
+      break;
+    default: return true;
+  }
+  return c.not ? !m : m;
+}
+function condsMatch(a, conds, any) {
+  const cs = conds.filter((c) => c.values.length);
+  if (!cs.length) return true;
+  return any ? cs.some((c) => condMatch(a, c)) : cs.every((c) => condMatch(a, c));
+}
+// valueLabel is one value of a condition in words.
+function valueLabel(field, v) {
+  if (field === "status") return STATUS[v] ? t(STATUS[v].label) : v;
+  if (field === "perm") return termName(v);
+  return v;
+}
+function condText(c) {
+  let txt = c.values.map((v) => valueLabel(c.field, v)).join(getLang() === "en" ? ", " : "、");
+  if (c.field === "perm") txt += ` · ${t(PWANT[c.want])}`;
+  else txt = `${fieldName(c.field)}: ${txt}`;
+  return c.not ? t("非 {0}", txt) : txt;
+}
+// plainCond is the popover's condition for a field (-1 none; null: the
+// popover cannot edit the field, the conditions match on any).
+function plainCond(field) {
+  if (filter.any && filter.conds.some((c) => c.values.length)) return null;
+  return filter.conds.findIndex((c) => c.field === field && !c.not);
+}
+function advancedCount() {
+  const live = filter.conds.filter((c) => c.values.length);
+  if (filter.any && live.length) return live.length;
+  const plain = new Set(["remote", "runtime", "status"].map((f) => filter.conds[plainCond(f)]).filter(Boolean));
+  return live.filter((c) => !plain.has(c)).length;
+}
+// setPlain ticks or unticks a value of the popover's condition for field.
+function setPlain(field, v, on) {
+  let i = plainCond(field);
+  if (i === null) return;
+  if (i < 0) {
+    if (!on) return;
+    filter.conds.push({ field, values: [], not: false, want: "has" });
+    i = filter.conds.length - 1;
+  }
+  const c = filter.conds[i];
+  c.values = on ? [...new Set([...c.values, v])] : c.values.filter((x) => x !== v);
+  if (!c.values.length) filter.conds.splice(i, 1);
+}
+const liveConds = () => filter.conds.filter((c) => c.values.length).length;
+
+// permStates are a list row's marks for the permission conditions (not
+// the negated ones: an app matches those by not having it).
+function permStates(a, conds = filter.conds) {
+  const cs = conds.filter((c) => c.field === "perm" && !c.not && c.values.length);
+  if (!cs.length || !permIdx) return "";
+  const ids = cs.flatMap((c) => c.values.map((id) => [id, c.want]));
+  return ids.map(([id, want]) => {
+    const h = permHit(a, id, want);
+    if (!h) return "";
+    const label = rowHitText(id, h);
+    return `<span class="st ${h.granted ? "pgrant" : "pdeny"}" title="${esc(hitTitle(id, h))}"><i></i><span>${esc(label)}</span></span>`;
+  }).join("");
+}
+
+// setPermFilter shows the apps with one permission (the global page's
+// counts lead here).
+async function setPermFilter(id, want = "has") {
+  await loadPermIdx();
+  filter.conds = [{ field: "perm", values: [id], not: false, want }];
+  filter.any = false;
+  renderFilters();
+  renderList();
+}
+
+// ---------- the advanced filter ----------
+
+// The dialog edits a copy of the conditions on the left and shows the apps
+// they match in the middle as they change; OK puts the copy in the list's
+// filter. adv is {conds, any, edit (the condition open for editing),
+// q (its permission search), and the batch column's state (see
+// batchCol)}, null when the dialog is closed.
+let adv = null;
+
+// advMatches are the apps the middle column shows: after a batch, the
+// ones it was made on (so an app that no longer matches does not vanish)
+// until the conditions change.
+function advMatches() {
+  if (adv.frozen) return adv.frozen.map((k) => apps.find((a) => a.key === k)).filter(Boolean);
+  return apps.filter((a) => condsMatch(a, adv.conds, adv.any));
+}
+const advChosen = () => advMatches().filter((a) => !adv.off.has(a.key));
+// thaw goes back to live matching once the conditions change.
+function thaw() { adv.frozen = null; adv.done.clear(); adv.preview = null; }
+// choices are a field's values with how many apps have each.
+function choices(field) {
+  if (field === "remote") return counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
+  if (field === "runtime") return counts(runtimeKey).map(([r, c]) => [r, r, c]);
+  return Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length])
+    .filter(([k, , c]) => (k !== "spawn" && k !== "patch") || c > 0);
+}
+function advTerms(c, i) {
+  const list = termsFor(adv.q);
+  if (!list.length) return `<div class="empty pad">${esc(t("没有匹配的权限"))}</div>`;
+  return list.map((tm) => {
+    const { has, denied } = termCounts(tm);
+    return `<label class="pterm${has + denied ? "" : " none"}"><input type="checkbox" data-av="${i}" data-v="${esc(tm.id)}" ${c.values.includes(tm.id) ? "checked" : ""}>
+      <span class="pl">${esc(termLabel(tm))}${tm.path ? ` <span class="note">${esc(tm.path)}</span>` : ""}</span>
+      <span class="fc" title="${esc(t("拥有 {0} · 被拒 {1}", has, denied))}">${has}${denied ? ` <s>${denied}</s>` : ""}</span></label>`;
+  }).join("");
+}
+function advCond(c, i) {
+  const seg = (attr, cur, opts) => `<div class="seg">${opts.map(([v, label, tip]) =>
+    `<button ${attr}="${i}" data-value="${v}" aria-pressed="${cur === v}" ${tip ? `title="${esc(tip)}"` : ""}>${esc(label)}</button>`).join("")}</div>`;
+  const head = `<div class="ahead"><b>${esc(fieldName(c.field))}</b>
+    ${seg("data-anot", c.not ? "1" : "0", [["0", t("是")], ["1", t("不是")]])}
+    ${c.field === "perm" ? seg("data-awant", c.want, Object.keys(PWANT).map((w) => [w, t(PWANT[w]), t(PWANT_TIP[w])])) : ""}
+    <span class="sp"></span><button class="linkbtn" data-adel="${i}" title="${esc(t("移除此条件"))}">×</button></div>`;
+  if (adv.edit !== i) {
+    const txt = c.values.length ? c.values.map((v) => valueLabel(c.field, v)).join(getLang() === "en" ? ", " : "、") : t("未选择");
+    return `<div class="acond">${head}<button class="avals${c.values.length ? "" : " none"}" data-aedit="${i}" title="${esc(t("修改"))}">${esc(txt)}</button></div>`;
+  }
+  let body;
+  if (c.field === "perm") {
+    body = `<input class="psearch" type="search" data-aq="${i}" placeholder="${esc(t("搜索权限、路径、总线名、环境变量"))}" value="${esc(adv.q)}" autocomplete="off" spellcheck="false">
+      <div class="note phead">${esc(adv.q.trim() ? t("搜索结果") : t("常用权限; 输入以搜索全部"))}<span>${esc(t("拥有"))} <s>${esc(t("被拒"))}</s></span></div>
+      <div class="pterms">${advTerms(c, i)}</div>
+      <div class="note">${esc(t("同一条件中多选时满足任一即可; 要同时具备, 请再添加一个权限条件。"))}</div>`;
+  } else {
+    body = `<div class="aopts">${choices(c.field).map(([v, label, n]) =>
+      `<label class="fopt"><input type="checkbox" data-av="${i}" data-v="${esc(v)}" ${c.values.includes(v) ? "checked" : ""}><span>${esc(label)}</span><span class="fc">${n}</span></label>`).join("")}</div>`;
+  }
+  return `<div class="acond open">${head}${body}<div class="aclose"><button class="linkbtn" data-aedit="-1">${esc(t("完成"))}</button></div></div>`;
+}
+function advLeft() {
+  const cs = adv.conds;
+  const any = cs.length > 1 ? `<div class="aany seg"><button data-aany="0" aria-pressed="${!adv.any}">${esc(t("全部满足"))}</button><button data-aany="1" aria-pressed="${adv.any}">${esc(t("任一满足"))}</button></div>` : "";
+  const list = cs.length ? cs.map(advCond).join("") : `<div class="note pad">${esc(t("还没有条件, 显示全部应用。"))}</div>`;
+  const add = `<div class="aadd"><span class="note">${esc(t("添加条件"))}</span>${Object.keys(FIELDS).map((f) =>
+    `<button class="chip" data-aadd="${f}">+ ${esc(fieldName(f))}</button>`).join("")}</div>`;
+  return any + list + add;
+}
+function advMid() {
+  const rows = advMatches();
+  const pick = adv.batch;
+  const list = rows.length ? rows.map((a) => {
+    const marks = permStates(a, adv.conds) + (adv.done.has(a.key) ? `<span class="st mod"><i></i><span>${esc(t("已修改"))}</span></span>` : "");
+    const inner = `${iconHTML(a.key, "aico")}<div class="txt"><div class="top"><span class="name">${esc(a.name)}</span>${originBadge(a)}</div>
+      ${marks ? `<div class="sub"><span class="states">${marks}</span></div>` : ""}</div>`;
+    return pick
+      ? `<label class="arow"><input type="checkbox" data-apick="${esc(a.key)}" ${adv.off.has(a.key) ? "" : "checked"}>${inner}</label>`
+      : `<div class="arow">${inner}</div>`;
+  }).join("") : `<div class="empty pad">${esc(t("无匹配的应用"))}</div>`;
+  const n = rows.filter((a) => !adv.off.has(a.key)).length;
+  const head = pick
+    ? `<label class="aall"><input type="checkbox" data-apickall ${n === rows.length && rows.length ? "checked" : ""}>${esc(t("已选 {0} / {1}", n, rows.length))}</label>`
+    : esc(t("{0} 个应用", rows.length));
+  const frozen = adv.frozen ? `<div class="afrozen note">${esc(t("显示刚修改的这批应用; 修改条件后重新筛选。"))} <button class="linkbtn" data-athaw>${esc(t("重新筛选"))}</button></div>` : "";
+  return `<div class="amhead">${head}<span class="note">${esc(t("共 {0}", apps.length))}</span></div>${frozen}<div class="alist">${list}</div>`;
+}
+
+// ---------- the batch column ----------
+
+// The batch column changes permissions in the chosen apps' own overrides:
+// adv.changes [{term, op: deny|allow|reset}], adv.off the matching apps
+// not chosen, adv.pick (adding a permission, with adv.pq its search),
+// adv.preview what the service says it would do (made again whenever the
+// apps or changes change), adv.done the apps the last batch changed.
+const BOPS = { deny: "拒绝", allow: "允许", reset: "恢复默认" };
+const BOP_TIP = {
+  deny: "写入应用自己的 override, 收回此项",
+  allow: "写入应用自己的 override, 授予此项",
+  reset: "删除应用自己 override 中的此项, 回到 manifest 和其他层的设置",
+};
+const SKIP = {
+  self: "Parkland 自己需要, 已跳过",
+  conditional: "条件权限, 无法修改",
+  union: "来自下层, flatpak 无法收回",
+  unsupported: "此类权限无法批量授予",
+  "override-error": "override 文件有错误",
+  error: "无法修改",
+};
+// batchSeed starts the changes from the permission conditions.
+function batchSeed() {
+  const ids = adv.conds.filter((c) => c.field === "perm" && c.values.length).flatMap((c) => c.values);
+  return [...new Set(ids)].map((term) => ({ term, op: "deny" }));
+}
+function batchTerms() {
+  const have = new Set(adv.changes.map((c) => c.term));
+  const list = termsFor(adv.pq).filter((tm) => !have.has(tm.id));
+  if (!list.length) return `<div class="empty pad">${esc(t("没有匹配的权限"))}</div>`;
+  return list.map((tm) => `<button class="pterm" data-bterm="${esc(tm.id)}"><span class="pl">${esc(termLabel(tm))}${tm.path ? ` <span class="note">${esc(tm.path)}</span>` : ""}</span><span class="fc">+</span></button>`).join("");
+}
+function batchPreviewHTML() {
+  const pv = adv.preview;
+  if (!pv) return "";
+  if (pv.error) return `<div class="banner err">${esc(pv.error)}</div>`;
+  const changed = pv.apps.filter((a) => a.changes.length);
+  let h = `<div class="bsum"><b>${esc(pv.changed ? t("{0} 个应用会被修改", pv.changed) : t("没有应用需要修改"))}</b></div>`;
+  if ((pv.global || []).length) {
+    h += `<div class="banner info"><div class="note">${esc(t("选中的应用就是拥有 {0} 的全部应用。在全局设置中拒绝效果相同, 而且以后安装的应用也会被拒绝。", pv.global.map(termName).join(", ")))}</div>
+      <div class="btnrow"><button class="btn small" data-bglobal>${esc(t("打开全局设置"))}</button></div></div>`;
+  }
+  h += changed.map((a) => {
+    const lost = a.changes.filter((c) => c.lost).map(changeText), got = a.changes.filter((c) => !c.lost).map(changeText);
+    const hints = hintText(a.hints);
+    return `<div class="bapp"><div class="bname">${iconHTML(a.key, "aico")}<b>${esc(a.name)}</b></div>
+      ${lost.length ? `<div class="note err">${esc(t("失去: {0}", lost.join(", ")))}</div>` : ""}
+      ${got.length ? `<div class="note ok">${esc(t("获得: {0}", got.join(", ")))}</div>` : ""}
+      ${hints ? `<div class="note warn">${esc(t("可能的影响: {0}", hints))}</div>` : ""}</div>`;
+  }).join("");
+  const still = pv.apps.filter((a) => (a.still || []).length);
+  if (still.length) {
+    h += `<div class="bnote"><b>${esc(t("仍可访问"))}</b>${still.map((a) => `<div class="note">${esc(a.name)}: ${esc(a.still.map((x) => t("{0} 经 {1}", termName(x.term), x.via)).join(", "))}</div>`).join("")}
+      <div class="note">${esc(t("拒绝只去掉应用自己的这一项; 经更大的权限 (如 home) 仍能访问, 要拦住请一并拒绝那一项。"))}</div></div>`;
+  }
+  const skipped = pv.apps.filter((a) => (a.skipped || []).length);
+  if (skipped.length) {
+    h += `<div class="bnote"><b>${esc(t("跳过"))}</b>${skipped.map((a) => `<div class="note">${esc(a.name)}: ${esc(a.skipped.map((x) => `${termName(x.term)} (${t(SKIP[x.reason] || x.reason)})`).join(", "))}</div>`).join("")}</div>`;
+  }
+  return h;
+}
+function batchCol() {
+  const n = advChosen().length;
+  const rows = adv.changes.map((c, i) => `<div class="bchg"><span class="pl">${esc(termName(c.term))}</span>
+    <div class="seg">${Object.keys(BOPS).map((op) => `<button data-bop="${i}" data-value="${op}" aria-pressed="${c.op === op}" title="${esc(t(BOP_TIP[op]))}">${esc(t(BOPS[op]))}</button>`).join("")}</div>
+    <button class="linkbtn" data-bdel="${i}" title="${esc(t("移除"))}">×</button></div>`).join("");
+  const pick = adv.pick
+    ? `<div class="bpick"><input class="psearch" type="search" data-bq placeholder="${esc(t("搜索权限、路径、总线名、环境变量"))}" value="${esc(adv.pq)}" autocomplete="off" spellcheck="false">
+        <div class="pterms">${batchTerms()}</div><div class="aclose"><button class="linkbtn" data-bpick="0">${esc(t("完成"))}</button></div></div>`
+    : `<button class="chip" data-bpick="1">+ ${esc(t("添加权限"))}</button>`;
+  const can = n > 0 && adv.changes.length > 0 && !adv.busy;
+  return `<div class="bhead"><b>${esc(t("批量修改"))}</b><span class="note">${esc(t("已选 {0} 个应用", n))}</span></div>
+    <div class="bbody">${rows || `<div class="note">${esc(t("选择要修改的权限。"))}</div>`}${pick}
+      <div class="note bwhere">${esc(t("写入各应用自己的 override, 与在应用页修改相同。"))}</div>
+      <div class="bprev">${adv.busy === "preview" ? `<div class="note">${esc(t("计算中"))}</div>` : batchPreviewHTML()}</div></div>
+    <div class="bfoot">${adv.undo ? `<button class="btn" data-bundo ${adv.busy ? "disabled" : ""}>${esc(t("撤销上次修改"))}</button>` : ""}<span class="sp"></span>
+      <button class="btn primary" data-bapply ${can && adv.preview && !adv.preview.error && adv.preview.changed ? "" : "disabled"}>${esc(adv.busy === "apply" ? t("正在修改") : t("修改 {0} 个应用", adv.preview && !adv.preview.error ? adv.preview.changed : 0))}</button></div>`;
+}
+// batchPreview asks the service what the batch would do, when the column
+// is open with apps and changes; an answer to an older question is
+// dropped.
+let batchSeq = 0;
+async function batchPreview() {
+  if (!adv || !adv.batch) return;
+  adv.preview = null;
+  const keys = advChosen().map((a) => a.key);
+  if (!keys.length || !adv.changes.length) { renderAdv(); return; }
+  const seq = ++batchSeq;
+  adv.busy = "preview";
+  renderAdv();
+  let r;
+  try { r = await call("PreviewBatch", { apps: keys, changes: adv.changes }); } catch (e) { r = { error: String(e.message || e) }; }
+  if (!adv || seq !== batchSeq) return;
+  adv.busy = false;
+  adv.preview = r.error ? { error: r.error } : r.preview;
+  if (adv.preview && !adv.preview.error) adv.preview.keys = keys;
+  renderAdv();
+}
+async function batchApply() {
+  const pv = adv.preview;
+  if (!pv || pv.error || !pv.changed || adv.busy) return;
+  const keys = pv.keys;
+  const revisions = Object.fromEntries(pv.apps.map((a) => [a.key, a.revision]));
+  adv.busy = "apply";
+  renderAdv();
+  let r;
+  try { r = await call("ApplyBatch", { apps: keys, changes: adv.changes, revisions }); } catch (e) { r = { error: String(e.message || e) }; }
+  if (!adv) return;
+  adv.busy = false;
+  if (r.list) { apps = r.list; }
+  if (r.error) {
+    toast(r.conflict ? t("有应用的 override 在预览后被修改过, 未做任何修改; 已重新预览。") : t("修改失败: {0}", r.error), true);
+    listChanged();
+    return batchPreview();
+  }
+  const done = (r.preview.apps || []).filter((a) => a.changes.length).map((a) => a.key);
+  adv.frozen = advMatches().map((a) => a.key);
+  adv.done = new Set(done);
+  adv.undo = true;
+  adv.preview = null;
+  toast(t("已修改 {0} 个应用, 应用下次启动时生效", done.length));
+  listChanged();
+  if (sel && sel !== "global" && done.includes(sel)) select(sel);
+  batchPreview();
+}
+async function batchUndo() {
+  if (adv.busy) return;
+  adv.busy = "undo";
+  let r;
+  try { r = await call("UndoBatch"); } catch (e) { r = { error: String(e.message || e) }; }
+  if (!adv) return;
+  adv.busy = false;
+  if (r.list) apps = r.list;
+  if (r.error) toast(r.conflict ? t("修改后有文件又被改动过, 无法撤销。") : t("修改失败: {0}", r.error), true);
+  else { toast(t("已撤销")); adv.undo = false; adv.done.clear(); }
+  listChanged();
+  if (sel && sel !== "global" && sel !== SETTINGS && sel !== INTRO) select(sel);
+  batchPreview();
+}
+// renderAdv draws the dialog; part "mid" only the matching apps (and the
+// count on OK), "terms" also the permission search's results, so the
+// search box keeps its focus.
+function renderAdv(part) {
+  if (!adv) return;
+  const d = $("#dlg");
+  const n = advMatches().length;
+  if (part === "batch" && d.querySelector(".aright")) {
+    d.querySelector(".aright").innerHTML = batchCol();
+    d.querySelector(".amid").innerHTML = advMid();
+    loadIcons();
+    return;
+  }
+  if (part === "bterms") {
+    const tl = d.querySelector(".bpick .pterms");
+    if (tl) tl.innerHTML = batchTerms();
+    return;
+  }
+  if (part && d.querySelector(".amid")) {
+    if (part === "terms") {
+      const c = adv.conds[adv.edit];
+      const tl = d.querySelector(".pterms");
+      if (c && tl) tl.innerHTML = advTerms(c, adv.edit);
+      const ph = d.querySelector(".phead");
+      if (ph) ph.firstChild.textContent = adv.q.trim() ? t("搜索结果") : t("常用权限; 输入以搜索全部");
+    }
+    d.querySelector(".amid").innerHTML = advMid();
+    d.querySelector("[data-aok]").textContent = t("显示 {0} 个应用", n);
+    loadIcons();
+    return;
+  }
+  const scrolled = ".aleft, .pterms, .alist, .bbody";
+  const keep = [...d.querySelectorAll(scrolled)].map((el) => el.scrollTop);
+  d.className = "advdlg" + (adv.batch ? " batch" : "");
+  d.innerHTML = `<h2>${esc(t("高级筛选"))}</h2>
+    <div class="acols"><div class="aleft">${advLeft()}</div><div class="amid">${advMid()}</div>${adv.batch ? `<div class="aright">${batchCol()}</div>` : ""}</div>
+    <div class="row"><button class="linkbtn" data-aclear ${adv.conds.length ? "" : "disabled"}>${esc(t("清除全部条件"))}</button><span class="sp"></span>
+      <button class="btn" data-abatch aria-pressed="${adv.batch}">${esc(adv.batch ? t("收起批量修改") : t("批量修改"))}</button>
+      <button class="btn" data-acancel>${esc(t("关闭"))}</button>
+      <button class="btn primary" data-aok>${esc(t("显示 {0} 个应用", n))}</button></div>`;
+  [...d.querySelectorAll(scrolled)].forEach((el, i) => { if (keep[i] !== undefined) el.scrollTop = keep[i]; });
+  loadIcons();
+}
+async function openAdv() {
+  filterOpen = false;
+  renderFilters();
+  adv = { conds: filter.conds.map((c) => ({ ...c, values: [...c.values] })), any: filter.any, edit: null, q: "",
+    batch: false, off: new Set(), changes: [], pick: false, pq: "", preview: null, busy: false, frozen: null, done: new Set(), undo: false };
+  const d = $("#dlg");
+  d.className = "advdlg";
+  d.onclose = () => { adv = null; d.className = ""; d.onclick = null; d.oninput = null; d.onchange = null; d.onclose = null; };
+  d.oncancel = null;
+  d.onclick = advClick;
+  d.onchange = advChange;
+  d.oninput = (ev) => {
+    if (!adv) return;
+    if (ev.target.dataset.aq !== undefined) { adv.q = ev.target.value; renderAdv("terms"); }
+    if (ev.target.dataset.bq !== undefined) { adv.pq = ev.target.value; renderAdv("bterms"); }
+  };
+  renderAdv();
+  if (!d.open) d.showModal();
+  if (filter.conds.some((c) => c.field === "perm") || !permIdx) { await loadPermIdx(); renderAdv(); }
+}
+function advChange(ev) {
+  const el = ev.target;
+  if (!adv) return;
+  if (el.dataset.apick !== undefined) {
+    el.checked ? adv.off.delete(el.dataset.apick) : adv.off.add(el.dataset.apick);
+    renderAdv("batch");
+    return batchPreview();
+  }
+  if (el.dataset.apickall !== undefined) {
+    for (const a of advMatches()) el.checked ? adv.off.delete(a.key) : adv.off.add(a.key);
+    renderAdv("batch");
+    return batchPreview();
+  }
+  if (el.dataset.av === undefined) return;
+  const c = adv.conds[+el.dataset.av];
+  const v = el.dataset.v;
+  c.values = el.checked ? [...new Set([...c.values, v])] : c.values.filter((x) => x !== v);
+  thaw();
+  if (adv.batch) { renderAdv("batch"); return batchPreview(); }
+  renderAdv("mid");
+}
+async function advClick(ev) {
+  const el = ev.target.closest("[data-aadd],[data-adel],[data-aedit],[data-anot],[data-awant],[data-aany],[data-aclear],[data-acancel],[data-aok],[data-abatch],[data-athaw],[data-bop],[data-bdel],[data-bpick],[data-bterm],[data-bapply],[data-bundo],[data-bglobal]");
+  if (!el || !adv) return;
+  const ds = el.dataset;
+  if (ds.abatch !== undefined) {
+    adv.batch = !adv.batch;
+    if (adv.batch) await loadPermIdx();
+    if (adv.batch && !adv.changes.length) adv.changes = batchSeed();
+    renderAdv();
+    return batchPreview();
+  }
+  if (ds.athaw !== undefined) { thaw(); renderAdv(); return batchPreview(); }
+  if (ds.bop !== undefined) { adv.changes[+ds.bop].op = ds.value; return batchPreview(); }
+  if (ds.bdel !== undefined) { adv.changes.splice(+ds.bdel, 1); return batchPreview(); }
+  if (ds.bpick !== undefined) {
+    adv.pick = ds.bpick === "1";
+    adv.pq = "";
+    if (adv.pick) await loadPermIdx();
+    renderAdv("batch");
+    const q = $("#dlg").querySelector(".bpick .psearch");
+    if (q) q.focus();
+    return;
+  }
+  if (ds.bterm) { adv.changes.push({ term: ds.bterm, op: "deny" }); adv.pick = false; return batchPreview(); }
+  if (ds.bapply !== undefined) return batchApply();
+  if (ds.bundo !== undefined) return batchUndo();
+  if (ds.bglobal !== undefined) { $("#dlg").close(); return select("global"); }
+  if (ds.aadd) {
+    adv.conds.push({ field: ds.aadd, values: [], not: false, want: "has" });
+    adv.edit = adv.conds.length - 1;
+    adv.q = "";
+    if (ds.aadd === "perm") await loadPermIdx();
+    renderAdv();
+    const box = $("#dlg").querySelector(".acond.open");
+    if (box) { box.scrollIntoView({ block: "nearest" }); const q = box.querySelector(".psearch"); if (q) q.focus(); }
+    return;
+  }
+  if (ds.adel !== undefined) {
+    const i = +ds.adel;
+    adv.conds.splice(i, 1);
+    if (adv.edit === i) adv.edit = null; else if (adv.edit > i) adv.edit--;
+    thaw();
+    renderAdv();
+    return batchPreview();
+  }
+  if (ds.aedit !== undefined) { adv.edit = +ds.aedit < 0 ? null : +ds.aedit; adv.q = ""; return renderAdv(); }
+  if (ds.anot !== undefined) { adv.conds[+ds.anot].not = ds.value === "1"; thaw(); renderAdv(); return batchPreview(); }
+  if (ds.awant !== undefined) { adv.conds[+ds.awant].want = ds.value; thaw(); renderAdv(); return batchPreview(); }
+  if (ds.aany !== undefined) { adv.any = ds.aany === "1"; thaw(); renderAdv(); return batchPreview(); }
+  if (ds.aclear !== undefined) { adv.conds = []; adv.edit = null; thaw(); renderAdv(); return batchPreview(); }
+  if (ds.acancel !== undefined) return $("#dlg").close();
+  if (ds.aok !== undefined) {
+    filter.conds = adv.conds.filter((c) => c.values.length);
+    filter.any = adv.any;
+    $("#dlg").close();
+    renderFilters();
+    renderList();
+  }
 }
 
 // counts groups the apps by a key, in the order the popover lists them.
@@ -224,7 +783,7 @@ function appMarks(a) {
 // labelled while the row has room (fitStates drops the labels when not).
 function listStates(a) {
   const st = (cls, label, title) => `<span class="st ${cls}" title="${esc(title || label)}"><i></i><span>${esc(label)}</span></span>`;
-  const out = [];
+  const out = [permStates(a)];
   if (a.running) out.push(st("run", t("运行中"), t("正在运行")));
   if (a.warnings && a.warnings.length) out.push(st("warn", t("警告"), warnTitle(a)));
   if (a.global_denied) out.push(st("gdeny", t("全局拒绝"), t("全局设置拒绝了此应用的部分权限")));
@@ -257,6 +816,7 @@ function fitStates() {
 // the same id is installed twice, the installation; a row with no second
 // line has its name centred beside the icon.
 function renderList() {
+  if (hasPermConds() && (permStale || !permIdx) && !permLoading) loadPermIdx().then(() => { renderFilters(); renderList(); });
   const rows = shown();
   const dupe = (id) => apps.filter((a) => a.id === id).length > 1;
   $("#list").innerHTML = rows.length ? rows.map((a) => {
@@ -275,30 +835,30 @@ function renderList() {
   loadIcons();
 }
 
-// renderFilters draws the filter button with its popover, and the chosen
-// conditions as tags that can be taken off one by one.
+// renderFilters draws the filter button with its popover (the plain
+// conditions: any value of a group, every group), and every condition as a
+// tag that can be taken off; the advanced dialog edits them all.
 function renderFilters() {
-  const n = filter.remote.size + filter.runtime.size + filter.status.size;
-  const group = (title, kind, items) => `<div class="fgroup"><div class="ftitle">${esc(title)}</div>${items.map(([v, label, c]) =>
-    `<label class="fopt"><input type="checkbox" data-fk="${kind}" data-fv="${esc(v)}" ${filter[kind].has(v) ? "checked" : ""}><span>${esc(label)}</span><span class="fc">${c}</span></label>`).join("")}</div>`;
+  const n = liveConds();
   let pop = "";
   if (filterOpen) {
-    const remotes = counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
-    const runtimes = counts(runtimeKey).map(([r, c]) => [r, r, c]);
-    // A status no app has is left out unless it is chosen (spawn: no app
-    // declares the extension; patch: rpak patched nothing).
-    const status = Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length])
-      .filter(([k, , c]) => (k !== "spawn" && k !== "patch") || c > 0 || filter.status.has(k));
-    pop = `<div class="fpop" role="dialog">${group("Remote", "remote", remotes)}${group("Runtime", "runtime", runtimes)}${group(t("状态"), "status", status)}
-      <div class="fnote note">${esc(t("组内满足任一项即可, 各组之间需同时满足。"))}</div></div>`;
+    const group = (title, field) => {
+      const i = plainCond(field);
+      const c = i === null || i < 0 ? null : filter.conds[i];
+      const items = choices(field).filter(([v, , cnt]) => cnt > 0 || (c && c.values.includes(v)));
+      return `<div class="fgroup"><div class="ftitle">${esc(title)}</div>${items.map(([v, label, cnt]) =>
+        `<label class="fopt"><input type="checkbox" data-fk="${field}" data-fv="${esc(v)}" ${c && c.values.includes(v) ? "checked" : ""} ${i === null ? "disabled" : ""}><span>${esc(label)}</span><span class="fc">${cnt}</span></label>`).join("")}</div>`;
+    };
+    const na = advancedCount();
+    const top = filter.any && n
+      ? `<div class="fadv note">${esc(t("条件设为「任一满足」, 请在高级筛选中修改。"))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>`
+      : na ? `<div class="fadv note">${esc(t("另有 {0} 项高级条件", na))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>` : "";
+    pop = `<div class="fpop" role="dialog">${top}${group("Remote", "remote")}${group("Runtime", "runtime")}${group(t("状态"), "status")}
+      <div class="fnote note">${esc(t("组内满足任一项即可, 各组之间需同时满足。"))}</div>
+      <button class="fmore" data-adv><b>${esc(t("高级筛选"))}</b><span class="note">${esc(t("按权限筛选、取反、任一满足、批量修改"))}</span><span class="arr">›</span></button></div>`;
   }
-  const tags = [];
-  for (const kind of ["remote", "runtime", "status"]) {
-    for (const v of filter[kind]) {
-      const label = kind === "status" ? t(STATUS[v].label) : v;
-      tags.push(`<span class="ftag">${esc(label)}<button data-unf="${kind}" data-fv="${esc(v)}" title="${esc(t("移除此条件"))}">×</button></span>`);
-    }
-  }
+  const tags = filter.conds.filter((c) => c.values.length).map((c, i) =>
+    `<span class="ftag${c.field === "perm" ? " perm" : ""}">${i && filter.any ? `<i>${esc(t("或"))}</i>` : ""}${esc(condText(c))}<button data-uncond="${filter.conds.indexOf(c)}" title="${esc(t("移除此条件"))}">×</button></span>`);
   $("#filters").innerHTML = `<div class="frow"><button class="chip" data-fopen aria-expanded="${filterOpen}" aria-pressed="${n > 0}">${esc(t("筛选"))}${n ? ` <b>${n}</b>` : ""}</button>
     <span class="count"></span>${n ? `<button class="linkbtn" data-fclear>${esc(t("清除"))}</button>` : ""}</div>${pop}${tags.length ? `<div class="ftags">${tags.join("")}</div>` : ""}`;
 }
@@ -331,6 +891,9 @@ async function select(key) {
   }
   renderDetail();
   if (diskShown()) loadDisk(true);
+  if (key === "global" && (permStale || !permIdx)) {
+    loadPermIdx().then(() => { if (sel === "global" && detail && detail.global) renderDetail(); });
+  }
 }
 
 const currentTab = () => (detail && detail.global ? gtab : tab);
@@ -718,7 +1281,19 @@ function globalToggle(r, ro) {
 
 function globalRowNote(r) {
   if (r.entry === "filesystem:host-reset") return `<div class="ro">${esc(t("全局 override 不提供此项: 它会清空所有应用自带的文件访问。"))}</div>`;
-  return "";
+  return permCount(r.entry);
+}
+
+// permCount is how many apps have a permission and how many are denied
+// it, each a link that filters the list by it.
+function permCount(id) {
+  const tm = permIdx && permIdx.byId.get(id);
+  if (!tm) return "";
+  const { has, denied } = termCounts(tm);
+  const link = (want, text) => `<button class="linkbtn" data-pfilter="${esc(id)}" data-want="${want}" title="${esc(t("在应用列表中筛选"))}">${esc(text)}</button>`;
+  const parts = [has ? link("has", t("{0} 个应用拥有", has)) : `<span>${esc(t("没有应用拥有"))}</span>`];
+  if (denied) parts.push(link("denied", t("{0} 个被拒", denied)));
+  return `<div class="pcount">${parts.join(" · ")}</div>`;
 }
 
 const ACTION = { revert: () => t("撤销"), revoke: () => t("收回") };
@@ -1307,6 +1882,7 @@ async function runUninstall() {
   u.result = { ok: !!r.ok, code: r.code ?? -1, output: r.output || "", command: r.command || [], error: r.error || "" };
   if (r.list) {
     apps = r.list;
+    listChanged();
     icons.delete(u.info.key);
     renderList();
     if (r.ok && r.next !== u.info.key) u.next = r.next || "global";
@@ -1630,6 +2206,7 @@ function patchRow() {
   if (detail && detail.app) {
     const i = apps.findIndex((a) => a.key === detail.app.key);
     if (i >= 0) apps[i] = detail.app;
+    listChanged();
     renderList();
   }
 }
@@ -1782,7 +2359,7 @@ async function spawnSet(e) {
   if (!r.error && detail.app) edited.add(key);
   // The list's level tags and warnings: a change of the global settings
   // can change every row.
-  try { apps = await call("List"); } catch { /* keep the old list */ }
+  try { apps = await call("List"); listChanged(); } catch { /* keep the old list */ }
   renderList();
   renderDetail();
 }
@@ -1818,6 +2395,7 @@ async function refocus() {
   let r;
   try { r = await call("Focus", key); } catch { return; }
   apps = r.list || [];
+  listChanged();
   if (r.detail) {
     detail = r.detail;
     renderDetail();
@@ -1836,7 +2414,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-unf],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
   const d = el.dataset;
@@ -1856,8 +2434,10 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (d.fopen !== undefined) { filterOpen = !filterOpen; renderFilters(); renderList(); return; }
-  if (d.fclear !== undefined) { filter.remote.clear(); filter.runtime.clear(); filter.status.clear(); renderFilters(); renderList(); return; }
-  if (d.unf) { filter[d.unf].delete(d.fv); renderFilters(); renderList(); return; }
+  if (d.fclear !== undefined) { filter.conds = []; filter.any = false; renderFilters(); renderList(); return; }
+  if (d.uncond !== undefined) { filter.conds.splice(+d.uncond, 1); renderFilters(); renderList(); return; }
+  if (d.adv !== undefined) return openAdv();
+  if (d.pfilter) return setPermFilter(d.pfilter, d.want || "has");
   if (d.help) { openHelp.has(d.help) ? openHelp.delete(d.help) : openHelp.add(d.help); renderDetail(); return; }
   if (d.measure) {
     try { disk = await call("DiskMeasure", detail.key, d.measure); } catch (e) { toast(String(e.message || e), true); }
@@ -2051,8 +2631,7 @@ document.addEventListener("keydown", (ev) => {
 document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.dataset.fk) {
-    const set = filter[el.dataset.fk];
-    el.checked ? set.add(el.dataset.fv) : set.delete(el.dataset.fv);
+    setPlain(el.dataset.fk, el.dataset.fv, el.checked);
     renderFilters(); renderList();
     return;
   }

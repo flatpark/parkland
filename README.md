@@ -26,7 +26,16 @@ where it comes from: the app itself, the system-wide or your own override.
 - Every change is saved at once to your user override, written exactly as
   `flatpak override --user` would write it; "Restore defaults" removes the
   override. Changes take effect the next time the app starts.
-- A global page edits the overrides that apply to all apps.
+- A global page edits the overrides that apply to all apps, and shows for
+  each permission how many apps have it or are denied it.
+- **Advanced filter**: find apps by any permission (network, home, a path
+  such as `~/.ssh`, a bus name such as `org.freedesktop.Flatpak`, a
+  variable), counting access through a wider one (`~/Downloads` through
+  `home`), combined with the list's other filters, negated, all or any
+  to match; the matching apps show as you change the conditions. Its
+  batch column denies, allows or resets permissions in the chosen apps'
+  own overrides at once, after a preview of what each app loses, and can
+  be undone.
 
 If something else changes an override while Parkland is open (Flatseal,
 `flatpak override`, an editor), Parkland reloads instead of overwriting it.

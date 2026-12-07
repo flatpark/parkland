@@ -30,6 +30,7 @@ const handlers = {
   },
   async Restart() { throw new Error("not in screenshots"); },
   List: getList,
+  async PermissionIndex() { return (await json(base + "list.json")).perm_index; },
   Detail: page,
   async Icon(key) {
     const row = (await getList()).find((a) => a.key === key);

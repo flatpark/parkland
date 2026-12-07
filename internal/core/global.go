@@ -600,31 +600,40 @@ func (p *Parkland) UndoGlobal() (*Detail, error) {
 		}
 		return d, &EditError{Err: err, Detail: d}
 	}
+	if err := p.undoLast(); err != nil {
+		return fail(err)
+	}
+	return p.Detail(GlobalKey)
+}
+
+// undoLast puts the files of the last recorded commit (a global edit or
+// a batch) back as they were, unless any changed since (ErrConflict).
+func (p *Parkland) undoLast() error {
 	p.mu.Lock()
 	snaps := p.undo
 	p.mu.Unlock()
 	if snaps == nil {
-		return fail(ErrNothingToUndo)
+		return ErrNothingToUndo
 	}
 	for _, s := range snaps {
 		if fingerprint(s.path) != s.after {
-			return fail(fmt.Errorf("%s: %w", s.path, ErrConflict))
+			return fmt.Errorf("%s: %w", s.path, ErrConflict)
 		}
 	}
-	// The global override first, so no moment has the deny without the
-	// exceptions.
+	// Last written first: for a global edit the global override, so no
+	// moment has the deny without the exceptions.
 	var writes []fileWrite
 	for i := len(snaps) - 1; i >= 0; i-- {
 		s := snaps[i]
 		writes = append(writes, fileWrite{path: s.path, data: s.before, remove: !s.existed})
 	}
 	if err := p.commit(writes, false); err != nil {
-		return fail(err)
+		return err
 	}
 	p.mu.Lock()
 	p.undo = nil
 	p.mu.Unlock()
-	return p.Detail(GlobalKey)
+	return nil
 }
 
 // ClearGlobalDenies removes every deny entry from the global override
