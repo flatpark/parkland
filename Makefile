@@ -10,9 +10,6 @@ GOFMT ?= gofmt
 #                       and installed for this user (--reinstall)
 #   make swap           make gui, then the installed (user) Parkland's binary
 #                       replaced by dist/'s in place; make unswap puts it back
-#   make shots          screenshots of the page in .cache/shots/, rendered by
-#                       WebKitGTK in podman on a virtual X server (no window
-#                       on the desktop), from --dump output
 
 APP_ID   := org.flatpark.Parkland
 BIN      := dist/$(APP_ID)
@@ -41,7 +38,7 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: all build test lint gui gui-host image flatpak swap unswap shots clean
+.PHONY: all build test lint gui gui-host image flatpak swap unswap clean
 
 all: lint test build
 
@@ -103,21 +100,6 @@ swap: gui
 unswap:
 	@d="$(EXTRA)"; test -f "$$d/$(APP_ID).orig" || { echo "nothing to restore"; exit 1; }; \
 	mv -f "$$d/$(APP_ID).orig" "$$d/$(APP_ID)" && echo "restored: $$d/$(APP_ID)"
-
-# The page with a stand-in for the Wails runtime that answers from --dump
-# output (scripts/shots/runtime.js); this machine's apps are read, never
-# changed. Icons come from the app directories, mounted read-only.
-SHOTS_IMAGE ?= parkland-shots
-SHOTS_APPS  := $(foreach d,$(wildcard $(HOME)/.local/share/flatpak/app /var/lib/flatpak/app),-v "$(d)":/apps$(d):ro)
-shots: build
-	@podman image exists $(SHOTS_IMAGE) || podman build -t $(SHOTS_IMAGE) -f scripts/shots/Containerfile scripts/shots
-	GO=$(GO) scripts/shots/dumps.sh .cache/shots-data
-	rm -rf .cache/shots
-	timeout -s KILL 600 podman run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
-	    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
-	    -v "$(CURDIR)":/work:ro -v "$(CURDIR)/.cache":/cache $(SHOTS_APPS) $(SHOTS_IMAGE) \
-	    /work/scripts/shots/run.sh /work/internal/gui/assets /cache/shots-data /cache/shots \
-	    /work/scripts/shots/shots.json $(foreach d,$(wildcard $(HOME)/.local/share/flatpak/app /var/lib/flatpak/app),/apps$(d))
 
 clean:
 	$(GO) clean ./...
