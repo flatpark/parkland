@@ -863,11 +863,11 @@ function renderFilters() {
       : na ? `<div class="fadv note">${esc(t("另有 {0} 项高级条件", na))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>` : "";
     pop = `<div class="fpop" role="dialog">${top}${group("Remote", "remote")}${group("Runtime", "runtime")}${group(t("状态"), "status")}
       <div class="fnote note">${esc(t("组内满足任一项即可, 各组之间需同时满足。"))}</div>
-      <button class="fmore" data-adv><b>${esc(t("高级筛选和修改"))}</b><span class="note">${esc(t("按权限筛选、取反、任一满足、批量修改"))}</span><span class="arr">›</span></button></div>`;
+      <button class="fmore" data-adv><b>${esc(t("高级筛选和修改"))}</b><span class="arr">›</span></button></div>`;
   }
   const tags = filter.conds.filter((c) => c.values.length).map((c, i) =>
     `<span class="ftag${c.field === "perm" ? " perm" : ""}">${i && filter.any ? `<i>${esc(t("或"))}</i>` : ""}${esc(condText(c))}<button data-uncond="${filter.conds.indexOf(c)}" title="${esc(t("移除此条件"))}">×</button></span>`);
-  $("#filters").innerHTML = `<div class="frow"><button class="chip" data-fopen aria-expanded="${filterOpen}" aria-pressed="${n > 0}">${esc(t("筛选"))}${n ? ` <b>${n}</b>` : ""}</button>
+  $("#filters").innerHTML = `<div class="frow"><button class="chip" data-fopen title="${esc(t("右键打开高级筛选和修改"))}" aria-expanded="${filterOpen}" aria-pressed="${n > 0}">${esc(t("筛选"))}${n ? ` <b>${n}</b>` : ""}</button>
     ${n ? `<button class="chip" data-fbatch title="${esc(t("在高级筛选和修改中批量修改筛出的应用"))}">${esc(t("批量修改"))}</button>` : ""}<span class="count"></span>${n ? `<button class="linkbtn" data-fclear>${esc(t("清除"))}</button>` : ""}</div>${pop}${tags.length ? `<div class="ftags">${tags.join("")}</div>` : ""}`;
 }
 
@@ -2423,7 +2423,6 @@ async function refocus() {
 
 document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
-  if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -2621,6 +2620,27 @@ const completing = (el) => el && el.matches && el.matches("input[data-suggest]")
 document.addEventListener("focusin", (ev) => { if (completing(ev.target)) showSuggest(ev.target); });
 document.addEventListener("focusout", (ev) => { if (sugg && ev.target === sugg.input) hideSuggest(); });
 document.addEventListener("input", (ev) => { if (completing(ev.target)) showSuggest(ev.target); });
+// A press anywhere outside the filter popover and its button (the blank
+// part of the filter row too) closes it. It listens to the
+// press, in the capture phase, because a press on a drag region (the title
+// bars) starts a window drag and never becomes a click; it takes only the
+// popover away, so the element pressed stays and still gets its click.
+document.addEventListener("pointerdown", (ev) => {
+  if (!filterOpen || ev.target.closest("#filters .fpop, #filters [data-fopen]")) return;
+  filterOpen = false;
+  const pop = $("#filters .fpop");
+  if (pop) pop.remove();
+  const b = $("#filters [data-fopen]");
+  if (b) b.setAttribute("aria-expanded", "false");
+}, true);
+
+// A right click on the filter button goes straight to the advanced dialog.
+document.addEventListener("contextmenu", (ev) => {
+  if (!ev.target.closest("#filters [data-fopen]")) return;
+  ev.preventDefault();
+  openAdv();
+});
+
 // A click on a suggestion keeps the focus in the field.
 document.addEventListener("mousedown", (ev) => {
   const o = ev.target.closest && ev.target.closest("[data-sug]");
