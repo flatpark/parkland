@@ -260,6 +260,9 @@ func (p *Parkland) Uninstall(ctx context.Context, key string, deleteData bool) (
 		r.Error = fmt.Sprintf("exit status %d", code)
 	}
 	p.Rescan()
+	if r.OK {
+		p.dropParked(a.ID)
+	}
 	if deleteData {
 		p.disk.Forget(filepath.Join(p.varApp(), a.ID), p.varApp())
 	}

@@ -146,6 +146,12 @@ type Value struct {
 	Editable bool `json:"editable,omitempty"`
 	// Layer: as Row.Layer.
 	Layer string `json:"layer,omitempty"`
+	// Parked: an entry the user turned off, kept by Parkland, not in any
+	// override (parked.go); Flag is it as `flatpak override` writes it.
+	// Parkable: an entry of the app's override that can be turned off.
+	Parked   bool   `json:"parked,omitempty"`
+	Flag     string `json:"flag,omitempty"`
+	Parkable bool   `json:"parkable,omitempty"`
 }
 
 // fsToggles are the filesystem entries shown as switches.
@@ -358,6 +364,7 @@ func listValue(e perms.EntryState, mode pageMode, supported, revokeOK, unsetOK b
 		// the layers below.
 		v.Action = "revert"
 		v.Editable = k == perms.KindFilesystem || k == perms.KindSessionBus || k == perms.KindSystemBus
+		v.Parkable = mode == editApp && parkedKinds[k]
 		return v
 	}
 	if !e.State.Present {

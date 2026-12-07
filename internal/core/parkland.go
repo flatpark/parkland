@@ -61,6 +61,9 @@ type Options struct {
 	// SelfInfo is the sandbox's own info file (default /.flatpak-info),
 	// read for the management mode.
 	SelfInfo string
+	// DataDir is Parkland's own data (parked entries); default
+	// $XDG_DATA_HOME/parkland, inside the sandbox its private one.
+	DataDir string
 }
 
 // Parkland holds the last listing; its methods are safe for concurrent use.
@@ -76,6 +79,7 @@ type Parkland struct {
 	run       Runner
 	launch    Launcher
 	selfInfo  string
+	ownData   string
 
 	mu       sync.Mutex
 	apps     []*installs.App           // the listed branch of each (installation, id)
@@ -112,6 +116,10 @@ func New(o Options) *Parkland {
 	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
 		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
 		writeFile: perms.WriteOverride}
+	p.ownData = o.DataDir
+	if p.ownData == "" {
+		p.ownData = defaultDataDir(o.Env)
+	}
 	if p.selfInfo == "" {
 		p.selfInfo = installs.SandboxInfoPath
 	}
@@ -253,8 +261,11 @@ type AppRow struct {
 	HasIcon     bool   `json:"has_icon"`
 	FlatPark    bool   `json:"flatpark"`
 	HasOverride bool   `json:"has_override"`
-	Spawn       bool   `json:"spawn"`
-	SpawnLevel  string `json:"spawn_level,omitempty"`
+	// HasParked: entries the user turned off are kept for it (parked.go);
+	// it counts as configured, so the filter still finds the app.
+	HasParked  bool   `json:"has_parked,omitempty"`
+	Spawn      bool   `json:"spawn"`
+	SpawnLevel string `json:"spawn_level,omitempty"`
 	// SpawnActive: the app has the permission and a level above off, so
 	// requests reach the host at all (without the permission flatpark-spawn
 	// does nothing, whatever the level says).
@@ -322,6 +333,7 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 	}
 	st := p.stack(a)
 	r.HasOverride = st.HasUserOverride()
+	r.HasParked = len(p.parked(a.ID)) > 0
 	if len(st.Errors()) > 0 {
 		r.Warnings = append(r.Warnings, "override-error")
 	}
@@ -409,4 +421,15 @@ func fingerprint(path string) string {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
+}
+
+// defaultDataDir is $XDG_DATA_HOME/parkland (inside the sandbox
+// ~/.var/app/<self>/data/parkland), else ~/.local/share/parkland.
+func defaultDataDir(e installs.Env) string {
+	if e.Getenv != nil {
+		if d := e.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
+			return filepath.Join(d, "parkland")
+		}
+	}
+	return filepath.Join(e.Home, ".local", "share", "parkland")
 }
