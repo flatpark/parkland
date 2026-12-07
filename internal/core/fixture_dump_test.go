@@ -1,14 +1,13 @@
 package core
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 // TestFixtureDumps writes the --dump output of one rich isolated fixture
-// to $FPM_DUMP_DIR (scripts/shots/dumps.sh, scripts/smoke-page.mjs): an
+// to $FPM_DUMP_DIR (scripts/smoke-page.mjs): an
 // app with FlatPark suggestions and a newer release in its remote's
 // catalogue, an app with a flatpark-spawn panel and the packager's
 // suggestion, left-over data, runtimes. Without the variable it only
@@ -52,12 +51,10 @@ func TestFixtureDumps(t *testing.T) {
 	writeDumps(t, f.p, optKey, "user/org.example.Spawned", "user/org.example.Plain", "system/org.example.Sys", GlobalKey)
 }
 
-// TestGlobalDenyDumps writes the global deny data set to
-// $FPM_DUMP_DIR_GDENY (scripts/shots/dumps.sh): a global override that
-// denies x11 and the network, an app whose own override allows x11 again,
-// Parkland itself, and the question before denying wayland (preview.json).
-func TestGlobalDenyDumps(t *testing.T) {
-	dir := os.Getenv("FPM_DUMP_DIR_GDENY")
+// TestGlobalDenyPreview: with a global override that denies x11 and the
+// network and an app whose own override allows x11 again, denying wayland
+// globally has apps to ask about.
+func TestGlobalDenyPreview(t *testing.T) {
 	f := globalFixture(t)
 	f.fp.Override(t, false, "", nil, "--nosocket=x11", "--unshare=network", "--filesystem=xdg-download")
 	f.fp.Override(t, false, "org.example.Plain", nil, "--socket=x11")
@@ -68,17 +65,5 @@ func TestGlobalDenyDumps(t *testing.T) {
 	}
 	if len(pv.Affected) == 0 {
 		t.Fatalf("nothing affected: %+v", pv)
-	}
-	if dir == "" {
-		return
-	}
-	t.Setenv("FPM_DUMP_DIR", dir)
-	writeDumps(t, f.p, "user/org.example.Plain", "user/org.example.Spawned", "system/org.example.Sys", GlobalKey)
-	data, err := json.MarshalIndent(pv, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "preview.json"), data, 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
