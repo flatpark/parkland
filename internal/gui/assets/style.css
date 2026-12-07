@@ -470,8 +470,7 @@ dialog .row .linkbtn:disabled { color: var(--faint); text-decoration: none; }
 .fmore { display: flex; gap: 8px; align-items: baseline; width: calc(100% - 4px); margin: 8px 2px 0; padding: 8px;
   border: none; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; background: none; color: var(--text); text-align: left; cursor: pointer; }
 .fmore:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.fmore b { color: var(--accent); font-size: 13px; font-weight: 600; flex: none; }
-.fmore .note { font-size: 12px; flex: 1; min-width: 0; }
+.fmore b { color: var(--accent); font-size: 13px; font-weight: 600; flex: 1; }
 .fmore .arr { color: var(--accent); font-size: 16px; line-height: 1; }
 
 /* The advanced filter: the conditions on the left, the apps they match on

@@ -598,7 +598,7 @@ export const EN = {
   "未选择": "nothing chosen",
   "非 {0}": "not {0}",
   "高级筛选和修改": "Advanced filter & edit",
-  "按权限筛选、取反、任一满足、批量修改": "by permission, negated, match any, batch edits",
+  "右键打开高级筛选和修改": "Right-click for Advanced filter & edit",
   "另有 {0} 项高级条件": "{0} more advanced conditions",
   "条件设为「任一满足」, 请在高级筛选和修改中调整。": "The conditions are set to match any; change them in Advanced filter & edit.",
   "编辑": "Edit",
