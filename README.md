@@ -28,6 +28,10 @@ where it comes from: the app itself, the system-wide or your own override.
   override. Changes take effect the next time the app starts.
 - A global page edits the overrides that apply to all apps, and shows for
   each permission how many apps have it or are denied it.
+- **Export**: the global page's Export tab writes a shell script that sets
+  up the same apps and overrides on another machine: it writes the
+  override files back as they are, adds the remotes and installs the apps
+  (with rpak, which keeps rpak patches).
 - **Advanced filter & edit**: find apps by any permission (network, home, a path
   such as `~/.ssh`, a bus name such as `org.freedesktop.Flatpak`, a
   variable), counting access through a wider one (`~/Downloads` through
