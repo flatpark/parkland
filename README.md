@@ -28,7 +28,7 @@ where it comes from: the app itself, the system-wide or your own override.
   override. Changes take effect the next time the app starts.
 - A global page edits the overrides that apply to all apps, and shows for
   each permission how many apps have it or are denied it.
-- **Advanced filter**: find apps by any permission (network, home, a path
+- **Advanced filter & edit**: find apps by any permission (network, home, a path
   such as `~/.ssh`, a bus name such as `org.freedesktop.Flatpak`, a
   variable), counting access through a wider one (`~/Downloads` through
   `home`), combined with the list's other filters, negated, all or any

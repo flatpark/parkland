@@ -635,7 +635,7 @@ function renderAdv(part) {
   const scrolled = ".aleft, .pterms, .alist, .bbody";
   const keep = [...d.querySelectorAll(scrolled)].map((el) => el.scrollTop);
   d.className = "advdlg" + (adv.batch ? " batch" : "");
-  d.innerHTML = `<h2>${esc(t("高级筛选"))}</h2>
+  d.innerHTML = `<h2>${esc(t("高级筛选和修改"))}</h2>
     <div class="acols"><div class="aleft">${advLeft()}</div><div class="amid">${advMid()}</div>${adv.batch ? `<div class="aright">${batchCol()}</div>` : ""}</div>
     <div class="row"><button class="linkbtn" data-aclear ${adv.conds.length ? "" : "disabled"}>${esc(t("清除全部条件"))}</button><span class="sp"></span>
       <button class="btn" data-abatch aria-pressed="${adv.batch}">${esc(adv.batch ? t("收起批量修改") : t("批量修改"))}</button>
@@ -644,7 +644,9 @@ function renderAdv(part) {
   [...d.querySelectorAll(scrolled)].forEach((el, i) => { if (keep[i] !== undefined) el.scrollTop = keep[i]; });
   loadIcons();
 }
-async function openAdv() {
+// openAdv opens the advanced dialog; batch opens it with the batch column
+// shown (the list's "batch edit" button, there while a filter is on).
+async function openAdv(batch = false) {
   filterOpen = false;
   renderFilters();
   adv = { conds: filter.conds.map((c) => ({ ...c, values: [...c.values] })), any: filter.any, edit: null, q: "",
@@ -660,8 +662,14 @@ async function openAdv() {
     if (ev.target.dataset.aq !== undefined) { adv.q = ev.target.value; renderAdv("terms"); }
     if (ev.target.dataset.bq !== undefined) { adv.pq = ev.target.value; renderAdv("bterms"); }
   };
+  if (batch) {
+    await loadPermIdx();
+    adv.batch = true;
+    adv.changes = batchSeed();
+  }
   renderAdv();
   if (!d.open) d.showModal();
+  if (batch) return batchPreview();
   if (filter.conds.some((c) => c.field === "perm") || !permIdx) { await loadPermIdx(); renderAdv(); }
 }
 function advChange(ev) {
@@ -851,16 +859,16 @@ function renderFilters() {
     };
     const na = advancedCount();
     const top = filter.any && n
-      ? `<div class="fadv note">${esc(t("条件设为「任一满足」, 请在高级筛选中修改。"))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>`
+      ? `<div class="fadv note">${esc(t("条件设为「任一满足」, 请在高级筛选和修改中调整。"))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>`
       : na ? `<div class="fadv note">${esc(t("另有 {0} 项高级条件", na))} <button class="linkbtn" data-adv>${esc(t("编辑"))}</button></div>` : "";
     pop = `<div class="fpop" role="dialog">${top}${group("Remote", "remote")}${group("Runtime", "runtime")}${group(t("状态"), "status")}
       <div class="fnote note">${esc(t("组内满足任一项即可, 各组之间需同时满足。"))}</div>
-      <button class="fmore" data-adv><b>${esc(t("高级筛选"))}</b><span class="note">${esc(t("按权限筛选、取反、任一满足、批量修改"))}</span><span class="arr">›</span></button></div>`;
+      <button class="fmore" data-adv><b>${esc(t("高级筛选和修改"))}</b><span class="note">${esc(t("按权限筛选、取反、任一满足、批量修改"))}</span><span class="arr">›</span></button></div>`;
   }
   const tags = filter.conds.filter((c) => c.values.length).map((c, i) =>
     `<span class="ftag${c.field === "perm" ? " perm" : ""}">${i && filter.any ? `<i>${esc(t("或"))}</i>` : ""}${esc(condText(c))}<button data-uncond="${filter.conds.indexOf(c)}" title="${esc(t("移除此条件"))}">×</button></span>`);
   $("#filters").innerHTML = `<div class="frow"><button class="chip" data-fopen aria-expanded="${filterOpen}" aria-pressed="${n > 0}">${esc(t("筛选"))}${n ? ` <b>${n}</b>` : ""}</button>
-    <span class="count"></span>${n ? `<button class="linkbtn" data-fclear>${esc(t("清除"))}</button>` : ""}</div>${pop}${tags.length ? `<div class="ftags">${tags.join("")}</div>` : ""}`;
+    ${n ? `<button class="chip" data-fbatch title="${esc(t("在高级筛选和修改中批量修改筛出的应用"))}">${esc(t("批量修改"))}</button>` : ""}<span class="count"></span>${n ? `<button class="linkbtn" data-fclear>${esc(t("清除"))}</button>` : ""}</div>${pop}${tags.length ? `<div class="ftags">${tags.join("")}</div>` : ""}`;
 }
 
 // ---------- pages ----------
@@ -2414,7 +2422,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
   if (filterOpen && !ev.target.closest("#filters")) { filterOpen = false; renderFilters(); renderList(); }
   if (!el) return;
   const d = el.dataset;
@@ -2437,6 +2445,7 @@ document.addEventListener("click", async (ev) => {
   if (d.fclear !== undefined) { filter.conds = []; filter.any = false; renderFilters(); renderList(); return; }
   if (d.uncond !== undefined) { filter.conds.splice(+d.uncond, 1); renderFilters(); renderList(); return; }
   if (d.adv !== undefined) return openAdv();
+  if (d.fbatch !== undefined) return openAdv(true);
   if (d.pfilter) return setPermFilter(d.pfilter, d.want || "has");
   if (d.help) { openHelp.has(d.help) ? openHelp.delete(d.help) : openHelp.add(d.help); renderDetail(); return; }
   if (d.measure) {
