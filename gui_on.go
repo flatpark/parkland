@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -53,6 +54,19 @@ func runGUI(app string) error {
 	svc.OpenURL = a.Browser.OpenURL
 	svc.Quit = a.Quit
 	svc.OpenDirectory = func(p string) error { return portal.OpenDirectory("", p, activationToken()) }
+	svc.CopyText = func(text string) error {
+		if !a.Clipboard.SetText(text) {
+			return errors.New("the clipboard refused the text")
+		}
+		return nil
+	}
+	svc.SaveAs = func(name string) (string, error) {
+		d := a.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true)
+		if win != nil {
+			d.AttachToWindow(win)
+		}
+		return d.PromptForSingleSelection()
+	}
 	win = a.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     title,
 		Width:     1120,

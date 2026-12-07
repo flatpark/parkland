@@ -46,6 +46,11 @@ type Service struct {
 	// (portal.OpenDirectory; the window sets one that passes an activation
 	// token, tests replace it).
 	OpenDirectory func(string) error
+	// CopyText puts text on the clipboard; SaveAs asks where to save a
+	// file named name (through the file chooser portal in the sandbox) and
+	// returns its path, "" when cancelled (both set by the window).
+	CopyText func(string) error
+	SaveAs   func(name string) (string, error)
 
 	mu    sync.Mutex
 	start string // the page to open first, from --app
@@ -403,6 +408,33 @@ func (s *Service) Open(url string) error {
 		return errors.New("no browser")
 	}
 	return s.OpenURL(url)
+}
+
+// Export is the export script (the global page's Export tab).
+func (s *Service) Export(o core.ExportOptions) *core.ExportResult { return s.p.Export(o) }
+
+// Copy puts text on the clipboard.
+func (s *Service) Copy(text string) error {
+	if s.CopyText == nil {
+		return errors.New("no clipboard")
+	}
+	return s.CopyText(text)
+}
+
+// SaveScript asks where to save the export script and writes it there
+// (executable); "" when the user cancelled.
+func (s *Service) SaveScript(text string) (string, error) {
+	if s.SaveAs == nil {
+		return "", errors.New("no file chooser")
+	}
+	path, err := s.SaveAs("parkland-export.sh")
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // AppArg is the value of --app in a command line (a second launch's).

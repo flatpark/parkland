@@ -899,6 +899,7 @@ async function select(key) {
   }
   renderDetail();
   if (diskShown()) loadDisk(true);
+  if (currentTab() === "export") loadExport();
   if (key === "global" && (permStale || !permIdx)) {
     loadPermIdx().then(() => { if (sel === "global" && detail && detail.global) renderDetail(); });
   }
@@ -1023,11 +1024,13 @@ function globalPage(d) {
   const tabs = [["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"]];
   if (d.spawn) tabs.push(["spawn", "flatpark-spawn"]);
   else if (gtab === "spawn") gtab = "perm"; // the extension went away
+  tabs.push(["export", t("导出")]);
 
   h += tabsBar(tabs, gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
   if (gtab === "spawn") return h + spawnGlobalCard(d.spawn) + `</div>`;
+  if (gtab === "export") return h + exportTab() + `</div>`;
   for (const e of d.errors || []) {
     h += `<div class="banner err fixrow"><span><b>${esc(t("flatpak 无法解析全局 override, 所有应用都将无法启动。"))}</b>
       <div class="note"><code>${esc(e)}</code></div>
@@ -1047,6 +1050,134 @@ function globalPage(d) {
   h += card("system", esc(t("系统级全局 override (只读)")), sys);
   h += effectiveCard(d);
   return h + `</div>`;
+}
+
+// ---------- export ----------
+// The global page's Export tab (core.Export): a shell script that sets up
+// this machine's apps and overrides on another one. A toolbar (what to
+// export, in a dialog; flatpak or rpak; compact) over the script, which is
+// made again on every change. The choices stay while the window is open;
+// apps are chosen by leaving some out, so apps installed later are in.
+
+let expOpts = { exclude: [], global: true, system: false, rpak: false, compact: false };
+let expRes = null, expSeq = 0;
+let expPick = null; // the dialog's draft: { off: Set, global, system }
+
+async function loadExport() {
+  const seq = ++expSeq;
+  let r;
+  try { r = await call("Export", expOpts); } catch (e) { r = { error: String(e.message || e) }; }
+  if (seq !== expSeq) return;
+  expRes = r;
+  if (detail && detail.global && gtab === "export") renderDetail();
+}
+
+function exportTab() {
+  const r = expRes, o = expOpts;
+  if (!r) return `<div class="pad note">${esc(t("正在生成"))}</div>`;
+  if (r.error) return `<div class="banner err">${esc(r.error)}</div>`;
+  const parts = [t("{0} / {1} 个应用", r.selected, r.apps.filter((a) => !a.skip).length)];
+  if (o.global && r.has_global) parts.push(t("全局 override"));
+  if (o.system && r.has_system) parts.push(t("系统级 override"));
+  const tip = r.rpak_forced ? t("{0} 个已选应用打过 rpak 补丁, 只能用 rpak 带着补丁重装。", r.patched) : "";
+  let h = `<div class="exptools">
+    <button class="btn" data-act="exp-pick">${esc(t("选择内容"))}</button><span class="note expsum">${esc(parts.join(" · "))}</span>
+    <div class="seg" role="group" title="${esc(tip)}">
+      <button data-exptool="flatpak" aria-pressed="${!r.rpak}" ${r.rpak_forced ? "disabled" : ""}>flatpak</button>
+      <button data-exptool="rpak" aria-pressed="${r.rpak}" ${r.rpak_forced ? "disabled" : ""}>rpak</button></div>
+    <label class="expsw"><span class="switch"><input type="checkbox" data-expopt="compact" ${o.compact ? "checked" : ""}><span></span></span>${esc(t("精简"))}</label>
+    <span class="grow"></span>
+    <button class="btn small" data-act="exp-copy">${esc(t("复制"))}</button><button class="btn small" data-act="exp-save">${esc(t("另存为"))}</button></div>`;
+  const notes = [];
+  if (r.rpak_forced) notes.push(`<div class="note warn">${esc(tip)}</div>`);
+  else if (r.rpak) notes.push(`<div class="note">${esc(t("用 rpak 安装 (并发预取 extra-data); 目标机器需要先装好 rpak。"))}</div>`);
+  if ((r.unresolved || []).length) notes.push(`<div class="note warn">${esc(t("Parkland 不认识这些 remote, 脚本无法自动添加, 请在运行前先手动添加: {0}", r.unresolved.join(", ")))}</div>`);
+  notes.push(`<div class="note">${esc(t("在目标机器上以普通用户运行: sh parkland-export.sh。被覆盖的 override 文件会保留为 .parkland-bak。"))}</div>`);
+  h += `<div class="expnotes">${notes.join("")}</div>`;
+  h += `<pre class="exppre">${esc(r.script)}</pre>`;
+  return h;
+}
+
+async function exportAct(act) {
+  if (act === "exp-pick") return openExpPick();
+  if (!expRes || !expRes.script) return;
+  try {
+    if (act === "exp-copy") { await call("Copy", expRes.script); toast(t("已复制")); return; }
+    const path = await call("SaveScript", expRes.script);
+    if (path) toast(t("已保存到 {0}", path));
+  } catch (e) { toast(String(e.message || e), true); }
+}
+
+// The dialog: the apps (all chosen at first), the global override and, when
+// there are any, the system-level overrides. An app's overrides go with it.
+function openExpPick() {
+  if (!expRes || !expRes.apps) return;
+  expPick = { off: new Set(expOpts.exclude), global: expOpts.global, system: expOpts.system };
+  const d = $("#dlg");
+  d.className = "expdlg";
+  d.onclose = () => { expPick = null; d.className = ""; d.onclick = null; d.onchange = null; d.onclose = null; };
+  d.onclick = (ev) => {
+    const el = ev.target.closest("[data-xans]");
+    if (!el || !expPick) return;
+    if (el.dataset.xans === "ok") {
+      expOpts = { ...expOpts, exclude: [...expPick.off], global: expPick.global, system: expPick.system };
+      d.close();
+      loadExport();
+      return;
+    }
+    d.close();
+  };
+  d.onchange = (ev) => {
+    const el = ev.target, x = el.dataset;
+    if (!expPick) return;
+    if (x.xpick) el.checked ? expPick.off.delete(x.xpick) : expPick.off.add(x.xpick);
+    else if (x.xall !== undefined) expPick.off = el.checked ? new Set() : new Set(expRes.apps.filter((a) => !a.skip).map((a) => a.key));
+    else if (x.xglobal !== undefined) expPick.global = el.checked;
+    else if (x.xsystem !== undefined) expPick.system = el.checked;
+    renderExpPick();
+  };
+  renderExpPick(true);
+  if (!d.open) d.showModal();
+  const l = $(".expdlg .alist");
+  if (l) l.scrollTop = 0;
+}
+
+function renderExpPick(fresh = false) {
+  const d = $("#dlg"), p = expPick, r = expRes;
+  if (!p) return;
+  const list = $(".expdlg .alist");
+  const scroll = list && !fresh ? list.scrollTop : 0;
+  const many = {};
+  for (const a of r.apps) many[a.id] = (many[a.id] || 0) + 1;
+  // In the app list's order (by name), an app's branches together.
+  const pos = new Map(apps.map((a, i) => [a.key, i]));
+  const at = (a) => (pos.has(a.row) ? pos.get(a.row) : apps.length);
+  const byName = [...r.apps].sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+  const rows = byName.map((a) => {
+    const marks = [];
+    if (many[a.id] > 1) marks.push(`<span class="note">${esc(a.ref.split("/").slice(2).join("/"))} · ${esc(kindLabel(a.install_kind))}</span>`);
+    else if (a.install_kind !== "user") marks.push(`<span class="note">${esc(kindLabel(a.install_kind))}</span>`);
+    if (a.override) marks.push(`<span class="badge mod" title="${esc(t("该应用的用户 override 随应用一起导出"))}">override</span>`);
+    if (a.patched) marks.push(`<span class="badge patch">${esc(t("rpak 补丁"))}</span>`);
+    if (a.skip) marks.push(`<span class="note">${esc(a.skip === "local" ? t("来自本地仓库或 bundle, 无法导出") : t("带有不认识的 rpak 补丁, 无法导出"))}</span>`);
+    return `<label class="arow${a.skip ? " off" : ""}"><input type="checkbox" data-xpick="${esc(a.key)}" ${a.skip ? "disabled" : p.off.has(a.key) ? "" : "checked"}>${iconHTML(a.row, "aico")}
+      <div class="txt"><div class="top"><span class="name">${esc(a.name)}</span><span class="badge origin">${esc(a.origin)}</span></div>
+      ${marks.length ? `<div class="sub"><span class="states">${marks.join("")}</span></div>` : ""}</div></label>`;
+  }).join("");
+  const can = r.apps.filter((a) => !a.skip);
+  const n = can.filter((a) => !p.off.has(a.key)).length;
+  const ov = (attr, on, label, note, dis) => `<label class="xopt"><input type="checkbox" ${attr} ${on && !dis ? "checked" : ""} ${dis ? "disabled" : ""}><span>${esc(label)}</span><span class="note">${esc(note)}</span></label>`;
+  let h = `<h2>${esc(t("选择导出内容"))}</h2><div class="xopts">`;
+  h += ov("data-xglobal", p.global, t("全局 override"), r.has_global ? t("用户级, 作用于所有应用") : t("没有全局 override"), !r.has_global);
+  if (r.has_system) h += ov("data-xsystem", p.system, t("系统级 override"), t("全局及所选系统安装应用的, 脚本中用 sudo 写入"), false);
+  h += `</div><div class="amhead"><label class="aall"><input type="checkbox" data-xall ${n === can.length && n ? "checked" : ""}>${esc(t("已选 {0} / {1}", n, can.length))}</label>
+    <span class="note">${esc(t("应用的 override 随应用一起导出"))}</span></div>
+    <div class="alist">${rows}</div>
+    <div class="row"><button class="btn" data-xans="cancel">${esc(t("取消"))}</button><button class="btn primary" data-xans="ok">${esc(t("确定"))}</button></div>`;
+  d.innerHTML = h;
+  const nl = $(".expdlg .alist");
+  if (nl) nl.scrollTop = scroll;
+  loadIcons();
 }
 
 // ---------- global deny ----------
@@ -2422,7 +2553,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -2438,8 +2569,15 @@ document.addEventListener("click", async (ev) => {
     if (detail && detail.global) gtab = d.tab; else tab = d.tab;
     renderDetail();
     if (diskShown()) loadDisk(true);
+    if (currentTab() === "export") loadExport();
     return;
   }
+  if (d.exptool) {
+    if (el.disabled) return;
+    expOpts.rpak = d.exptool === "rpak";
+    return loadExport();
+  }
+  if (d.act === "exp-copy" || d.act === "exp-save" || d.act === "exp-pick") return exportAct(d.act);
   if (d.fopen !== undefined) { filterOpen = !filterOpen; renderFilters(); renderList(); return; }
   if (d.fclear !== undefined) { filter.conds = []; filter.any = false; renderFilters(); renderList(); return; }
   if (d.uncond !== undefined) { filter.conds.splice(+d.uncond, 1); renderFilters(); renderList(); return; }
@@ -2666,6 +2804,7 @@ document.addEventListener("change", (ev) => {
   }
   if (el.dataset.deldata !== undefined && uninst) { uninst.deleteData = el.checked; renderUninstall(); return; }
   if (el.dataset.option) return setOption(el.dataset.option, el.checked);
+  if (el.dataset.expopt) { expOpts[el.dataset.expopt] = el.checked; return loadExport(); }
   if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
   if (el.dataset.mgmtsw !== undefined) { const on = el.checked; el.checked = !on; return setMgmt(on); }
   if (el.dataset.toggle) return apply({ op: "toggle", entry: el.dataset.toggle, on: el.checked });

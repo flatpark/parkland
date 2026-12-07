@@ -548,3 +548,26 @@ button.pterm { width: 100%; border: none; background: none; text-align: left; co
 .bfoot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
 .bfoot .sp { flex: 1; }
 @media (max-width: 1100px) { dialog.advdlg.batch .acols { grid-template-columns: 1fr 1fr; } dialog.advdlg.batch .aleft { display: none; } }
+
+/* The global page's Export tab: a toolbar over the script, which scrolls
+   inside its own box; the dialog that chooses what to export. */
+.exptools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 16px 0 6px; }
+.exptools .expsum { margin: 0; }
+.exptools .grow { flex: 1; }
+.expsw { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.expnotes .note { margin: 3px 0 0; }
+pre.exppre { margin: 10px 0 0; padding: 12px 14px; height: max(260px, calc(100vh - 380px)); overflow: auto; white-space: pre;
+  font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  -webkit-user-select: text; user-select: text; }
+dialog.expdlg { width: min(620px, 92vw); height: min(720px, 88vh); display: flex; flex-direction: column; }
+dialog.expdlg:not([open]) { display: none; }
+dialog.expdlg > * { flex: none; }
+dialog.expdlg > .alist { flex: 1; }
+.expdlg .arow.off { cursor: default; }
+.expdlg .arow.off .aico, .expdlg .arow.off .top { opacity: .5; }
+.xopts { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 12px; }
+.xopt { display: flex; gap: 8px; align-items: baseline; cursor: pointer; font-size: 13.5px; }
+.xopt input { accent-color: var(--accent); margin: 0; }
+.xopt .note { font-size: 12px; margin: 0; }
+.expdlg .amhead { border: 1px solid var(--line); border-radius: 10px 10px 0 0; background: var(--bg); }
+.expdlg .alist { min-height: 0; border: 1px solid var(--line); border-top: none; border-radius: 0 0 10px 10px; background: var(--bg); }
