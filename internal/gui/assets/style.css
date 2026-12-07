@@ -274,6 +274,8 @@ section.card > h2.fold:hover { color: var(--text); }
 .val.differs { border-left: 3px solid var(--warn); padding-left: 8px; }
 .val code { flex: 1; min-width: 140px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .val.revoked code { text-decoration: line-through; color: var(--mute); }
+.val.parked { border-style: dashed; }
+.val.parked code { color: var(--mute); }
 .val .ctl { display: flex; gap: 6px; align-items: center; flex: none; margin-left: auto; }
 select { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .val select { font-size: 12px; }

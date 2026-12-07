@@ -28,6 +28,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: p.version,
 		OverridePath: p.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
 		Groups: buildGroups(st, p.version, editApp), Effective: string(st.Effective().InfoText())}
+	addParked(d.Groups, p.parked(a.ID), st)
 	p.fsSuggest(d.Groups)
 	d.Revision = fingerprint(d.OverridePath)
 	d.RunningKnown = p.RunningKnown()
@@ -92,7 +93,9 @@ type Edit struct {
 	// Op: toggle (On), set (Name to Value: a filesystem mode, a bus
 	// policy), revert (drop the override's entry for Name), revoke (take
 	// a lower layer's grant of Name away), add (Value as typed, with
-	// Policy for bus names and environment variables).
+	// Policy for bus names and environment variables). On an app's page
+	// also: park (turn the override's entry Name off, keeping it),
+	// unpark (write it back), forget (delete the parked entry).
 	//
 	// layer (the global page only): Value allow, deny or unset puts the
 	// entry (a switch, or the list item Name) in that state in the global
@@ -160,6 +163,28 @@ func (p *Parkland) Apply(key string, e Edit) (*Detail, error) {
 	if fingerprint(path) != e.Revision {
 		return fail(ErrConflict)
 	}
+	switch e.Op {
+	case "park", "unpark", "forget":
+		if key == GlobalKey {
+			return fail(errors.New("entries of the global override cannot be turned off"))
+		}
+		a, err := p.find(key)
+		if err != nil {
+			return nil, err
+		}
+		switch e.Op {
+		case "park":
+			err = p.park(a.ID, st, path, e)
+		case "unpark":
+			err = p.unpark(a.ID, st, path, e)
+		default:
+			err = p.forget(a.ID, e)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		return p.Detail(key)
+	}
 	ch, err := change(st, e)
 	if err != nil {
 		return fail(err)
@@ -173,7 +198,7 @@ func (p *Parkland) Apply(key string, e Edit) (*Detail, error) {
 		if err != nil {
 			return fail(err)
 		}
-		if err := perms.WriteOverride(path, data); err != nil {
+		if err := p.writeFile(path, data); err != nil {
 			return fail(err)
 		}
 	}

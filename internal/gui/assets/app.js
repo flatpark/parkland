@@ -132,7 +132,7 @@ function provBadges(p, global) {
 // changed: a value the user's layers made different (on an app page: from
 // the manifest; on the global page: anything set there).
 const changed = (p, global) => !!p && (global ? String(p.origin || "").startsWith("user") : !!p.differs);
-const rowChanged = (r, global) => changed(r.prov, global) || (r.values || []).some((v) => changed(v.prov, global));
+const rowChanged = (r, global) => changed(r.prov, global) || (r.values || []).some((v) => v.parked || changed(v.prov, global));
 
 function readOnlyNote(code, row) {
   switch (code) {
@@ -162,7 +162,7 @@ const GROUPS = {
 
 // STATUS are the status filters: label and test.
 const STATUS = {
-  changed: { label: "已配置权限", test: (a) => a.has_override },
+  changed: { label: "已配置权限", test: (a) => a.has_override || a.has_parked },
   spawn: { label: "启用 flatpark-spawn", test: (a) => a.spawn },
   patch: { label: "rpak 补丁", test: (a) => !!a.patch },
   options: { label: "含 FlatPark 建议权限", test: (a) => a.has_options },
@@ -776,13 +776,14 @@ const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 // appMarks are an app's state marks as badges: running, ⚠, spawn level,
 // configured; the pinned title uses them (a list row has listStates). The remote has its own badge
 // (originBadge), styled the same for every remote.
+const modTitle = (a) => a.has_override ? t("存在用户 override") : t("只有已停用的条目");
 const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("正在运行"))}"></span>`);
   if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(warnTitle(a))}">⚠</span>`);
   if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : "off")}</span>`);
-  if (a.has_override) marks.push(`<span class="badge mod" title="${esc(t("存在用户 override"))}">${esc(t("已配置"))}</span>`);
+  if (a.has_override || a.has_parked) marks.push(`<span class="badge mod" title="${esc(modTitle(a))}">${esc(t("已配置"))}</span>`);
   if (a.patch) marks.push(`<span class="badge patch" title="${esc(patchTitle(a.patch))}">${esc(t("rpak 补丁"))}</span>`);
   return marks.join("");
 }
@@ -796,7 +797,7 @@ function listStates(a) {
   if (a.warnings && a.warnings.length) out.push(st("warn", t("警告"), warnTitle(a)));
   if (a.global_denied) out.push(st("gdeny", t("全局拒绝"), t("全局设置拒绝了此应用的部分权限")));
   if (a.spawn) out.push(st(a.spawn_active ? "spawn" : "spawn off", a.spawn_active ? a.spawn_level : "spawn off", "flatpark-spawn"));
-  if (a.has_override) out.push(st("mod", t("已配置"), t("存在用户 override")));
+  if (a.has_override || a.has_parked) out.push(st("mod", t("已配置"), modTitle(a)));
   if (a.patch) out.push(st("patch", t("rpak 补丁"), patchTitle(a.patch)));
   return out.join("");
 }
@@ -979,7 +980,7 @@ function appHead(d) {
     <div class="grow"><h1>${esc(a.name)}</h1>
     <div class="meta">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${originBadge(a)}
       ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
-      ${d.has_override ? `<span class="badge mod">${esc(t("已配置"))}</span>` : ""}</div></div>
+      ${d.has_override || a.has_parked ? `<span class="badge mod" title="${esc(modTitle({ has_override: d.has_override }))}">${esc(t("已配置"))}</span>` : ""}</div></div>
     <div class="actions">
       <button class="btn" data-act="launch" ${self || !(mgmt && mgmt.active) ? "disabled" : ""}${self ? "" : offTitle(mgmt)}>${esc(t("运行"))}</button>
       <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("删除该应用的用户 override"))}">${esc(t("恢复默认"))}</button>
@@ -1437,8 +1438,31 @@ function permCount(id) {
 
 const ACTION = { revert: () => t("撤销"), revoke: () => t("收回") };
 
+// valOrder keeps each list's values where they were while the page is
+// being edited: turning an entry off or on (or changing it) moves it
+// between the override and Parkland's record, which would otherwise
+// reorder the list under the pointer. New values go last; it starts over
+// on another page.
+let valOrder = { key: null, rows: new Map() };
+function stableValues(r) {
+  const key = detail ? detail.key : "";
+  if (valOrder.key !== key) valOrder = { key, rows: new Map() };
+  const vals = r.values || [];
+  const prev = valOrder.rows.get(r.entry) || [];
+  const at = (v) => { const i = prev.indexOf(v.name); return i < 0 ? prev.length : i; };
+  const out = vals.map((v, i) => [v, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  valOrder.rows.set(r.entry, [...new Set([...prev.filter((n) => out.some((v) => v.name === n)), ...out.map((v) => v.name)])]);
+  return out;
+}
+
 function listRow(r, global) {
-  const vals = (r.values || []).map((v) => {
+  const vals = stableValues(r).map((v) => {
+    if (v.parked) {
+      // Turned off: kept by Parkland, in no override (parkland#36).
+      const ctl = `<button class="btn small" data-unpark="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(t("写回 override"))}" ${busy ? "disabled" : ""}>${esc(t("启用"))}</button>` +
+        `<button class="btn small" data-forget="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(t("不再保留这条已停用的条目"))}" ${busy ? "disabled" : ""}>${esc(t("删除"))}</button>`;
+      return `<div class="val parked" title="${esc(v.flag || "")}"><code>${esc(v.display)}</code><span class="badge">${esc(t("已停用"))}</span><span class="ctl">${ctl}</span></div>`;
+    }
     let ctl = "";
     if (v.editable && !v.revoked && r.entry === "filesystem:other") {
       ctl += `<select data-set="${esc(r.entry)}" data-name="${esc(v.name)}" ${busy ? "disabled" : ""}>${["ro", "rw", "create"].map((m) => `<option ${m === v.state ? "selected" : ""}>${m}</option>`).join("")}</select>`;
@@ -1451,6 +1475,7 @@ function listRow(r, global) {
       // On the global page an entry is taken out of the global override.
       ctl += `<button class="btn small" data-layer="${esc(r.entry)}" data-name="${esc(v.name)}" data-value="unset" title="${esc(t("从全局 override 中删除此条"))}" ${busy ? "disabled" : ""}>${esc(t("移除"))}</button>`;
     } else if (v.action) {
+      if (v.parkable) ctl += `<button class="btn small" data-park="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(t("从 override 中移除, 由 Parkland 保留, 之后可一键启用"))}" ${busy ? "disabled" : ""}>${esc(t("停用"))}</button>`;
       const label = v.action === "revert" && v.revoked && v.prov.origin === "user-revoked" ? t("恢复") : ACTION[v.action]();
       const tip = v.action === "revert" ? t("删除此条用户 override, 恢复为下层设置") : t("在用户 override 中收回此项");
       ctl += `<button class="btn small" data-${v.action}="${esc(r.entry)}" data-name="${esc(v.name)}" title="${esc(tip)}" ${busy ? "disabled" : ""}>${esc(label)}</button>`;
@@ -1888,9 +1913,14 @@ function globalDiskTab() {
   let ov = `<div class="pad note">${esc(t("用户 override 中对应应用已不在任何可见安装里的文件; 删除不影响其他应用。"))}</div>`;
   if (so.length && (x.uncertain || []).length) ov += `<div class="pad note warn">${esc(t("部分安装不可见 (installations.d), 此处列出的应用可能安装在其中。"))}</div>`;
   if (!so.length) ov += `<div class="pad note">${esc(t("无无用的 override。"))}</div>`;
-  ov += so.map((o) => `<div class="item"><div class="txt"><div class="label"><code>${esc(o.id)}</code></div>
-    <div class="desc">${esc(t("最后修改: {0}", fmtDate(o.modified)))}</div></div>
-    <div class="ctl"><button class="btn small danger" data-ovdel="${esc(o.path)}">${esc(t("删除"))}</button></div></div>`).join("");
+  ov += so.map((o) => {
+    const desc = [];
+    if (o.path) desc.push(t("最后修改: {0}", fmtDate(o.modified)));
+    if (o.parked) desc.push(t("{0} 条已停用的条目", o.parked.flags.length));
+    return `<div class="item"><div class="txt"><div class="label"><code>${esc(o.id)}</code></div>
+    <div class="desc">${esc(desc.join(" · "))}</div></div>
+    <div class="ctl"><button class="btn small danger" data-ovdel="${esc(o.id)}">${esc(t("删除"))}</button></div></div>`;
+  }).join("");
   if (so.length > 1) ov += `<div class="btnrow right"><button class="btn small danger" data-ovdel="*">${esc(t("全部删除"))}</button></div>`;
   h += card("gdisk-overrides", esc(t("无用的 override")), ov, so.length ? `<span class="badge mod n">${so.length}</span>` : "");
   return h;
@@ -2097,13 +2127,14 @@ async function deleteData(path, cacheOnly, size) {
 // showing what each one held first.
 async function deleteOverrides(which) {
   const all = (disk && disk.stale_overrides) || [];
-  const rows = which === "*" ? all : all.filter((o) => o.path === which);
+  const rows = which === "*" ? all : all.filter((o) => o.id === which);
   if (!rows.length) return;
-  const body = rows.map((o) => `<div><code class="path">${esc(o.path)}</code></div><pre class="output">${esc(o.content.trim() || t("(空文件)"))}</pre>`).join("") +
+  const body = rows.map((o) => (o.path ? `<div><code class="path">${esc(o.path)}</code></div><pre class="output">${esc(o.content.trim() || t("(空文件)"))}</pre>` : "") +
+    (o.parked ? `<div><code class="path">${esc(o.parked.path)}</code> ${esc(t("(已停用的条目)"))}</div><pre class="output">${esc(o.parked.flags.join("\n"))}</pre>` : "")).join("") +
     `<p class="note">${esc(t("重新安装这些应用时将使用默认权限。"))}</p>`;
   if (!(await ask(rows.length === 1 ? t("删除 {0} 的 override?", rows[0].id) : t("删除 {0} 个无用的 override?", rows.length), body, t("删除")))) return;
   let r;
-  try { r = await call("DeleteStaleOverrides", rows.map((o) => o.path)); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  try { r = await call("DeleteStaleOverrides", rows.flatMap((o) => [o.path, o.parked && o.parked.path].filter(Boolean))); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
   if (r.ok) toast(t("已删除 override"));
   else showResults(t("删除 override 失败"), r);
   loadDisk(false);
@@ -2553,7 +2584,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-spawnsuggest],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -2645,6 +2676,9 @@ document.addEventListener("click", async (ev) => {
   if (d.portal !== undefined && el.tagName === "BUTTON") return setPortal(d.portal, d.value);
   if (d.revert) return apply({ op: "revert", entry: d.revert, name: d.name });
   if (d.revoke) return apply({ op: "revoke", entry: d.revoke, name: d.name });
+  if (d.park) return apply({ op: "park", entry: d.park, name: d.name });
+  if (d.unpark) return apply({ op: "unpark", entry: d.unpark, name: d.name });
+  if (d.forget) return apply({ op: "forget", entry: d.forget, name: d.name });
   if (d.spawnlevel) return spawnSet({ op: "level", level: d.spawnlevel });
   if (d.spawnop && el.tagName === "BUTTON") return spawnSet({ op: d.spawnop, list: d.list || "", name: d.name || "" });
 });

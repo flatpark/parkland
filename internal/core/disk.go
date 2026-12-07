@@ -142,8 +142,11 @@ type StaleOverride struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
 	Modified string `json:"modified,omitempty"`
-	// Content is the file as it is (an override is a few lines).
+	// Content is the file as it is (an override is a few lines); Path
+	// and Content are "" when only Parked is left.
 	Content string `json:"content"`
+	// Parked are the entries the user had turned off (parked.go).
+	Parked *StaleParked `json:"parked,omitempty"`
 }
 
 // RuntimeRow is one installed runtime or extension, and whether
@@ -551,6 +554,22 @@ func (p *Parkland) staleOverrides() []StaleOverride {
 		installed[a.ID] = true
 	}
 	out := []StaleOverride{}
+	out = p.staleOverrideFiles(installed, out)
+	parked := p.staleParked(installed)
+	for i := range out {
+		if sp, ok := parked[out[i].ID]; ok {
+			out[i].Parked = &sp
+			delete(parked, out[i].ID)
+		}
+	}
+	for id, sp := range parked {
+		out = append(out, StaleOverride{ID: id, Parked: &sp})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (p *Parkland) staleOverrideFiles(installed map[string]bool, out []StaleOverride) []StaleOverride {
 	dir := filepath.Dir(p.paths.UserAppOverridePath(SelfID))
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -576,20 +595,34 @@ func (p *Parkland) staleOverrides() []StaleOverride {
 }
 
 // DeleteStaleOverrides deletes user overrides the global Disk tab lists
-// as stale (by path); any other path is refused. It needs no management
-// mode: Parkland writes the user overrides itself.
+// as stale, and the parked entries listed with them (by path); any other
+// path is refused. It needs no management mode: Parkland writes the user
+// overrides itself.
 func (p *Parkland) DeleteStaleOverrides(paths []string) error {
 	stale := map[string]bool{}
+	parked := map[string]bool{}
 	for _, s := range p.staleOverrides() {
-		stale[s.Path] = true
+		if s.Path != "" {
+			stale[s.Path] = true
+		}
+		if s.Parked != nil {
+			parked[s.Parked.Path] = true
+		}
 	}
 	for _, path := range paths {
-		if !stale[filepath.Clean(path)] {
+		if c := filepath.Clean(path); !stale[c] && !parked[c] {
 			return fmt.Errorf("%s: %w", path, ErrNotListed)
 		}
 	}
 	for _, path := range paths {
-		if err := perms.ResetOverride(filepath.Clean(path)); err != nil {
+		c := filepath.Clean(path)
+		if parked[c] {
+			if err := os.Remove(c); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err := perms.ResetOverride(c); err != nil {
 			return err
 		}
 	}
