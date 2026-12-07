@@ -145,6 +145,10 @@ func (s *Service) IntroSeen() error {
 // List is the app list.
 func (s *Service) List() []core.AppRow { return s.p.List() }
 
+// PermissionIndex is what the list's permission filter matches against:
+// every permission and the apps that have it or asked for it.
+func (s *Service) PermissionIndex() *core.PermIndex { return s.p.PermissionIndex() }
+
 // Detail is a page.
 func (s *Service) Detail(key string) (*core.Detail, error) { return s.p.Detail(key) }
 
@@ -202,6 +206,43 @@ func (s *Service) PreviewGlobal(e core.Edit) PreviewResult {
 // UndoGlobal undoes the last layer edit (or ClearGlobalDenies) of the
 // global page; Conflict: a file it wrote changed since, nothing undone.
 func (s *Service) UndoGlobal() Result { return result(s.p.UndoGlobal()) }
+
+// BatchResult is a batch edit's preview or outcome, with the app list
+// after it (ApplyBatch, UndoBatch); Conflict: an override changed since
+// the preview, nothing was written.
+type BatchResult struct {
+	Preview  *core.BatchPreview `json:"preview,omitempty"`
+	List     []core.AppRow      `json:"list,omitempty"`
+	Error    string             `json:"error,omitempty"`
+	Conflict bool               `json:"conflict,omitempty"`
+}
+
+func (s *Service) batchResult(pv *core.BatchPreview, err error, list bool) BatchResult {
+	r := BatchResult{Preview: pv}
+	if err != nil {
+		r.Error = err.Error()
+		r.Conflict = errors.Is(err, core.ErrConflict)
+	}
+	if list {
+		r.List = s.p.List()
+	}
+	return r
+}
+
+// PreviewBatch says what a batch edit of the advanced filter would do.
+func (s *Service) PreviewBatch(b core.Batch) BatchResult {
+	pv, err := s.p.PreviewBatch(b)
+	return s.batchResult(pv, err, false)
+}
+
+// ApplyBatch writes a batch edit into the chosen apps' overrides.
+func (s *Service) ApplyBatch(b core.Batch) BatchResult {
+	pv, err := s.p.ApplyBatch(b)
+	return s.batchResult(pv, err, true)
+}
+
+// UndoBatch takes the last batch (or global edit) back.
+func (s *Service) UndoBatch() BatchResult { return s.batchResult(nil, s.p.UndoBatch(), true) }
 
 // ClearGlobalDenies removes every deny entry from the global override.
 func (s *Service) ClearGlobalDenies(revision string) Result {

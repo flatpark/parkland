@@ -85,6 +85,7 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
   background: var(--accent-soft); color: var(--accent); max-width: 100%; }
 .ftag button { border: none; background: none; color: inherit; padding: 0 5px; line-height: 18px; }
 .ftag button:hover { color: var(--err); }
+.ftag.perm i { font-style: normal; color: var(--mute); margin-right: 4px; }
 .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 1px 10px; font-size: 12.5px; white-space: nowrap; }
 .chip:hover { border-color: var(--mute); }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -121,6 +122,8 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .st.mod { --c: var(--warn); }
 .st.gdeny { --c: var(--err); }
 .st.patch { --c: var(--sys); }
+.st.pgrant { --c: var(--accent); }
+.st.pdeny { --c: var(--err); }
 .empty { color: var(--mute); padding: 12px 10px; font-size: 13px; }
 .sys { padding: 8px; border-top: 1px solid var(--line); }
 .sys .row .name { font-weight: 600; }
@@ -442,3 +445,107 @@ pre.output { max-height: 220px; overflow: auto; background: var(--soft); border-
 .settings .item select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .settings .item .desc .btnrow { margin-top: 6px; }
 .settings .card .pad .btnrow { margin-top: 12px; }
+
+.psearch { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.psearch:focus { outline: none; border-color: var(--accent); }
+.phead { display: flex; justify-content: space-between; margin: 10px 2px 4px; font-size: 12px; }
+.pterms { max-height: 34vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.pterm { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+.pterm:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.pterm input { accent-color: var(--accent); margin: 0; }
+.pterm .pl { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pterm .note { font-size: 12px; }
+.pterm.none { color: var(--mute); }
+.pterm .fc, .phead span { color: var(--mute); font-size: 12px; white-space: nowrap; }
+.pterm s, .phead s { color: var(--err); text-decoration: none; }
+.pterm s::before, .phead s::before { content: "/ "; color: var(--mute); }
+dialog .row .sp { flex: 1; }
+dialog .row .linkbtn { align-self: center; }
+dialog .row .linkbtn:disabled { color: var(--faint); text-decoration: none; }
+.pcount { margin-top: 4px; font-size: 12px; color: var(--mute); }
+.pcount .linkbtn { font-size: 12px; }
+
+/* The quick popover's way to the advanced filter. */
+.fadv { padding: 4px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.fmore { display: flex; gap: 8px; align-items: baseline; width: calc(100% - 4px); margin: 8px 2px 0; padding: 8px;
+  border: none; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.fmore:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.fmore b { color: var(--accent); font-size: 13px; font-weight: 600; flex: none; }
+.fmore .note { font-size: 12px; flex: 1; min-width: 0; }
+.fmore .arr { color: var(--accent); font-size: 16px; line-height: 1; }
+
+/* The advanced filter: the conditions on the left, the apps they match on
+   the right (the permission search's results are the denied counts in
+   red after a slash). */
+dialog.advdlg { width: min(1080px, 94vw); height: min(760px, 90vh); display: flex; flex-direction: column; }
+dialog.advdlg:not([open]) { display: none; }
+.acols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 1.15fr) minmax(260px, 1fr); gap: 16px; }
+.aleft { overflow: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 10px; }
+.aany { align-self: flex-start; }
+.acond { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--soft); }
+.acond.open { border-color: var(--accent); background: var(--panel); }
+.ahead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ahead b { font-size: 13px; min-width: 56px; }
+.ahead .sp { flex: 1; }
+.ahead .seg button { padding: 2px 9px; font-size: 12px; }
+.ahead .linkbtn { font-size: 15px; padding: 0 4px; color: var(--mute); }
+.ahead .linkbtn:hover { color: var(--err); text-decoration: none; }
+.avals { display: block; width: 100%; text-align: left; margin-top: 6px; border: none; background: none; padding: 2px 0;
+  font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.avals:hover { color: var(--accent); }
+.avals.none { color: var(--mute); font-style: italic; }
+.aopts { margin-top: 6px; max-height: 30vh; overflow: auto; }
+.acond .psearch { margin-top: 8px; }
+.acond > .note { margin-top: 6px; font-size: 12px; }
+.aclose { text-align: right; margin-top: 6px; }
+.aclose .linkbtn { font-size: 13px; }
+.aadd { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 2px 0 6px; }
+.aadd .note { font-size: 12px; margin-right: 2px; }
+.amid { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.amhead { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--line);
+  font-weight: 600; font-size: 13px; }
+.amhead .note { font-weight: 400; font-size: 12px; }
+.alist { flex: 1; overflow: auto; padding: 4px 6px; }
+.arow { display: flex; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 8px; }
+.arow:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.aico { width: 26px; height: 26px; border-radius: 6px; object-fit: contain; flex: none; }
+.aico.blank { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.arow .txt { flex: 1; min-width: 0; }
+.arow .top { display: flex; gap: 6px; align-items: center; }
+.arow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.arow .sub { font-size: 11.5px; margin-top: 1px; }
+.arow .states { display: flex; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 760px) { .acols { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } }
+
+/* The batch column, to the right of the matching apps. */
+dialog.advdlg.batch { width: min(1480px, 97vw); }
+dialog.advdlg.batch .acols { grid-template-columns: minmax(300px, 1fr) minmax(260px, .9fr) minmax(340px, 1.1fr); }
+.arow input, .aall input { accent-color: var(--accent); margin: 0; flex: none; }
+label.arow { cursor: pointer; }
+.aall { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+.afrozen { padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; background: var(--warn-soft); }
+.aright { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.bhead { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.bhead .note { font-size: 12px; }
+.bbody { flex: 1; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.bbody > .chip { align-self: flex-start; }
+.bchg { display: flex; gap: 8px; align-items: center; }
+.bchg .pl { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.bchg .seg button { padding: 2px 9px; font-size: 12px; }
+.bchg .seg button[data-value="deny"][aria-pressed="true"] { background: var(--err); }
+.bchg .linkbtn { font-size: 15px; padding: 0 4px; color: var(--mute); }
+.bpick { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.bpick .pterms { max-height: 26vh; margin-top: 6px; }
+button.pterm { width: 100%; border: none; background: none; text-align: left; color: var(--text); }
+.bwhere { font-size: 12px; }
+.bprev { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.bprev .banner { margin: 0; }
+.bapp { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+.bname { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.bname .aico { width: 20px; height: 20px; }
+.bapp .note, .bnote .note { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.note.ok { color: var(--ok); }
+.bnote b { font-size: 12.5px; }
+.bfoot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.bfoot .sp { flex: 1; }
+@media (max-width: 1100px) { dialog.advdlg.batch .acols { grid-template-columns: 1fr 1fr; } dialog.advdlg.batch .aleft { display: none; } }

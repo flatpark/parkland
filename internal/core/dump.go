@@ -19,8 +19,10 @@ type Dump struct {
 	SpawnState     string             `json:"spawn_state"`
 	Installations  []DumpInstallation `json:"installations"`
 	Apps           []AppRow           `json:"apps,omitempty"`
-	Problems       []string           `json:"problems,omitempty"`
-	PortalError    string             `json:"portal_error,omitempty"`
+	// PermIndex is the list's permission filter data (with the list).
+	PermIndex   *PermIndex `json:"perm_index,omitempty"`
+	Problems    []string   `json:"problems,omitempty"`
+	PortalError string     `json:"portal_error,omitempty"`
 	// App is the page of --app <id>; Global with --app global.
 	App *Detail `json:"app,omitempty"`
 	// Disk is the page's Disk tab (an AppDisk, or GlobalDisk for the
@@ -62,6 +64,7 @@ func (p *Parkland) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
 	}
 	if app == "" {
 		d.Apps = p.List()
+		d.PermIndex = p.PermissionIndex()
 		return d, nil
 	}
 	det, err := p.Detail(app)
