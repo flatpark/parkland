@@ -69,7 +69,7 @@ const Call = {
       case "Icon": return "";
       case "Focus": return { list };
       case "Route": return { argv: ["git"], where: "host", target: "git", reason: "the host has it", level: "fallback", sandbox_has: false, host_has: true };
-      case "PreviewSpawn": return { grants: false, effect: { changed: true } };
+      case "PreviewSpawn": return { level: "fallback", talk: false, fs: [] };
       case "SetSpawn": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
       case "SetOption": return { detail: structuredClone(pages[args[0]]) };
       case "AppDisk": return disks[args[0]] || { key: args[0], deploy: { path: "/x" }, data: { path: "/d" }, data_exists: false, access: [] };
@@ -107,7 +107,19 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
   els["#main"].innerHTML = "";
   selectHandler({ data: key });
   await new Promise((r) => setTimeout(r, 10));
-  if (pages[key]?.spawn?.app) {
+  const spawnTab = pages[key]?.spawn?.app && !pages[key].spawn.self;
+  if (pages[key] && !pages[key].global && els["#main"].innerHTML.includes("data-spawnsw")) { bad++; console.log("BAD spawn switch on the Permissions tab", key); }
+  if (spawnTab) {
+    // flatpark-spawn is a tab of its own.
+    await fire("click", { tab: "spawn" });
+    if (!els["#main"].innerHTML.includes("data-spawnsw") || els["#main"].innerHTML.includes('id="all-perms"')) { bad++; console.log("BAD spawn tab", key); }
+  }
+  if (spawnTab && !pages[key].spawn.on) {
+    // A switched-off app: the switch and nothing else of the panel.
+    const h = els["#main"].innerHTML;
+    if (h.includes("data-spawnlevel")) { bad++; console.log("BAD spawn switch", key); }
+  }
+  if (spawnTab && pages[key].spawn.on) {
     // The spawn panel's changes (answered by the stub) and its preview.
     calls = [];
     await fire("click", { spawnlevel: "full" });
@@ -118,6 +130,13 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
     if (calls.filter((c) => c === "SetSpawn").length !== 3 || !calls.includes("PreviewSpawn")) { bad++; console.log("BAD spawn calls", key, calls); }
     if (!h.includes(lang === "en" ? "Saved;" : "已保存;")) { bad++; console.log("BAD spawn effect", key); }
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
+  }
+  if (spawnTab) await fire("click", { tab: "perm" });
+  if (pages[key]?.global && pages[key].spawn) {
+    // The global flatpark-spawn tab.
+    await fire("click", { tab: "spawn" });
+    if (!els["#main"].innerHTML.includes('data-spawnop="gc"')) { bad++; console.log("BAD global spawn tab"); }
+    await fire("click", { tab: "perm" });
   }
   let html = els["#main"].innerHTML;
   // The other tabs (Disk, About; the global page has Disk and Runtime), then back.
