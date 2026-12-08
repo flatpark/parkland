@@ -10,6 +10,9 @@ GOFMT ?= gofmt
 #                       and installed for this user (--reinstall)
 #   make swap           make gui, then the installed (user) Parkland's binary
 #                       replaced by dist/'s in place; make unswap puts it back
+#   make payload        the flatpark-spawn payload the window carries
+#                       (internal/spawnpayload/pin.mk), fetched and checked;
+#                       make gui and gui-host do it first
 
 APP_ID   := org.flatpark.Parkland
 BIN      := dist/$(APP_ID)
@@ -19,14 +22,15 @@ LDFLAGS  := -s -w -X main.version=$(VERSION)
 MANIFEST := packaging/flatpak/$(APP_ID).yml
 
 # While go.mod replaces github.com/flatpark/flatpark-spawn with
-# ../flatpark-spawn (development before a flatpark-spawn release), the
-# container gets that directory at the same relative place (/flatpark-spawn
-# next to /work); without the replace nothing is mounted and the module
-# comes from the module cache like any other. The host Go toolchain is
+# ../flatpark-spawn, or a go.work (not committed) uses it (development
+# before a flatpark-spawn release), the container gets that directory at
+# the same relative place (/flatpark-spawn next to /work); without either
+# nothing is mounted and the module comes from the module cache like any
+# other. The host Go toolchain is
 # static and mounted as is; the module cache is shared, the build cache is
 # the container's own (cgo flags differ).
 SPAWN    := $(abspath $(CURDIR)/../flatpark-spawn)
-SPAWN_MOUNT := $(if $(shell grep -s '^replace github.com/flatpark/flatpark-spawn' go.mod),-v "$(SPAWN)":/flatpark-spawn:ro)
+SPAWN_MOUNT := $(if $(shell grep -s '^replace github.com/flatpark/flatpark-spawn' go.mod; grep -s 'flatpark-spawn' go.work),-v "$(SPAWN)":/flatpark-spawn:ro)
 GOROOT   := $(shell $(GO) env GOROOT)
 MODCACHE := $(shell $(GO) env GOMODCACHE)
 PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
@@ -38,9 +42,32 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: all build test lint gui gui-host image flatpak swap unswap clean
+.PHONY: all build test lint gui gui-host image flatpak swap unswap clean payload
 
 all: lint test build
+
+# The flatpark-spawn payload (internal/spawnpayload): the pinned release
+# tarball of this machine's architecture, checked against pin.mk's sha256,
+# or SPAWN_PAYLOAD=<a local tarball> (development:
+# ../flatpark-spawn/.build/dist/flatpark-spawn-<version>-<arch>.tar.gz).
+# go:embed carries data/flatpark-spawn.tar.gz; make build and make test do
+# without it (Parkland then says it carries no payload).
+include internal/spawnpayload/pin.mk
+ARCH          ?= $(shell uname -m)
+SPAWN_PAYLOAD ?=
+PAYLOAD       := internal/spawnpayload/data/flatpark-spawn.tar.gz
+PAYLOAD_SHA   := $(SPAWN_SHA256_$(ARCH))
+PAYLOAD_URL   := https://github.com/flatpark/flatpark-spawn/releases/download/v$(SPAWN_VERSION)/flatpark-spawn-$(SPAWN_VERSION)-$(ARCH).tar.gz
+payload:
+	@set -e; if [ -n "$(SPAWN_PAYLOAD)" ]; then \
+		install -m644 "$(SPAWN_PAYLOAD)" $(PAYLOAD); \
+		echo "payload: $(SPAWN_PAYLOAD) (local, $$(tar xzOf $(PAYLOAD) VERSION))"; exit 0; fi; \
+	if [ -z "$(PAYLOAD_SHA)" ]; then echo "payload: pin.mk has no sha256 for $(ARCH)" >&2; exit 1; fi; \
+	if [ -f $(PAYLOAD) ] && echo "$(PAYLOAD_SHA)  $(PAYLOAD)" | sha256sum -c --status; then \
+		echo "payload: flatpark-spawn $(SPAWN_VERSION) $(ARCH) (already there)"; exit 0; fi; \
+	curl -fsSL -o $(PAYLOAD).tmp "$(PAYLOAD_URL)"; \
+	echo "$(PAYLOAD_SHA)  $(PAYLOAD).tmp" | sha256sum -c --status || { rm -f $(PAYLOAD).tmp; echo "payload: sha256 mismatch: $(PAYLOAD_URL)" >&2; exit 1; }; \
+	mv -f $(PAYLOAD).tmp $(PAYLOAD); echo "payload: flatpark-spawn $(SPAWN_VERSION) $(ARCH)"
 
 # The command without the window (--dump works, the window does not).
 build:
@@ -64,13 +91,13 @@ lint:
 image:
 	podman build -t $(IMAGE) -f scripts/Containerfile scripts
 
-gui: | .cache/go-build
+gui: payload | .cache/go-build
 	@podman image exists $(IMAGE) || $(MAKE) image
 	$(PODMAN_RUN) go build -tags production -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
 
 # The same build without podman, on a machine that has the GTK 4 and
 # WebKitGTK 6 -dev packages (the release workflow, in Debian sid).
-gui-host:
+gui-host: payload
 	$(GO) build -tags production -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) .
 
 .cache/go-build:
