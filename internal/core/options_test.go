@@ -119,8 +119,8 @@ func TestOptions(t *testing.T) {
 	if !d.App.HasOptions || d.App.Developer != "FlatPark Tests" || d.App.Version != "1.2.0" {
 		t.Errorf("row %+v", d.App)
 	}
-	if d.Spawn != nil {
-		t.Error("no spawn extension, no panel")
+	if d.Spawn == nil || d.Spawn.On {
+		t.Errorf("every app has the switch, off: %+v", d.Spawn)
 	}
 
 	// On: the flag goes into the user override, as flatpak override writes it.

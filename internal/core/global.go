@@ -258,13 +258,13 @@ func impactChanges(cs []perms.ItemChange) []ImpactChange {
 	return out
 }
 
-func impact(a *installs.App, cs []perms.ItemChange, before, after *perms.Context) AppImpact {
-	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after, a.HasExtension(SpawnExtension))}
+func (p *Parkland) impact(a *installs.App, cs []perms.ItemChange, before, after *perms.Context) AppImpact {
+	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after, p.spawnOn(a.ID))}
 }
 
 // consequences are the hint codes for going from effective permissions
-// before to after; spawn: the app declares flatpark-spawn's extension
-// point (no-spawn means nothing to an app without it).
+// before to after; spawn: flatpark-spawn is switched on for the app
+// (no-spawn means nothing to an app it is off for).
 func consequences(before, after *perms.Context, spawn bool) []string {
 	on := func(c *perms.Context, k perms.ItemKind, name string) bool {
 		return c.StateOf(perms.Item{Kind: k, Name: name}).Value == "on"
@@ -327,13 +327,13 @@ func (p *Parkland) PreviewGlobal(e Edit) (*GlobalPreview, error) {
 		}
 		if a.ID == SelfID {
 			if lost := d.Lost(); len(lost) > 0 && pv.Self == nil {
-				x := impact(a, lost, d.Before, d.After)
+				x := p.impact(a, lost, d.Before, d.After)
 				pv.Self = &x
 			}
 			continue
 		}
 		if !d.Empty() {
-			pv.Affected = append(pv.Affected, impact(a, d.Changes, d.Before, d.After))
+			pv.Affected = append(pv.Affected, p.impact(a, d.Changes, d.Before, d.After))
 			continue
 		}
 		if !st.HasUserOverride() {
@@ -344,7 +344,7 @@ func (p *Parkland) PreviewGlobal(e Edit) (*GlobalPreview, error) {
 			return nil, err
 		}
 		if d2, err := bare.SimulateUserGlobal(next); err == nil && !d2.Empty() {
-			pv.Exempt = append(pv.Exempt, impact(a, d2.Changes, d2.Before, d2.After))
+			pv.Exempt = append(pv.Exempt, p.impact(a, d2.Changes, d2.Before, d2.After))
 		}
 	}
 	byName := func(xs []AppImpact) {

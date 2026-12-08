@@ -305,8 +305,8 @@ func (s *Service) SetPortal(key, portalID, value string) PortalResult {
 // when it takes effect. Code says what went wrong, for the page to put
 // into words: conflict (a file changed outside; reloaded, nothing written),
 // layout (config.yaml is written in a way that cannot be changed
-// automatically), invalid (config.yaml cannot be read), permission
-// (config.yaml was changed, the talk-name was not), or "" with Error.
+// automatically), invalid (config.yaml cannot be read), no-payload
+// (nothing to switch on with), or "" with Error.
 type SpawnResult struct {
 	Detail *core.Detail      `json:"detail"`
 	Effect *core.SpawnEffect `json:"effect,omitempty"`
@@ -314,8 +314,8 @@ type SpawnResult struct {
 	Code   string            `json:"code,omitempty"`
 }
 
-// SetSpawn makes a change of the flatpark-spawn panel (config.yaml, and
-// for a change of the level the app's talk-name).
+// SetSpawn makes a change of the flatpark-spawn panel: the switch (the
+// app's override), config.yaml, the payloads below ROOT.
 func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 	d, eff, err := s.p.SetSpawn(key, e)
 	r := SpawnResult{Detail: d, Effect: eff}
@@ -323,7 +323,6 @@ func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 		return r
 	}
 	r.Error = err.Error()
-	var pe *core.PermissionError
 	switch {
 	case errors.Is(err, core.ErrConflict):
 		r.Code = "conflict"
@@ -331,14 +330,15 @@ func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 		r.Code = "layout"
 	case errors.Is(err, spawnconf.ErrInvalidFile):
 		r.Code = "invalid"
-	case errors.As(err, &pe):
-		r.Code = "permission"
+	case errors.Is(err, core.ErrNoPayload):
+		r.Code = "no-payload"
 	}
 	return r
 }
 
-// PreviewSpawn says what a change would do (whether it grants the
-// talk-name, which the page asks about first), writing nothing.
+// PreviewSpawn says what switching on or a level would add to the app's
+// override (the talk-name, home and /tmp at full), which the page asks about
+// first; it writes nothing.
 func (s *Service) PreviewSpawn(key string, e core.SpawnEdit) (core.SpawnPreview, error) {
 	return s.p.PreviewSpawn(key, e)
 }

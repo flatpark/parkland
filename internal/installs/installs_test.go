@@ -138,7 +138,7 @@ func md(id string, extra string) string {
 func TestListAppsFakeTree(t *testing.T) {
 	tr := tree{t, t.TempDir()}
 	good := tr.deployApp("org.example.Good", "x86_64", "stable", "flathub", md("org.example.Good",
-		"\n[Context]\nsockets=x11;\n\n[Extension org.flatpark.Spawn]\ndirectory=lib/spawn\n\n[Extension org.example.Good.Plugin]\ndirectory=plugins\n"), true)
+		"\n[Context]\nsockets=x11;\n"), true)
 	tr.write(filepath.Join(good, "export/share/applications/org.example.Good.desktop"),
 		"[Desktop Entry]\nType=Application\nName=Good App\nName[zh_CN]=好应用\nIcon=org.example.Good\n")
 	tr.write(filepath.Join(good, "export/share/icons/hicolor/128x128/apps/org.example.Good.png"), "png")
@@ -201,9 +201,6 @@ func TestListAppsFakeTree(t *testing.T) {
 	}
 	if !strings.HasSuffix(g.Icon, "scalable/apps/org.example.Good.svg") {
 		t.Errorf("Good icon = %q", g.Icon)
-	}
-	if !g.HasExtension("org.flatpark.Spawn") || g.HasExtension("org.example.Other") || len(g.Extensions) != 2 {
-		t.Errorf("Good extensions = %v", g.Extensions)
 	}
 	if b := byRef["app/org.example.Good/x86_64/beta"]; b.Current || b.Origin != "flathub-beta" || b.Name != "org.example.Good" {
 		t.Errorf("beta = %+v", b)

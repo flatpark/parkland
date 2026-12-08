@@ -31,23 +31,10 @@ type App struct {
 	Name        string
 	Icon        string
 	DesktopFile string
-	// Extensions lists the [Extension <name>] groups of the metadata.
-	Extensions []string
 }
 
 // Ref is the full ref, "app/<id>/<arch>/<branch>".
 func (a *App) Ref() string { return "app/" + a.ID + "/" + a.Arch + "/" + a.Branch }
-
-// HasExtension reports whether the metadata declares an extension point,
-// e.g. "org.flatpark.Spawn".
-func (a *App) HasExtension(name string) bool {
-	for _, e := range a.Extensions {
-		if e == name {
-			return true
-		}
-	}
-	return false
-}
 
 // Options tune ListApps.
 type Options struct {
@@ -157,11 +144,6 @@ func loadApp(inst Installation, id, arch, branch, brDir string, opts Options) (*
 	}
 	app.Metadata = md
 	app.Runtime, _ = md.String("Application", "runtime")
-	for _, g := range md.Groups() {
-		if strings.HasPrefix(g, "Extension ") {
-			app.Extensions = append(app.Extensions, strings.TrimPrefix(g, "Extension "))
-		}
-	}
 
 	if p := readDesktop(app, opts); p != nil {
 		problems = append(problems, *p)

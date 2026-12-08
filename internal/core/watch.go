@@ -26,9 +26,10 @@ func stamp(path string) string {
 // files are the files a page depends on.
 func (p *Parkland) files(d *Detail) []string {
 	sysOver := filepath.Join(p.paths.SystemDir, "overrides")
-	fs := []string{p.paths.UserAppOverridePath(""), filepath.Join(sysOver, "global"), p.spawn.Config}
+	spawn := p.spawnPaths()
+	fs := []string{p.paths.UserAppOverridePath(""), filepath.Join(sysOver, "global"), spawn.Config}
 	if d.App != nil {
-		fs = append(fs, d.OverridePath, filepath.Join(sysOver, d.App.ID), p.spawn.StatusFile(d.App.ID))
+		fs = append(fs, d.OverridePath, filepath.Join(sysOver, d.App.ID), spawn.StatusFile(d.App.ID))
 		if a, err := p.find(d.Key); err == nil {
 			fs = append(fs, a.MetadataPath, patches.Path(a.Installation.Path))
 		}

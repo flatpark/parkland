@@ -223,7 +223,7 @@ func (p *Parkland) planBatch(b Batch) (*BatchPreview, []fileWrite, error) {
 				before, eff := st.Effective(), after.Effective()
 				if diff := perms.Compare(before, eff); !diff.Empty() {
 					ba.Changes = impactChanges(diff.Changes)
-					ba.Hints = consequences(before, eff, a.HasExtension(SpawnExtension))
+					ba.Hints = consequences(before, eff, p.spawnOn(a.ID))
 					writes = append(writes, fileWrite{path: path, data: data, remove: next == nil})
 					pv.Changed++
 				}

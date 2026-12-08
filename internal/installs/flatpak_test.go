@@ -59,7 +59,7 @@ func TestListMatchesFlatpakIsolated(t *testing.T) {
 	app := func(id, extra string) flatpaktest.App {
 		return flatpaktest.App{ID: id, Metadata: "[Application]\nname=" + id + "\nruntime=org.example.Platform/x86_64/1\ncommand=app\n" + extra}
 	}
-	a := app("org.example.First", "\n[Extension org.flatpark.Spawn]\ndirectory=lib/spawn\n")
+	a := app("org.example.First", "")
 	a.Desktop = "[Desktop Entry]\nType=Application\nName=First App\nIcon=org.example.First\n"
 	a.Icon = pngIcon(t, 64)
 	env.Install(t, a, true)
@@ -109,7 +109,7 @@ func TestListMatchesFlatpakIsolated(t *testing.T) {
 	}
 	for _, a := range apps {
 		if a.ID == "org.example.First" && a.Branch == "stable" {
-			if a.Name != "First App" || !strings.HasSuffix(a.Icon, "64x64/apps/org.example.First.png") || !a.HasExtension("org.flatpark.Spawn") {
+			if a.Name != "First App" || !strings.HasSuffix(a.Icon, "64x64/apps/org.example.First.png") {
 				t.Errorf("First = %+v", a)
 			}
 			if len(a.Commit) != 64 {

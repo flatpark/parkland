@@ -24,6 +24,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 	remotes := p.remotes
 	p.mu.Unlock()
 	cfg := p.loadSpawn()
+	cfg.problems = p.spawnProblems()
 	row := p.row(a, remotes, running, cfg)
 	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: p.version,
 		OverridePath: p.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
@@ -40,12 +41,10 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 		for _, c := range denied {
 			d.GlobalDenied = append(d.GlobalDenied, itemRef(c.Item))
 		}
-		d.GlobalHints = consequences(without, with, a.HasExtension(SpawnExtension))
+		d.GlobalHints = consequences(without, with, row.Spawn)
 	}
 	d.Portals = p.portalPanel(a.ID)
-	if a.HasExtension(SpawnExtension) {
-		d.Spawn = p.spawnPanel(a, st, cfg)
-	}
+	d.Spawn = p.spawnPanel(a, st, cfg)
 	d.About = p.about(a)
 	if info, err := p.metainfo(a); err == nil {
 		d.Options = optionRows(info, st)
@@ -80,10 +79,7 @@ func (p *Parkland) globalDetail() *Detail {
 	sys.Groups = buildGroups(ss, p.version, readOnly)
 	sys.Effective = string(ss.Effective().InfoText())
 	d.System = sys
-	// Without the extension deployed the settings do nothing: no tab.
-	if p.spawnInstalled() {
-		d.Spawn = p.spawnGlobal()
-	}
+	d.Spawn = p.spawnGlobal()
 	p.remember(d)
 	return d
 }

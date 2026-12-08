@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -27,6 +28,11 @@ func runGUI(app string) error {
 	}
 	p, done := newParkland()
 	defer done()
+	// flatpark-spawn: the apps switched on get their policy and shims
+	// again (flatpark-spawn sync); only the window does this, not --dump.
+	for _, err := range p.SpawnStartup() {
+		fmt.Fprintln(os.Stderr, "org.flatpark.Parkland: flatpark-spawn:", err)
+	}
 	svc := gui.NewService(p, version, app)
 	title := gui.Title(gui.Lang(os.Getenv))
 	var win *application.WebviewWindow

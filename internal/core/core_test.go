@@ -15,6 +15,7 @@ import (
 	"github.com/flatpark/parkland/internal/flatpaktest"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/portal"
+	"github.com/flatpark/parkland/internal/spawnpayload"
 )
 
 const plainMeta = `[Application]
@@ -45,10 +46,6 @@ filesystems=home;
 
 [Session Bus Policy]
 org.freedesktop.Flatpak=talk
-
-[Extension org.flatpark.Spawn]
-directory=lib/flatpark-spawn
-version=1
 `
 
 // spawnMetainfo carries the packager's flatpark-spawn suggestion.
@@ -91,6 +88,9 @@ func (s *mapStore) Set(app, id, v string) error {
 	return nil
 }
 
+// testPayload is the version of the fixture's payload.
+const testPayload = "0.4.0"
+
 type fixture struct {
 	fp    *flatpaktest.Env
 	p     *Parkland
@@ -112,12 +112,13 @@ func newFixture(t *testing.T) *fixture {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	spawn := spawnconf.Paths{Config: filepath.Join(fp.Root, "spawn", "config.yaml"),
-		State: filepath.Join(fp.Root, "spawn-state")}
+	// flatpark-spawn's ROOT of the test, never the user's.
+	spawn := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
 	store := &mapStore{m: map[string]map[string][]string{}}
 	p := New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Portals: store, Spawn: &spawn, Languages: []string{"zh_CN", "zh", "C"},
+		FlatpakVersion: "1.18.6", Portals: store, SpawnRoot: spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload),
+		Languages: []string{"zh_CN", "zh", "C"},
 	})
 	return &fixture{fp: fp, p: p, spawn: spawn, store: store}
 }
@@ -178,7 +179,8 @@ func TestList(t *testing.T) {
 				t.Errorf("plain: %+v", r)
 			}
 		case "user/org.example.Spawned":
-			if !r.Spawn || r.SpawnLevel != "fallback" || !r.SpawnActive {
+			// Switched off until the user switches it on.
+			if r.Spawn || r.SpawnLevel != "" || r.SpawnActive {
 				t.Errorf("spawned: %+v", r)
 			}
 		}
@@ -463,7 +465,7 @@ func TestSandboxUserDirs(t *testing.T) {
 	hostCfg := filepath.Join(f.fp.Root, "hostcfg")
 	env := map[string]string{"XDG_CONFIG_HOME": appCfg, "HOST_XDG_CONFIG_HOME": hostCfg}
 	p := New(Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
-		FlatpakVersion: "1.18.6", Portals: f.store, Spawn: &f.spawn})
+		FlatpakVersion: "1.18.6", Portals: f.store, SpawnRoot: f.spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload)})
 	h := p.host()
 	if !h.UserDirsPartial {
 		t.Fatalf("app copy not partial: %+v", h)
@@ -601,152 +603,10 @@ func TestPortalPanel(t *testing.T) {
 	if err != nil || panel.Rows[5].State.Value != portal.Yes {
 		t.Errorf("location: %+v %v", panel, err)
 	}
-	p := New(Options{Env: f.p.env, FlatpakVersion: "1.18.6", Spawn: &f.spawn, PortalError: errors.New("down")})
+	p := New(Options{Env: f.p.env, FlatpakVersion: "1.18.6", SpawnRoot: f.spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload), PortalError: errors.New("down")})
 	d, _ = p.Detail("user/org.example.Plain")
 	if d.Portals.Error != "down" {
 		t.Errorf("portal error: %+v", d.Portals)
-	}
-}
-
-func TestSpawnPanel(t *testing.T) {
-	f := newFixture(t)
-	f.deploySpawn(t)
-	if d, _ := f.p.Detail("user/org.example.Spawned"); d.Spawn == nil || d.Spawn.Suggested == nil ||
-		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note.Zh == "" {
-		t.Errorf("suggestion %+v", d.Spawn)
-	}
-	os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755)
-	cfg := `# my settings
-default: explicit
-shims: [nvim, rg]
-local: [python3]
-apps:
-  org.example.Spawned:
-    level: listed
-    forward: [git, gh]
-    shims: [-rg, fd]
-`
-	os.WriteFile(f.spawn.Config, []byte(cfg), 0o644)
-	os.MkdirAll(filepath.Join(f.spawn.State, "status"), 0o755)
-	os.WriteFile(f.spawn.StatusFile("org.example.Spawned"), []byte(`{"version":"0.3.0","updated":"2026-11-29T10:00:00Z","level":"listed",
-"config_error":"","shims":[{"name":"nvim","path":"/usr/bin/nvim"},{"name":"fd","missing":true}],
-"forward":[{"name":"git","path":"/usr/bin/git"}]}`), 0o644)
-
-	d, err := f.p.Detail("user/org.example.Spawned")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeDumps(t, f.p, "org.example.Spawned", "org.example.Plain", "system/org.example.Sys", GlobalKey)
-	p := d.Spawn
-	if p == nil {
-		t.Fatal("no spawn panel")
-	}
-	if p.Level != "listed" || p.Source != "apps.org.example.Spawned" || p.Default != "explicit" || !p.TalkName || p.Mismatch || !p.Active {
-		t.Errorf("panel: %+v", p)
-	}
-	look := func(list []SpawnName) map[string]string {
-		out := map[string]string{}
-		for _, n := range list {
-			s := n.Lookup
-			if n.Inherited {
-				s += ",inherited"
-			}
-			if n.Removed {
-				s += ",removed"
-			}
-			out[n.Name] = s
-		}
-		return out
-	}
-	if got, want := look(p.Forward), map[string]string{"git": "found", "gh": "unknown"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("forward %v, want %v", got, want)
-	}
-	if got, want := look(p.Shims), map[string]string{"nvim": "found,inherited", "fd": "missing", "rg": ",inherited,removed"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("shims %v, want %v", got, want)
-	}
-	if got, want := look(p.Local), map[string]string{"python3": ",inherited"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("local %v, want %v", got, want)
-	}
-	if !p.Status.Exists || p.Status.Level != "listed" {
-		t.Errorf("status %+v", p.Status)
-	}
-	if len(p.Levels) != 5 {
-		t.Errorf("levels %d", len(p.Levels))
-	}
-
-	for _, c := range []struct {
-		q     RouteQuery
-		where string
-		why   spawnconf.Reason
-	}{
-		{RouteQuery{Command: "git status"}, "host", spawnconf.ReasonHostHas},
-		{RouteQuery{Command: "node x.js"}, "sandbox", spawnconf.ReasonNotListed},
-		{RouteQuery{Command: "python3 -c 1"}, "sandbox", spawnconf.ReasonLocal},
-		{RouteQuery{Command: "git status", Level: "explicit"}, "sandbox", spawnconf.ReasonExplicit},
-		{RouteQuery{Command: "node x.js", Level: "fallback", SandboxHas: "no"}, "host", spawnconf.ReasonHostHas},
-		{RouteQuery{Command: "cat /app/x", Level: "full"}, "sandbox", spawnconf.ReasonPrivate},
-		{RouteQuery{Command: "git status", Level: "off"}, "sandbox", spawnconf.ReasonOff},
-		{RouteQuery{Command: "./run"}, "sandbox", spawnconf.ReasonRelative},
-	} {
-		r, err := f.p.Route(d.Key, c.q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r.Where != c.where || r.Reason != string(c.why) {
-			t.Errorf("%+v: %s (%s), want %s (%s)", c.q, r.Where, r.Reason, c.where, c.why)
-		}
-	}
-
-	// Without the permission, an app-level level is a mismatch.
-	f.fp.Override(t, false, "org.example.Spawned", nil, "--no-talk-name=org.freedesktop.Flatpak")
-	d, _ = f.p.Detail(d.Key)
-	if d.Spawn.TalkName || !d.Spawn.Mismatch || d.Spawn.Active {
-		t.Errorf("without talk-name: %+v", d.Spawn)
-	}
-	for _, r := range f.p.List() {
-		if r.ID == "org.example.Spawned" && !slices.Contains(r.Warnings, "spawn-talk-name") {
-			t.Errorf("list row lacks the warning: %+v", r)
-		}
-	}
-
-	// A key a newer flatpark-spawn writes: read-only, with the hint.
-	os.WriteFile(f.spawn.Config, []byte("default: listed\nfuture_key: 1\n"), 0o644)
-	d, _ = f.p.Detail(d.Key)
-	if !d.Spawn.Newer || len(d.Spawn.Problems) == 0 || !d.Spawn.Strict || d.Spawn.Editable {
-		t.Errorf("newer config: %+v", d.Spawn)
-	}
-	g, _ := f.p.Detail(GlobalKey)
-	if g.Spawn == nil || g.Spawn.Editable {
-		t.Errorf("global spawn: %+v", g.Spawn)
-	}
-}
-
-// deploySpawn deploys the flatpark-spawn extension in the user
-// installation (runtime/org.flatpark.Spawn/<arch>/<branch>/active).
-func (f *fixture) deploySpawn(t *testing.T) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Join(f.fp.UserDir, "runtime", SpawnExtension, "x86_64", "1", "active"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// The global page has the flatpark-spawn tab only while the extension is
-// deployed.
-func TestSpawnInstalled(t *testing.T) {
-	f := newFixture(t)
-	g, _ := f.p.Detail(GlobalKey)
-	if g.Spawn != nil {
-		t.Fatalf("no extension, global spawn tab: %+v", g.Spawn)
-	}
-	// Only a deployed branch (active/) counts.
-	base := filepath.Join(f.fp.UserDir, "runtime", SpawnExtension, "x86_64", "1")
-	os.MkdirAll(base, 0o755)
-	if g, _ = f.p.Detail(GlobalKey); g.Spawn != nil {
-		t.Error("branch without active/ counts as installed")
-	}
-	f.deploySpawn(t)
-	if g, _ = f.p.Detail(GlobalKey); g.Spawn == nil {
-		t.Error("deployed extension not seen")
 	}
 }
 
