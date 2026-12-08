@@ -50,8 +50,8 @@ hidden-devices=vnd:0123+dev:0001;
 [Policy subsystem]
 key=a;b;
 
-[Extension org.flatpark.Spawn]
-directory=lib/spawn
+[Extension org.example.Ext]
+directory=lib/ext
 version=1
 `
 

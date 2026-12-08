@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/flatpark-spawn/spawnconf"
-
 	"github.com/flatpark/parkland/internal/flatpaktest"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/perms"
@@ -123,6 +121,8 @@ func TestPreviewGlobal(t *testing.T) {
 	if a := impactOf(pv.Affected, "org.example.Plain"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-network"}) {
 		t.Errorf("network: %+v", pv.Affected)
 	}
+	// no-spawn only for an app flatpark-spawn is switched on for.
+	f.switchOn(t, "user/org.example.Spawned", "")
 	pv, err = f.p.PreviewGlobal(Edit{Op: "layer", Entry: "session-bus", Name: FlatpakTalkName, Value: "deny"})
 	if err != nil {
 		t.Fatal(err)
@@ -494,32 +494,48 @@ func TestResetSelfKeepsGlobalDenied(t *testing.T) {
 	}
 }
 
+// A global override that takes the talk-name away from an app whose
+// manifest gives it (the switch then writes none of its own, which would
+// win over the global override): the switch stays on, the row and the
+// panel say the global settings block it.
 func TestSpawnReasonGlobalDenied(t *testing.T) {
 	f := globalFixture(t)
-	os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755)
-	os.WriteFile(f.spawn.Config, []byte("default: explicit\napps:\n  org.example.Spawned:\n    level: listed\n"), 0o644)
-	r := rowOf(f.p.List(), "org.example.Spawned")
-	if slices.Contains(r.Warnings, "spawn-talk-name") || r.SpawnTalkReason != "" {
+	const id = "org.example.Spawned"
+	f.switchOn(t, "user/"+id, "listed")
+	r := rowOf(f.p.List(), id)
+	if !r.Spawn || !r.SpawnActive || slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "" {
 		t.Fatalf("before: %+v", r)
 	}
 	f.fp.Override(t, false, "", nil, "--no-talk-name="+FlatpakTalkName)
-	r = rowOf(f.p.List(), "org.example.Spawned")
-	if !slices.Contains(r.Warnings, "spawn-talk-name") || r.SpawnTalkReason != "global-denied-talk" || !r.GlobalDenied {
+	r = rowOf(f.p.List(), id)
+	if !r.Spawn || r.SpawnActive || !slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "global-denied-talk" || !r.GlobalDenied {
 		t.Errorf("row %+v", r)
 	}
-	d, err := f.p.Detail("org.example.Spawned")
+	d, err := f.p.Detail(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.Spawn.Mismatch || d.Spawn.MismatchReason != "global-denied-talk" || !reflect.DeepEqual(d.GlobalHints, []string{"no-spawn"}) {
-		t.Errorf("panel mismatch %v reason %q hints %v", d.Spawn.Mismatch, d.Spawn.MismatchReason, d.GlobalHints)
+	if !d.Spawn.On || d.Spawn.Blocked != "global" || !reflect.DeepEqual(d.GlobalHints, []string{"no-spawn"}) {
+		t.Errorf("panel on %v blocked %q hints %v", d.Spawn.On, d.Spawn.Blocked, d.GlobalHints)
 	}
 	// The app's own override taking it away is not the global's doing.
 	os.Remove(f.globalPath())
-	f.fp.Override(t, false, "org.example.Spawned", nil, "--no-talk-name="+FlatpakTalkName)
-	r = rowOf(f.p.List(), "org.example.Spawned")
-	if !slices.Contains(r.Warnings, "spawn-talk-name") || r.SpawnTalkReason != "" {
+	over := f.fp.OverridePath(id, false)
+	cur, _ := os.ReadFile(over)
+	f.fp.Override(t, false, id, cur, "--no-talk-name="+FlatpakTalkName)
+	r = rowOf(f.p.List(), id)
+	if !r.Spawn || !slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "" {
 		t.Errorf("own override: %+v", r)
+	}
+	if d, _ = f.p.Detail(id); d.Spawn.Blocked != "user" {
+		t.Errorf("own override: blocked %q", d.Spawn.Blocked)
+	}
+	// Plain's manifest has no talk-name: the switch writes it into Plain's
+	// own override, which a global deny does not reach.
+	f.switchOn(t, "user/org.example.Plain", "")
+	f.fp.Override(t, false, "", nil, "--no-talk-name="+FlatpakTalkName)
+	if d, _ = f.p.Detail("org.example.Plain"); d.Spawn.Blocked != "" || !d.App.SpawnActive {
+		t.Errorf("plain under a global deny: %+v", d.Spawn)
 	}
 }
 
@@ -546,9 +562,8 @@ func BenchmarkGlobal300(b *testing.B) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	spawn := spawnconf.Paths{Config: filepath.Join(fp.Root, "spawn", "config.yaml"), State: filepath.Join(fp.Root, "spawn-state")}
 	p := New(Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Spawn: &spawn, Languages: []string{"C"}})
+		FlatpakVersion: "1.18.6", SpawnRoot: filepath.Join(fp.Root, "spawn-root"), Languages: []string{"C"}})
 	if n := len(p.List()); n < 300 {
 		b.Fatalf("%d rows", n)
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/flatpark/flatpark-spawn/deploy"
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
 	"github.com/flatpark/parkland/internal/appinfo"
@@ -15,21 +16,24 @@ import (
 	"github.com/flatpark/parkland/internal/perms"
 )
 
-// The flatpark-spawn panel: what spawnconf reads from config.yaml and the
-// host side's status file. Changes go through spawnconf.Edit (spawnedit.go).
+// The flatpark-spawn panel: the switch (spawnswitch.go), what spawnconf
+// reads from config.yaml and the host side's status file. Changes go
+// through SetSpawn (spawnedit.go).
 
 // FlatpakTalkName is the permission flatpark-spawn needs.
-const FlatpakTalkName = "org.freedesktop.Flatpak"
+const FlatpakTalkName = deploy.TalkName
 
 type spawnState struct {
 	cfg    spawnconf.Config
 	exists bool
 	stamp  string // spawnconf.Stamp of what was read, for Edit's Expect
 	err    error
+	// problems: deploy.Check's, by app (the list fills it in).
+	problems map[string][]deploy.Problem
 }
 
 func (p *Parkland) loadSpawn() spawnState {
-	c, exists, stamp, err := spawnconf.LoadStamp(p.spawn.Config, p.env.Home)
+	c, exists, stamp, err := spawnconf.LoadStamp(p.spawnPaths().Config, p.env.Home)
 	return spawnState{cfg: c, exists: exists, stamp: stamp, err: err}
 }
 
@@ -57,16 +61,6 @@ func hasTalkName(c *perms.Context) bool {
 	return false
 }
 
-// talkMismatch: level off with the permission (the app can still reach the
-// host itself), or a level set for the app without the permission
-// (flatpark-spawn then does nothing at all).
-func talkMismatch(eff spawnconf.Effective, talk bool) bool {
-	if eff.Level == spawnconf.Off {
-		return talk
-	}
-	return !talk && eff.Configured
-}
-
 // SpawnName is one name of a list, with what the host found for it.
 type SpawnName struct {
 	Name string `json:"name"`
@@ -79,36 +73,27 @@ type SpawnName struct {
 	Path   string `json:"path,omitempty"`
 }
 
-// LevelInfo is one level with its two fixed lines.
+// LevelInfo is one level with what it exposes of the host. Off is not
+// one: the switch is the off (flatpark-spawn README, Levels).
 type LevelInfo struct {
-	ID        string `json:"id"`
-	Host      Text   `json:"host"`      // what the app's normal operation runs on the host
-	Malicious Text   `json:"malicious"` // what malicious code in the app can do
+	ID      string `json:"id"`
+	Exposes Text   `json:"exposes"`
 }
 
-// Levels are flatpark-spawn's levels, with the two lines its README gives
-// each (flatpark-spawn README, Levels).
+// Levels are the levels to pick from while an app is switched on, each
+// with what it exposes (flatpark-spawn README, Levels: on at full the
+// app works as if installed on the host; the others are a smaller,
+// configurable reach). What the app's code can do is the same at every
+// level, said once by the switch: run any command on the host as you.
 var Levels = []LevelInfo{
-	{"off",
-		Text{"Nothing: flatpark-spawn sets nothing up and refuses every request.",
-			"无: flatpark-spawn 不做任何设置, 并拒绝所有请求。"},
-		Text{"Run any command on the host as you, as long as the app still has the permission. For a real off, also take the permission away.",
-			"只要应用仍持有权限, 即可以你的身份在宿主上执行任意命令。彻底关闭需同时收回权限。"}},
-	{"explicit",
-		Text{"Only what is asked for explicitly: flatpark-spawn CMD, host-spawn, a terminal's host shell, and shims.",
-			"仅显式调用: flatpark-spawn CMD、host-spawn、终端的宿主 shell 及 shim。"},
-		Text{"Run any command on the host as you.", "以你的身份在宿主上执行任意命令。"}},
-	{"listed",
-		Text{"The above, and the commands listed under forward.", "上述调用, 以及 forward 中列出的命令。"},
-		Text{"Run any command on the host as you.", "以你的身份在宿主上执行任意命令。"}},
-	{"fallback",
-		Text{"What the sandbox lacks (git, node, gh), and what forward lists; the sandbox's own sh, cat, python3 stay in the sandbox.",
-			"沙箱中缺少的命令 (git、node、gh) 及 forward 中列出的命令; 沙箱自带的 sh、cat、python3 仍在沙箱执行。"},
-		Text{"Run any command on the host as you.", "以你的身份在宿主上执行任意命令。"}},
-	{"full",
-		Text{"Everything the host has, the host's copy first, also for names the sandbox has too.",
-			"宿主上的所有命令, 优先使用宿主版本, 沙箱中同名的命令也不例外。"},
-		Text{"Run any command on the host as you.", "以你的身份在宿主上执行任意命令。"}},
+	{"explicit", Text{"Only what is asked for explicitly: flatpark-spawn CMD, host-spawn, a terminal's host shell, and the shims you list.",
+		"仅显式调用: flatpark-spawn CMD、host-spawn、终端的宿主 shell, 以及你列出的 shim。"}},
+	{"listed", Text{"The above, and the commands listed under forward.",
+		"上述调用, 以及 forward 中列出的命令。"}},
+	{"fallback", Text{"The sandbox first, the host for what it lacks (git, node, gh), also for programs that look commands up themselves (automatic shims at the end of PATH).",
+		"沙箱优先, 沙箱缺少的命令 (git、node、gh) 到宿主执行; 自己查找命令的程序也一样 (自动 shim 位于 PATH 末尾)。"}},
+	{"full", Text{"As if installed on the host: the host's commands first, also for names the sandbox has (where the preload library sees the exec; automatic shims at the end of PATH for what the sandbox lacks), and your home directory and /tmp (--filesystem=home and /tmp).",
+		"像装在宿主上一样: 优先使用宿主的命令, 沙箱中同名的也不例外 (经 preload 判定; 沙箱缺少的命令另有位于 PATH 末尾的自动 shim), 并能访问你的主目录与 /tmp (--filesystem=home 与 /tmp)。"}},
 }
 
 // SpawnStatus is the host agent's status file, as far as the panel uses it.
@@ -119,6 +104,25 @@ type SpawnStatus struct {
 	Updated     string `json:"updated,omitempty"`
 	Level       string `json:"level,omitempty"`
 	ConfigError string `json:"config_error,omitempty"`
+}
+
+// SpawnApp is an app switched on (the global page's list).
+type SpawnApp struct {
+	ID string `json:"id"`
+	// Key is the app's row ("" when it is not installed).
+	Key     string `json:"key,omitempty"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Level   string `json:"level"`
+}
+
+// SpawnProblem is one leftover deploy.Check found: Kind is
+// deploy.Problem*, payload-missing, uninstalled, outdated, no-policy.
+type SpawnProblem struct {
+	App  string `json:"app"`
+	Key  string `json:"key,omitempty"`
+	Kind string `json:"kind"`
+	Msg  string `json:"msg"`
 }
 
 // SpawnPanel is an app's flatpark-spawn panel (or, without App, the
@@ -143,6 +147,34 @@ type SpawnPanel struct {
 	// (flatpark::spawn::*), nil none.
 	Suggested *appinfo.SpawnHint `json:"suggested,omitempty"`
 
+	// The switch: On, with the payload Version the override names.
+	// Carried is the payload this Parkland carries ("" none; CarriedError
+	// why). Self: Parkland's own page, which has no switch.
+	On           bool   `json:"on"`
+	Version      string `json:"version,omitempty"`
+	Carried      string `json:"carried,omitempty"`
+	CarriedError string `json:"carried_error,omitempty"`
+	Self         bool   `json:"self,omitempty"`
+	// Newest is the payload switching on would use: the carried one or a
+	// newer one deployed ("" none: the switch cannot be turned on).
+	// Leftovers deploy.Check found for the app: PayloadMissing (every
+	// process prints an ld.so error line; repair deploys it again),
+	// Outdated (Newest is newer than Version: upgrade), NoPolicy.
+	PayloadMissing bool   `json:"payload_missing,omitempty"`
+	Outdated       bool   `json:"outdated,omitempty"`
+	Newest         string `json:"newest,omitempty"`
+	NoPolicy       bool   `json:"no_policy,omitempty"`
+	// Blocked: switched on, but the talk-name is not in effect: "global"
+	// (the user global override takes it away), "user" (the app's own
+	// override says otherwise; the switch leaves a user's entry alone).
+	Blocked string `json:"blocked,omitempty"`
+	// TalkAdded: the switch wrote the talk-name (the manifest does not
+	// have it). FS: what level full added (home, /tmp).
+	TalkAdded bool     `json:"talk_added,omitempty"`
+	FS        []string `json:"fs,omitempty"`
+	// AutoShims: the automatic shims made for the app (-1: none yet).
+	AutoShims int `json:"auto_shims"`
+
 	Level string `json:"level"`
 	// Source: "apps.<id>" or "default". Own: the file has an apps.<id> for
 	// the app (its level or lists), which "follow the global settings"
@@ -153,28 +185,24 @@ type SpawnPanel struct {
 	Levels  []LevelInfo `json:"levels"`
 
 	Forward []SpawnName `json:"forward"`
-	// ForwardUnused: the level does not use forward (explicit, off).
+	// ForwardUnused: the level does not use forward (explicit).
 	ForwardUnused bool        `json:"forward_unused,omitempty"`
 	Local         []SpawnName `json:"local"`
 	Shims         []SpawnName `json:"shims"`
 
-	// TalkName: the app has --talk-name=org.freedesktop.Flatpak (or the
-	// whole session bus). Mismatch: see talkMismatch; Active: requests
-	// reach the host side at all.
-	TalkName bool `json:"talk_name"`
-	Mismatch bool `json:"mismatch"`
-	// MismatchReason: global-denied-talk when the talk-name is missing
-	// because the user global override takes it away ("" otherwise).
-	MismatchReason string      `json:"mismatch_reason,omitempty"`
-	Active         bool        `json:"active"`
-	Status         SpawnStatus `json:"status"`
+	Status SpawnStatus `json:"status"`
 
-	// Global settings (the global page, only while the extension
-	// runtime/org.flatpark.Spawn is deployed in some installation).
-	UseLoginShellPath bool     `json:"use_login_shell_path,omitempty"`
-	IncludePath       []string `json:"include_path,omitempty"`
-	ExcludePath       []string `json:"exclude_path,omitempty"`
-	Apps              []string `json:"apps,omitempty"`
+	// The global page: the lists and paths of config.yaml, the apps with
+	// a section in it (Apps), ROOT, the payloads deployed below it, the
+	// apps switched on and what is left over.
+	UseLoginShellPath bool           `json:"use_login_shell_path,omitempty"`
+	IncludePath       []string       `json:"include_path,omitempty"`
+	ExcludePath       []string       `json:"exclude_path,omitempty"`
+	Apps              []string       `json:"apps,omitempty"`
+	Root              string         `json:"root,omitempty"`
+	Deployed          []string       `json:"deployed,omitempty"`
+	Enabled           []SpawnApp     `json:"enabled,omitempty"`
+	Leftovers         []SpawnProblem `json:"leftovers,omitempty"`
 }
 
 func (s spawnState) fill(p *SpawnPanel) {
@@ -200,9 +228,22 @@ func (s spawnState) fill(p *SpawnPanel) {
 	p.Stamp = s.stamp
 }
 
+func (p *Parkland) fillCarried(panel *SpawnPanel) {
+	panel.Carried = p.Carried()
+	panel.Newest = p.newestPayload()
+	if p.payloadErr != nil {
+		panel.CarriedError = p.payloadErr.Error()
+	}
+}
+
 func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *SpawnPanel {
-	panel := &SpawnPanel{App: a.ID, ConfigPath: p.spawn.Config}
+	paths := p.spawnPaths()
+	panel := &SpawnPanel{App: a.ID, ConfigPath: paths.Config, AutoShims: -1}
 	s.fill(panel)
+	p.fillCarried(panel)
+	panel.Self = a.ID == SelfID
+	sw := p.switchState(a.ID)
+	panel.On, panel.Version, panel.TalkAdded, panel.FS = sw.On, sw.Version, sw.Talk, sw.FS
 	eff := spawnconf.Resolve(s.cfg, a.ID)
 	app, own := s.cfg.Apps[a.ID]
 	panel.Own = own
@@ -211,14 +252,26 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 	if eff.Configured && app.Level != "" {
 		panel.Source = "apps." + a.ID
 	}
-	panel.TalkName = hasTalkName(st.Effective())
-	panel.Mismatch = talkMismatch(eff, panel.TalkName)
-	if panel.Mismatch {
-		panel.MismatchReason = spawnTalkReason(st, panel.TalkName)
+	if sw.On {
+		for _, pr := range p.spawnProblems()[a.ID] {
+			switch pr.Kind {
+			case deploy.ProblemPayloadMissing:
+				panel.PayloadMissing = true
+			case deploy.ProblemNoPolicy:
+				panel.NoPolicy = true
+			}
+		}
+		panel.Outdated = panel.Newest != "" && deploy.CompareVersions(panel.Newest, sw.Version) > 0
+		if !hasTalkName(st.Effective()) {
+			panel.Blocked = "user"
+			if spawnTalkReason(st, false) == "global-denied-talk" {
+				panel.Blocked = "global"
+			}
+		}
+		panel.AutoShims = p.autoShims(a.ID, sw.Version)
 	}
-	panel.Active = panel.TalkName && eff.Level != spawnconf.Off
 
-	status, err := p.spawn.ReadStatus(a.ID)
+	status, err := paths.ReadStatus(a.ID)
 	switch {
 	case err == nil:
 		panel.Status = SpawnStatus{Exists: true, Version: status.Version, Updated: status.Updated,
@@ -240,6 +293,7 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 			}
 		}
 	}
+	panel.Forward = []SpawnName{}
 	for _, f := range app.Forward {
 		n := SpawnName{Name: f}
 		lookup(status.Forward, &n)
@@ -249,6 +303,18 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 	panel.Shims = merged(s.cfg.Shims, app.Shims, eff.Shims, func(n *SpawnName) { lookup(status.Shims, n) })
 	panel.Local = merged(s.cfg.Local, app.Local, eff.Local, nil)
 	return panel
+}
+
+// newestPayload is the newest payload an app could move up to: the
+// carried one or the newest deployed ("" none).
+func (p *Parkland) newestPayload() string {
+	n := p.Carried()
+	if vs, err := p.spawnDeploy().Versions(); err == nil && len(vs) > 0 {
+		if latest := vs[len(vs)-1]; n == "" || deploy.CompareVersions(latest, n) > 0 {
+			n = latest
+		}
+	}
+	return n
 }
 
 // merged lists an effective list with each name's origin, then the app's
@@ -272,8 +338,10 @@ func merged(global, own, eff []string, look func(*SpawnName)) []SpawnName {
 
 func (p *Parkland) spawnGlobal() *SpawnPanel {
 	s := p.loadSpawn()
-	panel := &SpawnPanel{ConfigPath: p.spawn.Config}
+	d := p.spawnDeploy()
+	panel := &SpawnPanel{ConfigPath: d.Paths().Config, Root: d.Root, AutoShims: -1}
 	s.fill(panel)
+	p.fillCarried(panel)
 	panel.Level = string(s.cfg.Default)
 	panel.Source = "default"
 	panel.UseLoginShellPath = s.cfg.UseLoginShellPath
@@ -285,22 +353,25 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 		panel.Apps = append(panel.Apps, id)
 	}
 	slices.Sort(panel.Apps)
-	return panel
-}
-
-// spawnInstalled: some installation has the extension deployed
-// (runtime/org.flatpark.Spawn/<arch>/<branch>/active), as installing an app
-// that declares it pulls it in.
-func (p *Parkland) spawnInstalled() bool {
-	for _, in := range p.Installations() {
-		m, _ := filepath.Glob(filepath.Join(in.Path, "runtime", SpawnExtension, "*", "*", "active"))
-		for _, d := range m {
-			if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-				return true
-			}
+	panel.Deployed, _ = d.Versions()
+	keyOf := func(id string) (string, string) {
+		if a, err := p.find(id); err == nil {
+			return rowKey(a), a.Name
 		}
+		return "", id
 	}
-	return false
+	enabled, _ := d.Enabled()
+	for _, a := range enabled {
+		key, name := keyOf(a.App)
+		panel.Enabled = append(panel.Enabled, SpawnApp{ID: a.App, Key: key, Name: name, Version: a.Version,
+			Level: string(spawnconf.Resolve(s.cfg, a.App).Level)})
+	}
+	probs, _ := d.Check()
+	for _, pr := range probs {
+		key, _ := keyOf(pr.App)
+		panel.Leftovers = append(panel.Leftovers, SpawnProblem{App: pr.App, Key: key, Kind: pr.Kind, Msg: pr.Msg})
+	}
+	return panel
 }
 
 // RouteQuery asks where a command line would go. SandboxHas and HostHas
@@ -361,7 +432,7 @@ func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
 			eff = spawnconf.Resolve(c, a.ID)
 		}
 	}
-	status, _ := p.spawn.ReadStatus(a.ID)
+	status, _ := p.spawnPaths().ReadStatus(a.ID)
 	bin := filepath.Join(a.DeployDir, "files", "bin")
 	sandboxHas := func(name string) bool {
 		switch q.SandboxHas {

@@ -69,7 +69,7 @@ func sandboxed(t *testing.T, f *fixture, info string, code int) (*Parkland, *[][
 	var ran [][]string
 	p := New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
-		FlatpakVersion: "1.18.6", Portals: f.store, Spawn: &f.spawn, Languages: []string{"C"}, SelfInfo: path,
+		FlatpakVersion: "1.18.6", Portals: f.store, SpawnRoot: f.spawn.Root, Languages: []string{"C"}, SelfInfo: path,
 		Run: func(ctx context.Context, argv []string) (string, int, error) {
 			ran = append(ran, argv)
 			return "Uninstalling…\n", code, nil

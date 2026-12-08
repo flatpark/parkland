@@ -18,6 +18,7 @@ import (
 	"github.com/flatpark/parkland/internal/core"
 	"github.com/flatpark/parkland/internal/flatpaktest"
 	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/spawnpayload"
 )
 
 var cjk = regexp.MustCompile(`[\p{Han}]`)
@@ -157,9 +158,9 @@ func TestServiceFlow(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Spawn: &sp})
+		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0")})
 	s := NewService(p, "test", "org.example.Icon")
 	s.ConfigDir = filepath.Join(fp.Root, "cfg")
 
@@ -209,30 +210,50 @@ func TestServiceFlow(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The flatpark-spawn settings on the global page (there only with the
-	// extension deployed), and the codes the page words its messages by.
-	if g, _ := s.Detail("global"); g.Spawn != nil {
-		t.Errorf("global spawn tab without the extension: %+v", g.Spawn)
+	// The flatpark-spawn switch on an app's page: on, then off again.
+	d, _ = s.Detail(d.Key)
+	if d.Spawn == nil || d.Spawn.On || d.Spawn.Carried != "0.4.0" {
+		t.Fatalf("spawn panel: %+v", d.Spawn)
 	}
-	if err := os.MkdirAll(filepath.Join(fp.UserDir, "runtime", core.SpawnExtension, "x86_64", "1", "active"), 0o755); err != nil {
-		t.Fatal(err)
+	if pv, err := s.PreviewSpawn(d.Key, core.SpawnEdit{Op: "on"}); err != nil || !pv.Talk || pv.Level != "fallback" {
+		t.Errorf("preview on: %+v %v", pv, err)
 	}
+	sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "on", Stamp: d.Spawn.Stamp, Revision: d.Revision})
+	if sr.Error != "" || !sr.Effect.SwitchedOn || !sr.Detail.Spawn.On || sr.Detail.Spawn.Version != "0.4.0" {
+		t.Fatalf("on: %+v", sr)
+	}
+	if sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "off", Stamp: d.Spawn.Stamp, Revision: d.Revision}); sr.Code != "conflict" {
+		t.Errorf("stale off: %+v", sr)
+	}
+	d = sr.Detail
+	if sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "off", Stamp: d.Spawn.Stamp, Revision: d.Revision}); sr.Error != "" || sr.Detail.Spawn.On || sr.Detail.HasOverride {
+		t.Errorf("off: %+v", sr)
+	}
+
+	// The flatpark-spawn settings on the global page (always there), and
+	// the codes the page words its messages by.
 	g, _ := s.Detail("global")
-	sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "listed", Stamp: g.Spawn.Stamp})
+	if g.Spawn == nil || g.Spawn.Root != sp.Root {
+		t.Fatalf("global spawn tab: %+v", g.Spawn)
+	}
+	sr = s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "listed", Stamp: g.Spawn.Stamp})
 	if sr.Error != "" || sr.Effect == nil || !sr.Effect.Global || sr.Detail.Spawn.Default != "listed" {
 		t.Errorf("default: %+v", sr)
 	}
 	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "full", Stamp: g.Spawn.Stamp}); sr.Code != "conflict" || sr.Detail == nil {
 		t.Errorf("stale: %+v", sr)
 	}
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: sr.Detail.Spawn.Stamp}); sr.Error == "" {
+		t.Errorf("default off: %+v", sr)
+	}
 	os.WriteFile(sp.Config, []byte("default: !!str full\n"), 0o644)
 	g, _ = s.Detail("global")
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: g.Spawn.Stamp}); sr.Code != "layout" {
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "explicit", Stamp: g.Spawn.Stamp}); sr.Code != "layout" {
 		t.Errorf("layout: %+v", sr)
 	}
 	os.WriteFile(sp.Config, []byte("default: [\n"), 0o644)
 	g, _ = s.Detail("global")
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: g.Spawn.Stamp}); sr.Code != "invalid" || g.Spawn.Editable {
+	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "explicit", Stamp: g.Spawn.Stamp}); sr.Code != "invalid" || g.Spawn.Editable {
 		t.Errorf("invalid: %+v", sr)
 	}
 }
@@ -248,9 +269,9 @@ func TestServiceGlobalDeny(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Spawn: &sp})
+		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0")})
 	s := NewService(p, "test", "")
 	g, _ := s.Detail(core.GlobalKey)
 	e := core.Edit{Op: "layer", Entry: "socket:x11", Value: "deny", Revision: g.Revision}
@@ -302,9 +323,9 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 	os.WriteFile(filepath.Join(data, "config", "x"), []byte("hello"), 0o644)
 	os.MkdirAll(filepath.Join(fp.Home, ".var", "app", "org.example.Gone"), 0o755)
 	var ran [][]string
-	sp := spawnconf.Paths{Config: filepath.Join(fp.Root, "c.yaml"), State: filepath.Join(fp.Root, "st")}
+	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Spawn: &sp,
+		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0"),
 		Run: func(_ context.Context, argv []string) (string, int, error) {
 			ran = append(ran, argv)
 			return "done\n", 0, nil

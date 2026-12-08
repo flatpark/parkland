@@ -68,7 +68,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates git make gcc libc6-dev pkg-config \
+            ca-certificates git make gcc libc6-dev pkg-config curl \
             libgtk-4-dev libwebkitgtk-6.0-dev
 
       - uses: actions/checkout@v5
@@ -97,6 +97,8 @@ jobs:
           v=${VERSION:-$(git describe --tags --always --dirty)}
           echo "VERSION=${v#v}" >> "$GITHUB_ENV"
 
+      # make gui-host first fetches the flatpark-spawn payload the window
+      # carries (internal/spawnpayload/pin.mk: version and sha256) with curl.
       - name: Build
         run: make gui-host VERSION="$VERSION"
 

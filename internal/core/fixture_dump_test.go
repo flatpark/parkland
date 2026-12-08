@@ -35,9 +35,9 @@ func TestFixtureDumps(t *testing.T) {
 <release version="1.3.0" timestamp="1796169600"><description><p>Network printers.</p><p xml:lang="zh_CN">支持网络打印机。</p></description></release>
 <release version="1.2.0" timestamp="1795651200"/></releases>
 <bundle type="flatpak">app/`+optID+`/x86_64/stable</bundle></component></components>`), 0o644)
-	f.deploySpawn(t) // the global page's flatpark-spawn tab
 	os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755)
 	os.WriteFile(f.spawn.Config, []byte("# my settings\ndefault: explicit\nshims: [nvim, rg]\nlocal: [python3]\napps:\n  org.example.Spawned:\n    level: listed\n    forward: [git]\n"), 0o644)
+	f.switchOn(t, "user/org.example.Spawned", "") // the app page's switch, on
 	// One suggestion on (speech, in the user override), one half on.
 	f.fp.Override(t, false, optID, nil, "--socket=pulseaudio")
 	f.p.Rescan()

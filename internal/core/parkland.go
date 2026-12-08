@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/flatpark/flatpark-spawn/deploy"
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 	"github.com/flatpark/rpak/patches"
 
@@ -26,10 +28,8 @@ import (
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/keyfile"
 	"github.com/flatpark/parkland/internal/perms"
+	"github.com/flatpark/parkland/internal/spawnpayload"
 )
-
-// SpawnExtension is the extension point of flatpark-spawn.
-const SpawnExtension = "org.flatpark.Spawn"
 
 // GlobalKey names the global override page.
 const GlobalKey = "global"
@@ -50,8 +50,12 @@ type Options struct {
 	// (PortalError says why).
 	Portals     PortalStore
 	PortalError error
-	// Spawn locates flatpark-spawn's config.yaml and status files.
-	Spawn *spawnconf.Paths
+	// SpawnRoot is flatpark-spawn's ROOT (payloads, apps/, config.yaml,
+	// status/); "" spawnconf.RootPath. Tests give their own.
+	SpawnRoot string
+	// SpawnPayload is the payload switching on deploys; nil the one this
+	// build carries (spawnpayload.Embedded), if any.
+	SpawnPayload fs.FS
 	// Languages is the lookup order for translated app names.
 	Languages []string
 	// Run runs host commands (uninstall); nil: ExecRunner.
@@ -72,14 +76,17 @@ type Parkland struct {
 	version   string
 	portals   PortalStore
 	portalErr error
-	spawn     spawnconf.Paths
-	langs     []string
-	paths     perms.OverridePaths
-	disk      *diskuse.Runner
-	run       Runner
-	launch    Launcher
-	selfInfo  string
-	ownData   string
+	spawn     *deploy.Deploy // SystemDirs set by Rescan, under mu
+	// payload is what switching on deploys (nil: none; payloadErr why).
+	payload    fs.FS
+	payloadErr error
+	langs      []string
+	paths      perms.OverridePaths
+	disk       *diskuse.Runner
+	run        Runner
+	launch     Launcher
+	selfInfo   string
+	ownData    string
 
 	mu       sync.Mutex
 	apps     []*installs.App           // the listed branch of each (installation, id)
@@ -109,12 +116,16 @@ func New(o Options) *Parkland {
 	if o.FlatpakVersion == "" {
 		o.FlatpakVersion = DetectFlatpakVersion(o.Env)
 	}
-	if o.Spawn == nil {
-		p := spawnconf.HostPaths(o.Env.Getenv)
-		o.Spawn = &p
+	if o.SpawnRoot == "" {
+		o.SpawnRoot = spawnconf.RootPath(o.Env.Getenv)
+	}
+	spawn := &deploy.Deploy{Root: o.SpawnRoot, Home: o.Env.Home, UID: os.Getuid(), UserDir: o.Env.UserDir()}
+	payload, payloadErr := o.SpawnPayload, error(nil)
+	if payload == nil {
+		payload, payloadErr = spawnpayload.Embedded()
 	}
 	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
-		spawn: *o.Spawn, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
+		spawn: spawn, payload: payload, payloadErr: payloadErr, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
 		writeFile: perms.WriteOverride}
 	p.ownData = o.DataDir
 	if p.ownData == "" {
@@ -195,6 +206,12 @@ func (p *Parkland) Rescan() {
 	probs = append(probs, pprobs...)
 	p.mu.Lock()
 	p.apps, p.allApps, p.insts, p.problems, p.remotes, p.patches = apps, all, insts, probs, remotes, pats
+	p.spawn.SystemDirs = nil
+	for _, in := range insts {
+		if !in.IsUser() {
+			p.spawn.SystemDirs = append(p.spawn.SystemDirs, in.Path)
+		}
+	}
 	p.pinCache = nil
 	p.mu.Unlock()
 }
@@ -263,20 +280,22 @@ type AppRow struct {
 	HasOverride bool   `json:"has_override"`
 	// HasParked: entries the user turned off are kept for it (parked.go);
 	// it counts as configured, so the filter still finds the app.
-	HasParked  bool   `json:"has_parked,omitempty"`
+	HasParked bool `json:"has_parked,omitempty"`
+	// Spawn: flatpark-spawn is switched on for the app (its override has
+	// the switch's entries), at SpawnLevel.
 	Spawn      bool   `json:"spawn"`
 	SpawnLevel string `json:"spawn_level,omitempty"`
-	// SpawnActive: the app has the permission and a level above off, so
-	// requests reach the host at all (without the permission flatpark-spawn
-	// does nothing, whatever the level says).
+	// SpawnActive: switched on, with the talk-name in effect and a level
+	// above off, so requests reach the host at all.
 	SpawnActive bool `json:"spawn_active,omitempty"`
 	Running     bool `json:"running"`
 	// Warnings are short codes the list marks with ⚠ (see warning texts
-	// in the GUI): spawn-talk-name, spawn-config, override-error.
+	// in the GUI): spawn-blocked, spawn-payload, spawn-config,
+	// override-error.
 	Warnings []string `json:"warnings,omitempty"`
-	// SpawnTalkReason says why spawn-talk-name's talk-name is missing:
+	// SpawnTalkReason says why spawn-blocked's talk-name is missing:
 	// global-denied-talk (the user global override takes it away), or ""
-	// (the app does not have it).
+	// (the app's own override).
 	SpawnTalkReason string `json:"spawn_talk_reason,omitempty"`
 	// GlobalDenied: the user global override takes something away from
 	// the app (Detail.GlobalDenied says what).
@@ -306,6 +325,7 @@ func (p *Parkland) List() []AppRow {
 	p.mu.Unlock()
 	running, _ := p.runningApps()
 	cfg := p.loadSpawn()
+	cfg.problems = p.spawnProblems()
 	rows := make([]AppRow, 0, len(apps))
 	for _, a := range apps {
 		rows = append(rows, p.row(a, remotes, running, cfg))
@@ -337,17 +357,22 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 	if len(st.Errors()) > 0 {
 		r.Warnings = append(r.Warnings, "override-error")
 	}
-	if a.HasExtension(SpawnExtension) {
+	if p.spawnOn(a.ID) {
 		r.Spawn = true
 		eff := spawnconf.Resolve(cfg.cfg, a.ID)
 		r.SpawnLevel = string(eff.Level)
 		if cfg.err != nil {
 			r.Warnings = append(r.Warnings, "spawn-config")
 		}
+		for _, pr := range cfg.problems[a.ID] {
+			if pr.Kind == deploy.ProblemPayloadMissing {
+				r.Warnings = append(r.Warnings, "spawn-payload")
+			}
+		}
 		talk := hasTalkName(st.Effective())
 		r.SpawnActive = talk && eff.Level != spawnconf.Off
-		if talkMismatch(eff, talk) {
-			r.Warnings = append(r.Warnings, "spawn-talk-name")
+		if !talk {
+			r.Warnings = append(r.Warnings, "spawn-blocked")
 			r.SpawnTalkReason = spawnTalkReason(st, talk)
 		}
 	}

@@ -391,6 +391,9 @@ h2.part + .secnav { margin-top: 6px; }
 .switch.partial span { background: color-mix(in srgb, var(--on) 45%, transparent); }
 .switch.partial span::after { transform: translateX(9px); }
 .badge.sug { background: var(--sys-soft); color: var(--sys); }
+/* The flatpark-spawn switch: the switch, what it does, the risk. */
+.spawnsw { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+.spawnsw .note { margin-top: 2px; }
 .suggest { margin-top: 10px; padding: 8px 12px; border: 1px dashed var(--sys); border-radius: 10px; font-size: 12.5px; }
 
 /* About */

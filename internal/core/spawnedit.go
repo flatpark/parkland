@@ -3,37 +3,49 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/flatpark/flatpark-spawn/deploy"
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
 	"github.com/flatpark/parkland/internal/installs"
-	"github.com/flatpark/parkland/internal/perms"
 )
 
-// Changes of the flatpark-spawn panel: config.yaml is written by
-// spawnconf.Edit (comments and layout kept, the stamp of what the page read
-// checked against the disk), and an app's org.freedesktop.Flatpak talk-name
-// follows the result in the same call, by flatpark-spawn set's rule
-// (cmd/flatpark-spawn/set.go, syncPermission):
-//
-//   - the app ends up at off: the talk-name is taken away (=none in the
-//     user override, what flatpak override --no-talk-name writes);
-//   - the app ends up with an apps.<id> of its own at another level: it is
-//     granted (=talk);
-//   - the app only follows default: its permission is left as it is.
-//
-// The permission is only synchronised by changes of the level (setting or
-// clearing it, following the global settings) and by "fix"; a change of a
-// list leaves it alone.
+// Changes of the flatpark-spawn panel. The switch is the app's override
+// (spawnswitch.go); the level and the lists are config.yaml, written by
+// spawnconf.Edit (comments and layout kept, the stamp of what the page
+// read checked against the disk). After every change the apps it
+// concerns are synced (deploy.Sync: their policy and shims), and their
+// entries written again when the level moved into or out of full (full
+// has the host's files).
 
 // SpawnEdit is one change of the panel. Op is one of
 //
-//	level         Level for the app (or default:, on the global page)
+// on an app's page:
+//
+//	on            switch on (Level: the level to run at; "" keeps the
+//	              effective one, or the packager's or fallback when that
+//	              is off)
+//	off           switch off: the switch's entries and ROOT/apps/<id> go,
+//	              config.yaml keeps the app's settings
+//	level         Level for the app
 //	clear-level   drop the app's own level (it inherits default:)
 //	add, remove   Name in List (forward, local, shims); removing a name the
 //	              app inherits writes -name, adding one back drops it
 //	follow-global delete apps.<id>: the app follows the global settings
-//	fix           only bring the talk-name in line with the level
+//	upgrade       move the app to the newest payload (the carried one)
+//	repair        deploy the payload again and point the app at it (its
+//	              payload is gone)
+//
+// on the global page:
+//
+//	level         default: (picking it for apps switched on)
+//	add, remove   Name in the global List (local, shims)
+//	off-all       switch every app off
+//	gc            remove what nothing uses below ROOT (spawnTidy)
+//	repair        Name: the app id of a leftover (deploy.Check): an app no
+//	              longer installed loses the entries, the others are
+//	              repaired as on their page
 //
 // Stamp is SpawnPanel.Stamp and Revision Detail.Revision of the page the
 // change was made on.
@@ -47,7 +59,7 @@ type SpawnEdit struct {
 }
 
 // SpawnEffect is when a change takes effect (spawnconf.Effect, for the
-// page to put into words) and what happened to the permission.
+// page to put into words) and what happened to the switch.
 type SpawnEffect struct {
 	// Changed: config.yaml was changed (false: the change was there
 	// already).
@@ -57,42 +69,28 @@ type SpawnEffect struct {
 	Wider        bool `json:"wider,omitempty"`
 	Narrower     bool `json:"narrower,omitempty"`
 	Restart      bool `json:"restart,omitempty"`
-	SwitchedOn   bool `json:"switched_on,omitempty"`
-	SwitchedOff  bool `json:"switched_off,omitempty"`
 	ShimsChanged bool `json:"shims_changed,omitempty"`
 	// Global: the change is of the global settings, and the effect is
 	// that on the apps that follow them.
 	Global bool `json:"global,omitempty"`
-	// Permission: "granted" or "revoked" when the talk-name was changed.
-	// StillReaches: revoked, but the app still reaches
-	// org.freedesktop.Flatpak (the whole session bus, a wildcard name).
-	Permission   string `json:"permission,omitempty"`
-	StillReaches bool   `json:"still_reaches,omitempty"`
+	// SwitchedOn, SwitchedOff: the switch (restart the app). Rewrote: the
+	// app's override entries were written again (another payload, the
+	// host's files of full): a restart.
+	SwitchedOn  bool `json:"switched_on,omitempty"`
+	SwitchedOff bool `json:"switched_off,omitempty"`
+	Rewrote     bool `json:"rewrote,omitempty"`
+	// Level the app runs at now (on), Version the payload.
+	Level   string `json:"level,omitempty"`
+	Version string `json:"version,omitempty"`
+	// Apps: how many apps were synced or switched off (global page);
+	// Removed: what gc removed; Errors: apps a step failed for.
+	Apps    int      `json:"apps,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	Errors  []string `json:"errors,omitempty"`
 }
 
-// PermissionError is the second step failing: config.yaml was changed, the
-// talk-name was not.
-type PermissionError struct {
-	Grant bool
-	Err   error
-}
-
-func (e *PermissionError) Error() string {
-	what := "taken away"
-	if e.Grant {
-		what = "granted"
-	}
-	return fmt.Sprintf("config.yaml was changed, but the permission %s could not be %s: %v", FlatpakTalkName, what, e.Err)
-}
-func (e *PermissionError) Unwrap() error { return e.Err }
-
-// writeOverride writes a user override; a variable so that tests can make
-// the second step fail.
-var writeOverride = defaultWriteOverride
-
-var defaultWriteOverride = perms.WriteOverride
-
-// spawnOps turns a change into spawnconf operations (none for fix).
+// spawnOps turns a change of config.yaml into spawnconf operations (none
+// for the other changes).
 func spawnOps(app string, e SpawnEdit) ([]spawnconf.Op, error) {
 	switch e.Op {
 	case "level":
@@ -100,8 +98,14 @@ func spawnOps(app string, e SpawnEdit) ([]spawnconf.Op, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown level %q", e.Level)
 		}
+		if l == spawnconf.Off {
+			return nil, errors.New("off is the switch, not a level")
+		}
 		return []spawnconf.Op{spawnconf.SetLevel(app, l)}, nil
 	case "clear-level":
+		if app == "" {
+			return nil, errors.New("default: cannot be cleared")
+		}
 		return []spawnconf.Op{spawnconf.ClearLevel(app)}, nil
 	case "add", "remove":
 		switch e.List {
@@ -118,114 +122,150 @@ func spawnOps(app string, e SpawnEdit) ([]spawnconf.Op, error) {
 			return nil, errors.New("the global settings have no app to delete")
 		}
 		return []spawnconf.Op{spawnconf.DeleteApp(app)}, nil
-	case "fix":
-		if app == "" {
-			return nil, errors.New("nothing to fix on the global page")
+	case "on", "off", "upgrade", "repair":
+		return nil, nil
+	case "off-all", "gc":
+		if app != "" {
+			return nil, fmt.Errorf("%s is a change of the global page", e.Op)
 		}
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown change %q", e.Op)
 }
 
-// syncs: whether a change of this kind brings the permission in line.
-func syncs(e SpawnEdit) bool {
-	switch e.Op {
-	case "level", "clear-level", "follow-global", "fix":
-		return true
-	}
-	return false
-}
-
-// wantTalkName: what the permission should be for the app under c; act
-// false when it is the user's to decide (the app only follows default:).
-func wantTalkName(c spawnconf.Config, id string) (want, act bool) {
-	eff := spawnconf.Resolve(c, id)
-	switch {
-	case eff.Level == spawnconf.Off:
-		return false, true
-	case eff.Configured:
-		return true, true
-	}
-	return false, false
-}
-
-// SpawnPreview is what a change would do, for the page to ask before a
-// change that takes the app out of its sandbox.
+// SpawnPreview is what switching on, or a change of the level, would
+// add to the app's override, for the page to ask first.
 type SpawnPreview struct {
-	// Grants: the change would give the app the talk-name.
-	Grants bool        `json:"grants"`
-	Effect SpawnEffect `json:"effect"`
+	// Level the app would run at.
+	Level string `json:"level"`
+	// Talk: the talk-name org.freedesktop.Flatpak would be added (the
+	// manifest does not have it); FS: the host's files of full that would
+	// be added (host, /tmp).
+	Talk bool     `json:"talk,omitempty"`
+	FS   []string `json:"fs,omitempty"`
+	// Version is the payload it would use.
+	Version string `json:"version,omitempty"`
 }
 
-// PreviewSpawn computes a change without writing anything.
+// onLevel is the level switching on runs the app at: the asked one, else
+// the effective one, else (that is off) the packager's or fallback.
+func onLevel(cfg spawnconf.Config, id, asked string, hint string) (spawnconf.Level, error) {
+	if asked != "" {
+		l, ok := spawnconf.ParseLevel(asked)
+		if !ok || l == spawnconf.Off {
+			return "", fmt.Errorf("unknown level %q", asked)
+		}
+		return l, nil
+	}
+	if eff := spawnconf.Resolve(cfg, id); eff.Level != spawnconf.Off {
+		return eff.Level, nil
+	}
+	if l, ok := spawnconf.ParseLevel(hint); ok && l != spawnconf.Off {
+		return l, nil
+	}
+	return spawnconf.Fallback, nil
+}
+
+// PreviewSpawn says what switching on (op on) or a level (op level) would
+// add to the app's override, writing nothing.
 func (p *Parkland) PreviewSpawn(key string, e SpawnEdit) (SpawnPreview, error) {
-	a, app, err := p.spawnTarget(key)
+	a, err := p.spawnApp(key)
 	if err != nil {
 		return SpawnPreview{}, err
 	}
-	ops, err := spawnOps(app, e)
-	if err != nil {
-		return SpawnPreview{}, err
-	}
-	var after spawnconf.Config
-	var eff SpawnEffect
-	if len(ops) > 0 {
-		res, err := spawnconf.Edit(p.spawn.Config, spawnconf.EditOptions{Home: p.env.Home, Expect: e.Stamp, DryRun: true}, ops...)
-		if err != nil {
+	s := p.loadSpawn()
+	var level spawnconf.Level
+	switch e.Op {
+	case "on":
+		if level, err = onLevel(s.cfg, a.ID, e.Level, p.suggestedLevel(a)); err != nil {
 			return SpawnPreview{}, err
 		}
-		after, eff = res.After, effectOf(res, app)
-	} else {
-		s := p.loadSpawn()
-		if s.err != nil {
-			return SpawnPreview{}, s.err
+	case "level":
+		l, ok := spawnconf.ParseLevel(e.Level)
+		if !ok {
+			return SpawnPreview{}, fmt.Errorf("unknown level %q", e.Level)
 		}
-		after = s.cfg
+		level = l
+	default:
+		return SpawnPreview{Level: string(spawnconf.Resolve(s.cfg, a.ID).Level)}, nil
 	}
-	preview := SpawnPreview{Effect: eff}
-	if a != nil && syncs(e) {
-		if want, act := wantTalkName(after, a.ID); act && want {
-			preview.Grants = !hasTalkName(p.stack(a).Effective())
+	pv := SpawnPreview{Level: string(level)}
+	md := appMetadata(a)
+	sw := p.switchState(a.ID)
+	pv.Version = sw.Version
+	if !sw.On {
+		pv.Version = p.newestPayload()
+	}
+	if pv.Version == "" {
+		pv.Version = "0.0.0" // only for the entries' shape
+	}
+	d := p.spawnDeploy()
+	entries, err := d.Entries(a.ID, pv.Version, md, level)
+	if err != nil {
+		return pv, err
+	}
+	existing, _ := readOverride(p.paths.UserAppOverridePath(a.ID))
+	plan, err := p.switchPlan(a.ID, existing, entries, func(d *deploy.Deploy) error { return d.WriteOverride(a.ID, entries, md) })
+	if err != nil && !errors.Is(err, deploy.ErrDowngrade) {
+		return pv, err
+	}
+	for _, f := range plan.Flags {
+		switch {
+		case f == "--talk-name="+FlatpakTalkName:
+			pv.Talk = true
+		case f == "--filesystem=home" || f == "--filesystem=/tmp":
+			pv.FS = append(pv.FS, strings.TrimPrefix(f, "--filesystem="))
 		}
 	}
-	return preview, nil
+	return pv, nil
 }
 
-// spawnTarget is the app of a page (nil and "" for the global page).
-func (p *Parkland) spawnTarget(key string) (*installs.App, string, error) {
+// suggestedLevel is the packager's level for the app ("" none).
+func (p *Parkland) suggestedLevel(a *installs.App) string {
+	if info, err := p.metainfo(a); err == nil && info.Spawn != nil {
+		return info.Spawn.Level
+	}
+	return ""
+}
+
+// spawnApp is the app of a page the switch is offered on.
+func (p *Parkland) spawnApp(key string) (*installs.App, error) {
 	if key == GlobalKey {
-		return nil, "", nil
+		return nil, errors.New("the global page has no switch")
 	}
 	a, err := p.find(key)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	if !a.HasExtension(SpawnExtension) {
-		return nil, "", fmt.Errorf("%s does not use flatpark-spawn", a.ID)
+	if a.ID == SelfID {
+		return nil, errors.New("flatpark-spawn is not switched on for Parkland itself")
 	}
-	return a, a.ID, nil
+	return a, nil
 }
 
 func effectOf(res spawnconf.Result, app string) SpawnEffect {
 	f := res.Effect(app)
 	return SpawnEffect{Changed: res.Changed, Wider: f.Wider, Narrower: f.Narrower, Restart: f.Restart(),
-		SwitchedOn: f.SwitchedOn, SwitchedOff: f.SwitchedOff, ShimsChanged: f.ShimsChanged, Global: app == ""}
+		ShimsChanged: f.ShimsChanged, Global: app == ""}
 }
 
-// SetSpawn makes a change of the panel: config.yaml, then (for a change of
-// the level) the app's talk-name, and returns the page read back from disk
-// with when the change takes effect.
+// editConfig runs a change of config.yaml (dry: only checks it).
+func (p *Parkland) editConfig(app string, e SpawnEdit, dry bool, ops ...spawnconf.Op) (spawnconf.Result, error) {
+	res, err := spawnconf.Edit(p.spawnPaths().Config, spawnconf.EditOptions{Home: p.env.Home, Expect: e.Stamp, DryRun: dry}, ops...)
+	if errors.Is(err, spawnconf.ErrConflict) {
+		err = fmt.Errorf("%w (%v)", ErrConflict, err)
+	}
+	return res, err
+}
+
+// SetSpawn makes a change of the panel and returns the page read back
+// from disk with when the change takes effect.
 //
 // Errors come with the page as it is on disk (*EditError): ErrConflict
 // (config.yaml or the override changed since the page was read; nothing
 // was written), spawnconf.ErrInvalidFile, spawnconf.ErrLayout (a way of
-// writing the file Edit cannot change), and *PermissionError when
-// config.yaml was written but the override was not.
+// writing the file Edit cannot change), ErrNoPayload, deploy's errors.
 func (p *Parkland) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, error) {
-	a, app, err := p.spawnTarget(key)
-	if err != nil {
-		return nil, nil, err
-	}
 	fail := func(err error, eff *SpawnEffect) (*Detail, *SpawnEffect, error) {
 		d, derr := p.Detail(key)
 		if derr != nil {
@@ -233,79 +273,236 @@ func (p *Parkland) SetSpawn(key string, e SpawnEdit) (*Detail, *SpawnEffect, err
 		}
 		return d, eff, &EditError{Err: err, Detail: d}
 	}
-	ops, err := spawnOps(app, e)
-	if err != nil {
-		return fail(err, nil)
-	}
-	// The override first: if it changed outside, nothing is written, so a
-	// change never stops half way because of a stale page.
-	if a != nil && syncs(e) && fingerprint(p.paths.UserAppOverridePath(a.ID)) != e.Revision {
-		return fail(ErrConflict, nil)
-	}
-	var after spawnconf.Config
-	eff := &SpawnEffect{Global: a == nil}
-	if len(ops) > 0 {
-		res, err := spawnconf.Edit(p.spawn.Config, spawnconf.EditOptions{Home: p.env.Home, Expect: e.Stamp}, ops...)
-		if err != nil {
-			if errors.Is(err, spawnconf.ErrConflict) {
-				err = fmt.Errorf("%w (%v)", ErrConflict, err)
-			}
-			return fail(err, nil)
-		}
-		after = res.After
-		x := effectOf(res, app)
-		eff = &x
+	var eff *SpawnEffect
+	var err error
+	if key == GlobalKey {
+		eff, err = p.setSpawnGlobal(e)
 	} else {
-		s := p.loadSpawn()
-		if s.err != nil {
-			return fail(s.err, nil)
+		var a *installs.App
+		if a, err = p.spawnApp(key); err == nil {
+			eff, err = p.setSpawnApp(a, e)
 		}
-		if s.stamp != e.Stamp {
-			return fail(ErrConflict, nil)
-		}
-		after = s.cfg
 	}
-	if a != nil && syncs(e) {
-		if want, act := wantTalkName(after, a.ID); act {
-			if err := p.syncTalkName(a, want, eff); err != nil {
-				return fail(err, eff)
-			}
-		}
+	if err != nil {
+		return fail(err, eff)
 	}
 	d, err := p.Detail(key)
 	return d, eff, err
 }
 
-// syncTalkName gives the app the talk-name or takes it away, unless it is
-// that way already.
-func (p *Parkland) syncTalkName(a *installs.App, want bool, eff *SpawnEffect) error {
-	st := p.stack(a)
-	if hasTalkName(st.Effective()) == want {
-		return nil
-	}
-	v := "none"
-	if want {
-		v = "talk"
-	}
-	ch := perms.Change{Item: perms.Item{Kind: perms.KindSessionBus, Name: FlatpakTalkName}, State: perms.State{Present: true, Value: v}}
-	plan, err := st.PlanUser(ch)
+func (p *Parkland) setSpawnApp(a *installs.App, e SpawnEdit) (*SpawnEffect, error) {
+	ops, err := spawnOps(a.ID, e)
 	if err != nil {
-		return &PermissionError{Grant: want, Err: explain(err)}
+		return nil, err
 	}
-	if !plan.Empty() {
-		data, err := st.ApplyUser(plan)
+	md := appMetadata(a)
+	d := p.spawnDeploy()
+	sw := p.switchState(a.ID)
+	rev := e.Revision
+	switch e.Op {
+	case "on":
+		if sw.On {
+			return &SpawnEffect{Version: sw.Version, Level: string(d.Effective(a.ID).Level)}, nil
+		}
+		s := p.loadSpawn()
+		if s.err != nil {
+			return nil, s.err
+		}
+		// Both checked before anything (the payload too) is written.
+		if s.stamp != e.Stamp || fingerprint(p.paths.UserAppOverridePath(a.ID)) != rev {
+			return nil, ErrConflict
+		}
+		level, err := onLevel(s.cfg, a.ID, e.Level, p.suggestedLevel(a))
 		if err != nil {
-			return &PermissionError{Grant: want, Err: err}
+			return nil, err
 		}
-		if err := writeOverride(p.paths.UserAppOverridePath(a.ID), data); err != nil {
-			return &PermissionError{Grant: want, Err: err}
+		eff := &SpawnEffect{SwitchedOn: true, Restart: true, Level: string(level)}
+		var lops []spawnconf.Op
+		if spawnconf.Resolve(s.cfg, a.ID).Level != level {
+			lops = append(lops, spawnconf.SetLevel(a.ID, level))
+			// Checked before anything is written.
+			if _, err := p.editConfig(a.ID, e, true, lops...); err != nil {
+				return nil, err
+			}
 		}
+		version, err := p.installPayload()
+		if err != nil {
+			return nil, err
+		}
+		eff.Version = version
+		entries, err := d.Entries(a.ID, version, md, level)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.writeSwitch(a.ID, &rev, entries, false, func(d *deploy.Deploy) error { return d.WriteOverride(a.ID, entries, md) }); err != nil {
+			return nil, err
+		}
+		if len(lops) > 0 {
+			res, err := p.editConfig(a.ID, e, false, lops...)
+			if err != nil {
+				return eff, fmt.Errorf("switched on, but the level was not written: %w", err)
+			}
+			eff.Changed = res.Changed
+		}
+		// The level as written (a concurrent edit aside, the same).
+		if _, err := p.rewriteSwitch(a.ID, md, version, nil, false); err != nil {
+			return eff, err
+		}
+		return eff, d.Sync(a.ID)
+	case "off":
+		if !sw.On {
+			return &SpawnEffect{}, nil
+		}
+		if _, err := p.switchOff(a.ID, md, &rev); err != nil {
+			return nil, err
+		}
+		return &SpawnEffect{SwitchedOff: true, Restart: true}, nil
+	case "upgrade", "repair":
+		if !sw.On {
+			return nil, fmt.Errorf("%s: %w", a.ID, deploy.ErrNotOn)
+		}
+		version, err := p.installPayload()
+		if err != nil {
+			return nil, err
+		}
+		if e.Op == "upgrade" && deploy.CompareVersions(version, sw.Version) <= 0 {
+			return &SpawnEffect{Version: sw.Version}, nil
+		}
+		changed, err := p.rewriteSwitch(a.ID, md, version, &rev, e.Op == "repair")
+		if err != nil {
+			return nil, err
+		}
+		return &SpawnEffect{Rewrote: changed, Restart: changed, Version: version}, d.Sync(a.ID)
 	}
-	if want {
-		eff.Permission = "granted"
-		return nil
+	// A change of config.yaml: only while the switch is on (the page
+	// shows the level and lists only then).
+	if !sw.On {
+		return nil, fmt.Errorf("%s: %w", a.ID, deploy.ErrNotOn)
 	}
-	eff.Permission = "revoked"
-	eff.StillReaches = hasTalkName(p.stack(a).Effective())
-	return nil
+	path := p.paths.UserAppOverridePath(a.ID)
+	if fingerprint(path) != rev {
+		return nil, ErrConflict
+	}
+	res, err := p.editConfig(a.ID, e, false, ops...)
+	if err != nil {
+		return nil, err
+	}
+	x := effectOf(res, a.ID)
+	eff := &x
+	eff.Level = string(d.Effective(a.ID).Level)
+	changed, err := p.rewriteSwitch(a.ID, md, "", nil, false)
+	if err != nil {
+		return eff, err
+	}
+	if changed {
+		eff.Rewrote, eff.Restart = true, true
+	}
+	return eff, d.Sync(a.ID)
+}
+
+// syncAll brings every app switched on in line after a change of the
+// global settings: entries (full), policy and shims.
+func (p *Parkland) syncAll(eff *SpawnEffect) {
+	d := p.spawnDeploy()
+	apps, err := d.Enabled()
+	if err != nil {
+		eff.Errors = append(eff.Errors, err.Error())
+		return
+	}
+	for _, a := range apps {
+		if !d.Installed(a.App) {
+			continue
+		}
+		changed, err := p.rewriteSwitch(a.App, p.metadataOf(a.App), "", nil, false)
+		if err == nil {
+			err = d.Sync(a.App)
+		}
+		if err != nil {
+			eff.Errors = append(eff.Errors, err.Error())
+			continue
+		}
+		if changed {
+			eff.Rewrote, eff.Restart = true, true
+		}
+		eff.Apps++
+	}
+}
+
+func (p *Parkland) setSpawnGlobal(e SpawnEdit) (*SpawnEffect, error) {
+	ops, err := spawnOps("", e)
+	if err != nil {
+		return nil, err
+	}
+	d := p.spawnDeploy()
+	switch e.Op {
+	case "off-all":
+		apps, err := d.Enabled()
+		if err != nil {
+			return nil, err
+		}
+		eff := &SpawnEffect{Global: true, SwitchedOff: true, Restart: true}
+		for _, a := range apps {
+			if _, err := p.switchOff(a.App, p.metadataOf(a.App), nil); err != nil {
+				eff.Errors = append(eff.Errors, fmt.Sprintf("%s: %v", a.App, err))
+				continue
+			}
+			eff.Apps++
+		}
+		return eff, nil
+	case "gc":
+		removed, err := p.spawnTidy()
+		return &SpawnEffect{Global: true, Removed: removed}, err
+	case "repair":
+		return p.repairLeftover(e.Name)
+	case "on", "off", "upgrade":
+		return nil, fmt.Errorf("%s is a change of an app's page", e.Op)
+	}
+	res, err := p.editConfig("", e, false, ops...)
+	if err != nil {
+		return nil, err
+	}
+	x := effectOf(res, "")
+	eff := &x
+	if res.Changed {
+		p.syncAll(eff)
+	}
+	return eff, nil
+}
+
+// repairLeftover repairs what deploy.Check found for an app: an app no
+// longer installed loses the switch's entries and its directory; one
+// whose payload is gone gets it again; an outdated one moves up; a
+// missing policy is written.
+func (p *Parkland) repairLeftover(id string) (*SpawnEffect, error) {
+	probs := p.spawnProblems()[id]
+	if len(probs) == 0 {
+		return &SpawnEffect{Global: true}, nil
+	}
+	kinds := map[string]bool{}
+	for _, pr := range probs {
+		kinds[pr.Kind] = true
+	}
+	d := p.spawnDeploy()
+	eff := &SpawnEffect{Global: true}
+	if kinds[deploy.ProblemUninstalled] {
+		if _, err := p.switchOff(id, deploy.Metadata{}, nil); err != nil {
+			return nil, err
+		}
+		eff.SwitchedOff, eff.Apps = true, 1
+		return eff, nil
+	}
+	md := p.metadataOf(id)
+	if kinds[deploy.ProblemPayloadMissing] || kinds[deploy.ProblemOutdated] {
+		version, err := p.installPayload()
+		if err != nil {
+			return nil, err
+		}
+		changed, err := p.rewriteSwitch(id, md, version, nil, kinds[deploy.ProblemPayloadMissing])
+		if err != nil {
+			return nil, err
+		}
+		eff.Rewrote, eff.Restart, eff.Version = changed, changed, version
+	}
+	eff.Apps = 1
+	return eff, d.Sync(id)
 }

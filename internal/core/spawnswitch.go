@@ -1,0 +1,454 @@
+package core
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/flatpark/flatpark-spawn/deploy"
+	"github.com/flatpark/flatpark-spawn/spawnconf"
+
+	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/keyfile"
+	"github.com/flatpark/parkland/internal/perms"
+	"github.com/flatpark/parkland/internal/spawnpayload"
+)
+
+// The flatpark-spawn switch (flatpark-spawn README, Switching it on): an
+// app is switched on when its user override has the entries
+// deploy.Entries lists. What those entries are, which of them belong to
+// the switch and how they combine with what the file already has is the
+// deploy package's (rpak and `flatpark-spawn enable` use the same, so "on"
+// means the same everywhere); Parkland only writes the result through its
+// own override layer (perms.ApplyPlan: what `flatpak override` would
+// write, with the page's revision checked), not deploy's line editor.
+// Below ROOT (payloads, apps/<id>/, config.yaml, status/) deploy writes
+// itself.
+
+// ErrNoPayload: neither this build nor ROOT has a payload to switch on
+// with.
+var ErrNoPayload = errors.New("no flatpark-spawn payload: this build of Parkland carries none and none is deployed")
+
+// spawnDeploy is a copy of the Deploy (Rescan fills in SystemDirs).
+func (p *Parkland) spawnDeploy() *deploy.Deploy {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	d := *p.spawn
+	d.SystemDirs = slices.Clone(p.spawn.SystemDirs)
+	return &d
+}
+
+// spawnPaths are config.yaml and the status files below ROOT.
+func (p *Parkland) spawnPaths() spawnconf.Paths { return p.spawnDeploy().Paths() }
+
+// Carried is the version of the payload this build carries ("" none).
+func (p *Parkland) Carried() string {
+	if p.payload == nil {
+		return ""
+	}
+	return spawnpayload.Version(p.payload)
+}
+
+// appMetadata is what deploy needs of the app's metadata.
+func appMetadata(a *installs.App) deploy.Metadata {
+	b, _ := os.ReadFile(a.MetadataPath)
+	return deploy.ParseMetadata(b)
+}
+
+// spawnState of an app's override (Off for a file deploy cannot read).
+func (p *Parkland) switchState(id string) deploy.AppState {
+	st, _ := p.spawnDeploy().State(id)
+	return st
+}
+
+// spawnOn: the app is switched on.
+func (p *Parkland) spawnOn(id string) bool { return p.switchState(id).On }
+
+// installPayload puts the carried payload below ROOT and says which
+// version to switch on with: the carried one, or a newer one already
+// deployed (rpak's, say: payloads only move up). Without a carried
+// payload the newest deployed one is used.
+func (p *Parkland) installPayload() (string, error) {
+	d := p.spawnDeploy()
+	v := ""
+	if p.payload != nil {
+		got, err := d.Install(p.payload)
+		if err != nil {
+			return "", err
+		}
+		v = got
+	}
+	if vs, err := d.Versions(); err == nil && len(vs) > 0 {
+		if latest := vs[len(vs)-1]; v == "" || deploy.CompareVersions(latest, v) > 0 {
+			v = latest
+		}
+	}
+	if v == "" {
+		return "", ErrNoPayload
+	}
+	return v, nil
+}
+
+// switchPlan is what an edit of deploy's (WriteOverride, RemoveOverride)
+// does to the override existing (nil: no file), as a plan for Parkland's
+// override layer: deploy edits a scratch copy, and the entries whose
+// state differs afterwards become drops and flags. The flags come in the
+// order of order (the entries written), so that the file is the one
+// `flatpak override` with the entries' flags would write (the order a
+// GHashTable is filled in shows in the file).
+func (p *Parkland) switchPlan(app string, existing []byte, order []deploy.Entry, edit func(d *deploy.Deploy) error) (perms.Plan, error) {
+	tmp, err := os.MkdirTemp("", "parkland-spawn-")
+	if err != nil {
+		return perms.Plan{}, err
+	}
+	defer os.RemoveAll(tmp)
+	d := p.spawnDeploy()
+	d.UserDir = tmp
+	file := d.OverrideFile(app)
+	if existing != nil {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return perms.Plan{}, err
+		}
+		if err := os.WriteFile(file, existing, 0o644); err != nil {
+			return perms.Plan{}, err
+		}
+	}
+	if err := edit(d); err != nil {
+		return perms.Plan{}, err
+	}
+	after, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return perms.Plan{}, err
+	}
+	return diffPlan(existing, after, order)
+}
+
+// entryItem is the perms item of a switch entry.
+func entryItem(e deploy.Entry) (perms.Item, bool) {
+	switch e.Group {
+	case deploy.GroupContext:
+		if e.Key == deploy.KeyFilesystems {
+			name, _, err := perms.ParseFilesystem(e.Value, false)
+			return perms.Item{Kind: perms.KindFilesystem, Name: name}, err == nil
+		}
+	case deploy.GroupSessionBus:
+		return perms.Item{Kind: perms.KindSessionBus, Name: e.Key}, true
+	case deploy.GroupEnvironment:
+		return perms.Item{Kind: perms.KindEnv, Name: e.Key}, true
+	}
+	return perms.Item{}, false
+}
+
+// diffPlan: drops and flags that turn the entries of before into those of
+// after (the kinds the switch writes: filesystems, session bus names,
+// environment variables), the flags in the order of order.
+func diffPlan(before, after []byte, order []deploy.Entry) (perms.Plan, error) {
+	parse := func(b []byte) (*perms.Context, error) {
+		if b == nil {
+			return perms.NewContext(), nil
+		}
+		c, _, err := perms.ParseMetadata(b)
+		return c, err
+	}
+	bc, err := parse(before)
+	if err != nil {
+		return perms.Plan{}, err
+	}
+	ac, err := parse(after)
+	if err != nil {
+		return perms.Plan{}, err
+	}
+	seen := map[perms.Item]bool{}
+	var items []perms.Item
+	for _, e := range order {
+		if it, ok := entryItem(e); ok && !seen[it] {
+			seen[it] = true
+			items = append(items, it)
+		}
+	}
+	for _, c := range []*perms.Context{bc, ac} {
+		for _, it := range c.Items() {
+			switch it.Kind {
+			case perms.KindFilesystem, perms.KindSessionBus, perms.KindEnv:
+				if !seen[it] {
+					seen[it] = true
+					items = append(items, it)
+				}
+			}
+		}
+	}
+	var plan perms.Plan
+	for _, it := range items {
+		b, a := bc.StateOf(it), ac.StateOf(it)
+		if b.Equal(a, it.Kind) {
+			continue
+		}
+		if !a.Present {
+			plan.Drops = append(plan.Drops, it)
+			continue
+		}
+		flags, err := perms.FlagsFor(it, a)
+		if err != nil || flags == nil {
+			return perms.Plan{}, fmt.Errorf("%v: cannot write %q", it, a.Value)
+		}
+		plan.Flags = append(plan.Flags, flags...)
+	}
+	return plan, nil
+}
+
+// readOverride is the app's user override (nil: none). A symlink is not
+// edited, as deploy refuses it too.
+func readOverride(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode()&fs.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%s: %w", path, deploy.ErrSymlink)
+	}
+	return os.ReadFile(path)
+}
+
+// tidyOff takes out what switching on added to the file's layout and
+// switching off leaves behind (GKeyFile keeps an emptied group and the
+// blank line it put before a group it added): an empty [Context] and
+// blank lines at the end. A file flatpak wrote has neither.
+func tidyOff(data []byte) []byte {
+	kf, err := keyfile.Parse(data)
+	if err != nil {
+		return data
+	}
+	if kf.HasGroup(perms.SectionContext) {
+		if keys, _ := kf.Keys(perms.SectionContext); len(keys) == 0 {
+			_ = kf.RemoveGroup(perms.SectionContext)
+		}
+	}
+	out := kf.Bytes()
+	for bytes.HasSuffix(out, []byte("\n\n")) {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+// writeSwitch runs edit against the app's override and writes the result
+// through the override layer. revision, when not nil, is the page's
+// Detail.Revision: a file changed since is ErrConflict, nothing written.
+// order: the entries written (switchPlan); off: the edit switches off
+// (tidyOff). It reports whether the file changed.
+func (p *Parkland) writeSwitch(app string, revision *string, order []deploy.Entry, off bool, edit func(d *deploy.Deploy) error) (bool, error) {
+	path := p.paths.UserAppOverridePath(app)
+	if revision != nil && fingerprint(path) != *revision {
+		return false, ErrConflict
+	}
+	existing, err := readOverride(path)
+	if err != nil {
+		return false, err
+	}
+	plan, err := p.switchPlan(app, existing, order, edit)
+	if err != nil || plan.Empty() {
+		return false, err
+	}
+	data, err := perms.ApplyPlan(existing, plan)
+	if err != nil {
+		return false, err
+	}
+	if off {
+		data = tidyOff(data)
+	}
+	return true, p.writeFile(path, data)
+}
+
+// entriesFor are the switch's entries for the app with the payload of
+// version at its effective level now.
+func (p *Parkland) entriesFor(id string, md deploy.Metadata, version string) ([]deploy.Entry, error) {
+	d := p.spawnDeploy()
+	return d.Entries(id, version, md, d.Effective(id).Level)
+}
+
+// rewriteSwitch writes the app's entries again for its level now (full
+// has home and /tmp, the others not) and version ("" the one it
+// uses). force: write over whatever payload the override names (repair
+// of a payload that is gone; normally payloads only move up).
+func (p *Parkland) rewriteSwitch(id string, md deploy.Metadata, version string, revision *string, force bool) (bool, error) {
+	st := p.switchState(id)
+	if !st.On {
+		return false, fmt.Errorf("%s: %w", id, deploy.ErrNotOn)
+	}
+	if version == "" {
+		version = st.Version
+	}
+	entries, err := p.entriesFor(id, md, version)
+	if err != nil {
+		return false, err
+	}
+	return p.writeSwitch(id, revision, entries, false, func(d *deploy.Deploy) error {
+		if force {
+			if err := d.RemoveOverride(id, md); err != nil {
+				return err
+			}
+		}
+		return d.WriteOverride(id, entries, md)
+	})
+}
+
+// switchOff removes the switch's entries from the app's override and its
+// directory below ROOT; config.yaml keeps its settings.
+func (p *Parkland) switchOff(id string, md deploy.Metadata, revision *string) (bool, error) {
+	changed, err := p.writeSwitch(id, revision, nil, true, func(d *deploy.Deploy) error { return d.RemoveOverride(id, md) })
+	if err != nil {
+		return changed, err
+	}
+	return changed, p.spawnDeploy().RemoveAppDir(id)
+}
+
+// metadataOf is an installed app's metadata, Metadata{} for one that is
+// not installed (a leftover override).
+func (p *Parkland) metadataOf(id string) deploy.Metadata {
+	if a, err := p.find(id); err == nil {
+		return appMetadata(a)
+	}
+	return deploy.Metadata{}
+}
+
+// SpawnStartup is what Parkland does once it has started, as
+// `flatpark-spawn sync` does, and more: every app switched on that is
+// installed moves up to the newest payload (the carried one, deployed
+// first, or a newer one deployed), its entries are brought in line with
+// its level and its policy and shims written again (a hand-edited
+// config.yaml, a policy that went missing). What nothing uses below ROOT
+// is cleared out first (spawnTidy), so the payloads the apps were on
+// before stay for this run: a running app keeps the payload it started
+// with until it restarts, and the next start clears it out. What else is
+// left over (Check) is shown on the pages, not repaired here.
+func (p *Parkland) SpawnStartup() []error {
+	d := p.spawnDeploy()
+	apps, err := d.Enabled()
+	if err != nil {
+		return []error{err}
+	}
+	var errs []error
+	if _, err := p.spawnTidy(); err != nil {
+		errs = append(errs, err)
+	}
+	newest := ""
+	if len(apps) > 0 {
+		if newest, err = p.installPayload(); err != nil && !errors.Is(err, ErrNoPayload) {
+			errs = append(errs, err)
+		}
+	}
+	for _, a := range apps {
+		if !d.Installed(a.App) {
+			continue
+		}
+		version, force := "", false
+		if newest != "" && deploy.CompareVersions(newest, a.Version) > 0 {
+			version = newest
+			// A payload that is gone cannot be moved up from: written over.
+			_, err := os.Stat(d.Lib(a.Version))
+			force = err != nil
+		} else if _, err := os.Stat(d.Lib(a.Version)); err != nil {
+			continue
+		}
+		if _, err := p.rewriteSwitch(a.App, p.metadataOf(a.App), version, nil, force); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := d.Sync(a.App); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+// spawnTidy clears out below ROOT what nothing uses any more (DESIGN,
+// flatpark-spawn 开关): the directories of apps no override switches on
+// (an app switched off by hand, or by an older flatpark-spawn), the
+// development builds (0.3.2-18-gHASH, 0.4.0-dev) no override names that a
+// release at least as new is deployed or carried for, and then what
+// deploy.GC removes (payloads nothing names but the newest two, their
+// shims, dead temporaries). It runs when the window starts and for the global page's
+// gc. It returns what it removed.
+func (p *Parkland) spawnTidy() ([]string, error) {
+	d := p.spawnDeploy()
+	apps, err := d.Enabled()
+	if err != nil {
+		return nil, err
+	}
+	on, used := map[string]bool{}, map[string]bool{}
+	for _, a := range apps {
+		on[a.App], used[a.Version] = true, true
+	}
+	var removed []string
+	entries, _ := os.ReadDir(filepath.Join(d.Root, "apps"))
+	for _, e := range entries {
+		if !e.IsDir() || on[e.Name()] || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if err := d.RemoveAppDir(e.Name()); err == nil {
+			removed = append(removed, d.AppDir(e.Name()))
+		}
+	}
+	versions, err := d.Versions()
+	if err != nil {
+		return removed, err
+	}
+	release := ""
+	for _, v := range append(versions, p.Carried()) {
+		if isRelease(v) && (release == "" || deploy.CompareVersions(v, release) > 0) {
+			release = v
+		}
+	}
+	for _, v := range versions {
+		if release != "" && !used[v] && !isRelease(v) && deploy.CompareVersions(v, release) < 0 {
+			if os.RemoveAll(d.PayloadDir(v)) == nil {
+				removed = append(removed, d.PayloadDir(v))
+			}
+		}
+	}
+	gc, err := d.GC()
+	return append(removed, gc...), err
+}
+
+// isRelease: a version a release was made of, MAJOR.MINOR.PATCH and
+// nothing after it.
+func isRelease(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, s := range parts {
+		if s == "" || strings.Trim(s, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// spawnProblems are deploy.Check's findings, by app.
+func (p *Parkland) spawnProblems() map[string][]deploy.Problem {
+	probs, _ := p.spawnDeploy().Check()
+	out := map[string][]deploy.Problem{}
+	for _, pr := range probs {
+		out[pr.App] = append(out[pr.App], pr)
+	}
+	return out
+}
+
+// autoShims counts the app's automatic shims for its payload (-1: none
+// made yet, as before the host side first answered or below fallback).
+func (p *Parkland) autoShims(id, version string) int {
+	d := p.spawnDeploy()
+	entries, err := os.ReadDir(filepath.Join(d.AppDir(id), "auto-"+version))
+	if err != nil {
+		return -1
+	}
+	return len(entries)
+}
