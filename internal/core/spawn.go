@@ -203,6 +203,9 @@ type SpawnPanel struct {
 	Deployed          []string       `json:"deployed,omitempty"`
 	Enabled           []SpawnApp     `json:"enabled,omitempty"`
 	Leftovers         []SpawnProblem `json:"leftovers,omitempty"`
+	// Unused is what flatpark-spawn keeps for apps no visible installation
+	// has (delete-unused).
+	Unused []SpawnUnused `json:"unused,omitempty"`
 }
 
 func (s spawnState) fill(p *SpawnPanel) {
@@ -371,6 +374,7 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 		key, _ := keyOf(pr.App)
 		panel.Leftovers = append(panel.Leftovers, SpawnProblem{App: pr.App, Key: key, Kind: pr.Kind, Msg: pr.Msg})
 	}
+	panel.Unused = p.spawnUnused(s.cfg)
 	return panel
 }
 

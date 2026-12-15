@@ -43,6 +43,10 @@ import (
 //	add, remove   Name in the global List (local, shims)
 //	off-all       switch every app off
 //	gc            remove what nothing uses below ROOT (spawnTidy)
+//	delete-unused Name: the app id of what flatpark-spawn keeps for an app
+//	              no longer installed (SpawnPanel.Unused), "*" all of them:
+//	              its apps.<id>, ROOT/apps/<id>, status file and the
+//	              switch's entries in its override
 //	repair        Name: the app id of a leftover (deploy.Check): an app no
 //	              longer installed loses the entries, the others are
 //	              repaired as on their page
@@ -84,7 +88,9 @@ type SpawnEffect struct {
 	Version string `json:"version,omitempty"`
 	// Apps: how many apps were synced or switched off (global page);
 	// Removed: what gc removed; Errors: apps a step failed for.
-	Apps    int      `json:"apps,omitempty"`
+	Apps int `json:"apps,omitempty"`
+	// Deleted: the apps delete-unused deleted what was kept for.
+	Deleted int      `json:"deleted,omitempty"`
 	Removed []string `json:"removed,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
 }
@@ -124,7 +130,7 @@ func spawnOps(app string, e SpawnEdit) ([]spawnconf.Op, error) {
 		return []spawnconf.Op{spawnconf.DeleteApp(app)}, nil
 	case "on", "off", "upgrade", "repair":
 		return nil, nil
-	case "off-all", "gc":
+	case "off-all", "gc", "delete-unused":
 		if app != "" {
 			return nil, fmt.Errorf("%s is a change of the global page", e.Op)
 		}
@@ -454,6 +460,8 @@ func (p *Parkland) setSpawnGlobal(e SpawnEdit) (*SpawnEffect, error) {
 		return &SpawnEffect{Global: true, Removed: removed}, err
 	case "repair":
 		return p.repairLeftover(e.Name)
+	case "delete-unused":
+		return p.deleteSpawnUnused(e.Name, e.Stamp)
 	case "on", "off", "upgrade":
 		return nil, fmt.Errorf("%s is a change of an app's page", e.Op)
 	}

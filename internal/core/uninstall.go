@@ -185,6 +185,24 @@ type UninstallInfo struct {
 	// Command is what runs without and with --delete-data.
 	Command           []string `json:"command"`
 	CommandDeleteData []string `json:"command_delete_data"`
+	// Last: no other installation or branch has the app, so what applies
+	// to every one of them (its user override, flatpark-spawn's settings)
+	// can go with it. Override is the app's user override ("" none),
+	// Parked its parked entries (those go anyway). Spawn is what
+	// flatpark-spawn keeps for the app, nil nothing.
+	Last     bool         `json:"last"`
+	Override string       `json:"override,omitempty"`
+	Parked   int          `json:"parked,omitempty"`
+	Spawn    *SpawnUnused `json:"spawn,omitempty"`
+}
+
+// UninstallOptions are the uninstall dialog's choices. DeleteOverride and
+// DeleteSpawn apply only once the app is gone from every installation
+// (UninstallInfo.Last).
+type UninstallOptions struct {
+	DeleteData     bool `json:"delete_data"`
+	DeleteOverride bool `json:"delete_override"`
+	DeleteSpawn    bool `json:"delete_spawn"`
 }
 
 // ErrSelf: Parkland does not uninstall itself.
@@ -216,6 +234,23 @@ func (p *Parkland) UninstallInfo(key string) (*UninstallInfo, error) {
 	}
 	running, _ := p.runningApps()
 	u.Running = running[a.ID]
+	u.Last = true
+	p.mu.Lock()
+	for _, o := range p.allApps {
+		if o.ID == a.ID && (rowKey(o) != u.Key || o.Ref() != a.Ref()) {
+			u.Last = false
+		}
+	}
+	p.mu.Unlock()
+	if path := p.paths.UserAppOverridePath(a.ID); fileExists(path) {
+		u.Override = path
+	}
+	u.Parked = len(p.parked(a.ID))
+	if a.ID != SelfID {
+		if sk, ok := p.spawnKept(p.loadSpawn().cfg, a.ID); ok {
+			u.Spawn = &sk
+		}
+	}
 	return u, nil
 }
 
@@ -228,10 +263,17 @@ type UninstallResult struct {
 	Error   string   `json:"error,omitempty"`
 	// Next is the row to show afterwards ("" none left).
 	Next string `json:"next,omitempty"`
+	// Removed: what was deleted after the app (its override,
+	// flatpark-spawn's settings); CleanError why some of it was not.
+	// Kept: the app is still installed elsewhere, so they were kept.
+	Removed    []string `json:"removed,omitempty"`
+	CleanError string   `json:"clean_error,omitempty"`
+	Kept       bool     `json:"kept,omitempty"`
 }
 
 // Uninstall runs the host's flatpak uninstall for an app and rescans.
-func (p *Parkland) Uninstall(ctx context.Context, key string, deleteData bool) (*UninstallResult, error) {
+func (p *Parkland) Uninstall(ctx context.Context, key string, opt UninstallOptions) (*UninstallResult, error) {
+	deleteData := opt.DeleteData
 	a, err := p.find(key)
 	if err != nil {
 		return nil, err
@@ -262,12 +304,51 @@ func (p *Parkland) Uninstall(ctx context.Context, key string, deleteData bool) (
 	p.Rescan()
 	if r.OK {
 		p.dropParked(a.ID)
+		if opt.DeleteOverride || opt.DeleteSpawn {
+			r.Removed, r.Kept = p.cleanUninstalled(a.ID, opt, r)
+		}
 	}
 	if deleteData {
 		p.disk.Forget(filepath.Join(p.varApp(), a.ID), p.varApp())
 	}
 	r.Next = nextRow(before, p.List(), rowKey(a))
 	return r, nil
+}
+
+// cleanUninstalled deletes, after an uninstall, what applied to the app in
+// every installation, once it is gone from all of them: what
+// flatpark-spawn kept (first: it edits the override), then the user
+// override. kept: the app is still installed, nothing was deleted.
+func (p *Parkland) cleanUninstalled(id string, opt UninstallOptions, r *UninstallResult) (removed []string, kept bool) {
+	if p.installedIDs()[id] {
+		return nil, true
+	}
+	var errs []error
+	if opt.DeleteSpawn {
+		rm, err := p.removeSpawnKept([]string{id}, "")
+		removed = append(removed, rm...)
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if opt.DeleteOverride {
+		path := p.paths.UserAppOverridePath(id)
+		if fileExists(path) {
+			if err := perms.ResetOverride(path); err != nil {
+				errs = append(errs, err)
+			} else {
+				removed = append(removed, path)
+			}
+		}
+		// What switching on deployed is of no use without the override.
+		if !opt.DeleteSpawn {
+			p.spawnDeploy().RemoveAppDir(id)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		r.CleanError = err.Error()
+	}
+	return removed, false
 }
 
 // nextRow picks the row after key in the old list that is still there
@@ -300,4 +381,10 @@ func nextRow(before, after []AppRow, key string) string {
 		return after[0].Key
 	}
 	return ""
+}
+
+// fileExists: path is there (and not a directory).
+func fileExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
 }

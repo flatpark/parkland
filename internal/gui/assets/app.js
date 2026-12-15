@@ -1045,7 +1045,7 @@ function globalPage(d) {
   h += tabsBar(tabs, gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
-  if (gtab === "spawn") return h + spawnGlobalCard(d.spawn) + `</div>`;
+  if (gtab === "spawn") return h + spawnGlobalCard(d.spawn) + spawnUnusedCard(d.spawn) + `</div>`;
   if (gtab === "export") return h + exportTab() + `</div>`;
   for (const e of d.errors || []) {
     h += `<div class="banner err fixrow"><span><b>${esc(t("flatpak 无法解析全局 override, 所有应用都将无法启动。"))}</b>
@@ -1740,7 +1740,30 @@ function spawnGlobalCard(p) {
     <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
     <span>${esc(t("已单独配置的应用:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(无)"))}</span></div>
     <div class="note">${esc(t("查找路径需在 config.yaml 中手动编辑; 手动修改后重新打开 Parkland 即同步到已开启的应用。"))}</div></div>`;
-  return tabCard("spawn", esc(t("flatpark-spawn 全局设置")), h, `<a data-open="spawn">${esc(t("文档"))}</a>`);
+  return card("gspawn", esc(t("flatpark-spawn 全局设置")), h, `<a data-open="spawn">${esc(t("文档"))}</a>`);
+}
+
+// spawnKeptDesc words what flatpark-spawn keeps for an app (SpawnUnused).
+function spawnKeptDesc(u) {
+  const out = [];
+  if (u.config) out.push("config.yaml: apps." + u.id);
+  if (u.dir) out.push(t("目录 {0}", u.dir));
+  if (u.status) out.push(t("状态文件 {0}", u.status));
+  if (u.on) out.push(t("override 中的开关条目"));
+  return out;
+}
+
+// spawnUnusedCard lists what flatpark-spawn keeps for apps that are no
+// longer installed, to delete.
+function spawnUnusedCard(p) {
+  const un = p.unused || [];
+  let h = `<div class="pad note">${esc(t("已不在任何可见安装中的应用留下的 flatpark-spawn 配置: config.yaml 中的单独设置、ROOT 下的目录和状态文件; 删除不影响其他应用。"))}</div>`;
+  if (!un.length) h += `<div class="pad note">${esc(t("无无用的 flatpark-spawn 配置。"))}</div>`;
+  h += un.map((u) => `<div class="item"><div class="txt"><div class="label"><code>${esc(u.id)}</code></div>
+    <div class="desc">${spawnKeptDesc(u).map((x) => esc(x)).join("<br>")}</div></div>
+    <div class="ctl"><button class="btn small danger" data-spawnop="delete-unused" data-name="${esc(u.id)}" ${busy || !p.editable ? "disabled" : ""}>${esc(t("删除"))}</button></div></div>`).join("");
+  if (un.length > 1) h += `<div class="btnrow right"><button class="btn small danger" data-spawnop="delete-unused" data-name="*" ${busy || !p.editable ? "disabled" : ""}>${esc(t("全部删除"))}</button></div>`;
+  return card("gspawn-unused", esc(t("无用的 flatpark-spawn 配置")), h, un.length ? `<span class="badge mod n">${un.length}</span>` : "");
 }
 
 // spawnMsg is what the last change of the panel said: when it takes
@@ -1757,6 +1780,7 @@ function effectLines(eff, name) {
   if (eff.switched_on) out.push({ text: t("已为 {0} 开启 flatpark-spawn (级别 {1}, payload {2}), 重启后生效。", name, eff.level, eff.version) });
   else if (eff.switched_off && eff.global) out.push({ text: t("已为 {0} 个应用关闭 flatpark-spawn, 重启这些应用后生效; config.yaml 保留。", eff.apps || 0) });
   else if (eff.switched_off) out.push({ text: t("已为 {0} 关闭 flatpark-spawn, 重启后生效; config.yaml 中的设置保留。", name) });
+  else if (eff.deleted) out.push({ text: t("已删除 {0} 个应用的 flatpark-spawn 配置。", eff.deleted) });
   else if (eff.removed) out.push({ text: eff.removed.length ? t("已清理 {0} 项。", eff.removed.length) : t("没有可清理的旧版本。") });
   else if (eff.rewrote && !eff.changed) out.push({ text: t("override 条目已更新 (payload {0}), 重启 {1} 后生效。", eff.version || "", name || t("这些应用")) });
   else if (eff.changed) {
@@ -2062,7 +2086,7 @@ let uninst = null; // { info, deleteData, running, result }
 async function openUninstall() {
   if (!detail || !detail.app) return;
   try {
-    uninst = { info: await call("UninstallInfo", detail.key), deleteData: false, running: false, result: null };
+    uninst = { info: await call("UninstallInfo", detail.key), deleteData: false, deleteOverride: false, deleteSpawn: false, running: false, result: null };
   } catch (e) { toast(String(e.message || e), true); return; }
   renderUninstall();
   const d = $("#dlg");
@@ -2101,6 +2125,9 @@ function renderUninstall() {
     const r = u.result;
     h += `<div class="banner ${r.ok ? "info" : "err"}"><b>${esc(r.ok ? t("已卸载。") : t("卸载失败 (退出码 {0})", r.code))}</b>${r.error && !r.ok ? `<div class="note">${esc(r.error)}</div>` : ""}</div>
       <pre class="output">${esc("$ " + (r.command || []).join(" ") + "\n" + (r.output || ""))}</pre>
+      ${r.removed.length ? `<p class="note">${esc(t("已删除:"))}</p><pre class="output">${esc(r.removed.join("\n"))}</pre>` : ""}
+      ${r.kept ? `<p class="note">${esc(t("该应用仍在其他安装中, 权限 override 与 flatpark-spawn 配置保留。"))}</p>` : ""}
+      ${r.cleanError ? `<p class="note warn">${esc(t("清理配置时出错: {0}", r.cleanError))}</p>` : ""}
       ${r.ok && i.running ? `<p class="note">${esc(t("{0} 仍在运行, 退出后才会完全移除。", i.name))}</p>` : ""}
       <div class="row"><button class="btn primary" data-ans="done">${esc(t("关闭"))}</button></div>`;
     $("#dlg").innerHTML = h;
@@ -2108,8 +2135,14 @@ function renderUninstall() {
   }
   const size = i.data_exists ? (i.data.state === "done" ? fmtBytes(i.data.size.bytes) : i.data.state === "running" ? t("统计中 {0}", fmtBytes(i.data.size.bytes)) : "") : "";
   h += `<label class="check"><input type="checkbox" data-deldata ${u.deleteData ? "checked" : ""} ${i.data_exists ? "" : "disabled"} ${u.running ? "disabled" : ""}>
-    <span>${esc(t("同时删除数据 ({0})", "~/.var/app/" + i.id))}${u.deleteData && i.data_exists ? ` <b class="err">${esc(size)}</b>` : ""}${i.data_exists ? "" : ` <span class="note">${esc(t("(无数据目录)"))}</span>`}</span></label>`;
+    <span>${esc(t("删除数据 ({0})", "~/.var/app/" + i.id))}${u.deleteData && i.data_exists ? ` <b class="err">${esc(size)}</b>` : ""}${i.data_exists ? "" : ` <span class="note">${esc(t("(无数据目录)"))}</span>`}</span></label>`;
   if (u.deleteData) h += `<p class="note warn">${esc(t("数据删除后无法恢复, 设置、登录状态和本地文件将全部丢失。"))}</p>`;
+  if (i.last) {
+    if (i.override) h += `<label class="check"><input type="checkbox" data-delov ${u.deleteOverride ? "checked" : ""} ${u.running ? "disabled" : ""}>
+      <span>${esc(t("删除权限 override"))} <span class="note"><code>${esc(i.override)}</code></span></span></label>`;
+    if (i.spawn) h += `<label class="check"><input type="checkbox" data-delspawn ${u.deleteSpawn ? "checked" : ""} ${u.running ? "disabled" : ""}>
+      <span>${esc(t("删除 flatpark-spawn 配置"))} <span class="note">${esc(spawnKeptDesc(i.spawn).join("; "))}</span></span></label>`;
+  } else if (i.override || i.spawn) h += `<p class="note">${esc(t("其他安装或分支中仍有该应用, 权限 override 与 flatpark-spawn 配置保留。"))}</p>`;
   if (i.install_kind === "system") h += `<p class="note">${esc(t("系统安装: 宿主将要求管理员认证。"))}</p>`;
   if (i.running) h += `<p class="note">${esc(t("{0} 正在运行; 可以卸载, 应用退出后才会完全移除。", i.name))}</p>`;
   if (!m.active) {
@@ -2129,9 +2162,10 @@ async function runUninstall() {
   u.running = true;
   renderUninstall();
   let r;
-  try { r = await call("Uninstall", u.info.key, u.deleteData); } catch (e) { r = { error: String(e.message || e), code: -1 }; }
+  try { r = await call("Uninstall", u.info.key, { delete_data: u.deleteData, delete_override: u.deleteOverride, delete_spawn: u.deleteSpawn }); } catch (e) { r = { error: String(e.message || e), code: -1 }; }
   u.running = false;
-  u.result = { ok: !!r.ok, code: r.code ?? -1, output: r.output || "", command: r.command || [], error: r.error || "" };
+  u.result = { ok: !!r.ok, code: r.code ?? -1, output: r.output || "", command: r.command || [], error: r.error || "",
+    removed: r.removed || [], cleanError: r.clean_error || "", kept: !!r.kept };
   if (r.list) {
     apps = r.list;
     listChanged();
@@ -2591,6 +2625,13 @@ async function spawnConfirm(e, key, name) {
   if (!detail.app && e.op === "level" && e.level === "full") {
     return ask(t("将 default 设为 full?"), `<p>${esc(t("所有已开启且未单独设置级别的应用都会调到 full, 并写入 --filesystem=home 与 --filesystem=/tmp。"))}</p>`, t("设为 full"));
   }
+  if (e.op === "delete-unused") {
+    const rows = (detail.spawn.unused || []).filter((u) => e.name === "*" || u.id === e.name);
+    if (!rows.length) return false;
+    const body = rows.map((u) => `<div><code>${esc(u.id)}</code></div><ul>${spawnKeptDesc(u).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") +
+      `<p class="note">${esc(t("重新安装并开启 flatpark-spawn 时将使用全局设置。"))}</p>`;
+    return ask(rows.length === 1 ? t("删除 {0} 的 flatpark-spawn 配置?", rows[0].id) : t("删除 {0} 个应用的 flatpark-spawn 配置?", rows.length), body, t("删除"));
+  }
   if (e.op === "off-all") {
     const n = (detail.spawn.enabled || []).length;
     return ask(t("为全部 {0} 个应用关闭 flatpark-spawn?", n), `<p>${esc(t("删除这些应用 override 中的开关条目及其在 ROOT 下的目录; config.yaml 中的设置保留, 再开启时仍在。重启这些应用后生效。"))}</p>`, t("全部关闭"));
@@ -2950,6 +2991,8 @@ document.addEventListener("change", (ev) => {
     return;
   }
   if (el.dataset.deldata !== undefined && uninst) { uninst.deleteData = el.checked; renderUninstall(); return; }
+  if (el.dataset.delov !== undefined && uninst) { uninst.deleteOverride = el.checked; renderUninstall(); return; }
+  if (el.dataset.delspawn !== undefined && uninst) { uninst.deleteSpawn = el.checked; renderUninstall(); return; }
   if (el.dataset.option) return setOption(el.dataset.option, el.checked);
   // The flatpark-spawn switch: back as it was until the change is made
   // (switching on asks first).
