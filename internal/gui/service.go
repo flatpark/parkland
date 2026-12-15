@@ -616,10 +616,11 @@ type UninstallReply struct {
 	Code  string        `json:"code,omitempty"`
 }
 
-// Uninstall runs the host's flatpak uninstall (deleteData: with
-// --delete-data) and rescans.
-func (s *Service) Uninstall(key string, deleteData bool) UninstallReply {
-	r, err := s.p.Uninstall(context.Background(), key, deleteData)
+// Uninstall runs the host's flatpak uninstall (DeleteData: with
+// --delete-data), rescans, and deletes the app's user override and
+// flatpark-spawn settings when asked and it is gone everywhere.
+func (s *Service) Uninstall(key string, opt core.UninstallOptions) UninstallReply {
+	r, err := s.p.Uninstall(context.Background(), key, opt)
 	rep := UninstallReply{UninstallResult: r}
 	switch {
 	case errors.Is(err, core.ErrSelf):

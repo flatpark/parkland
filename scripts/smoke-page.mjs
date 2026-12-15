@@ -80,7 +80,8 @@ const Call = {
         const p = pages[args[0]];
         return { key: args[0], id: p.app.id, name: p.app.name, ref: p.about ? p.about.ref : "app/x", installation: p.app.installation,
           install_kind: p.app.install_kind, self: p.app.id === "org.flatpark.Parkland", data_path: "/d", data_exists: true,
-          data: { state: "done", size: { bytes: 1234 } }, management: { active: false }, command: [], command_delete_data: [] };
+          data: { state: "done", size: { bytes: 1234 } }, management: { active: false }, command: [], command_delete_data: [],
+          last: true, override: "/o/" + p.app.id, spawn: { id: p.app.id, config: true, dir: "/r/apps/" + p.app.id, on: true } };
       }
     }
     return {};
@@ -132,13 +133,16 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
   }
   if (spawnTab) await fire("click", { tab: "perm" });
+  let spawnHTML = "";
   if (pages[key]?.global && pages[key].spawn) {
     // The global flatpark-spawn tab.
     await fire("click", { tab: "spawn" });
     if (!els["#main"].innerHTML.includes('data-spawnop="gc"')) { bad++; console.log("BAD global spawn tab"); }
+    if ((pages[key].spawn.unused || []).length && !els["#main"].innerHTML.includes('data-spawnop="delete-unused"')) { bad++; console.log("BAD unused spawn card"); }
+    spawnHTML = els["#main"].innerHTML;
     await fire("click", { tab: "perm" });
   }
-  let html = els["#main"].innerHTML;
+  let html = els["#main"].innerHTML + spawnHTML;
   // The other tabs (Disk, About; the global page has Disk and Runtime), then back.
   if (pages[key]) {
     for (const tabId of pages[key].global ? ["disk", "runtime"] : ["disk", "about"]) {
@@ -151,6 +155,7 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
       await fire("click", { act: "uninstall" });
       html += els["#dlg"].innerHTML;
       if (!els["#dlg"].innerHTML.includes("data-ans")) { bad++; console.log("BAD uninstall dialog", key); }
+      if (pages[key].app.id !== "org.flatpark.Parkland" && !(els["#dlg"].innerHTML.includes("data-delov") && els["#dlg"].innerHTML.includes("data-delspawn"))) { bad++; console.log("BAD uninstall cleanup options", key); }
     }
     await fire("click", { tab: "perm" });
   }

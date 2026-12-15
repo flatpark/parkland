@@ -370,7 +370,7 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 	if err != nil || !u.Management.Active || !u.DataExists {
 		t.Fatalf("info %+v %v", u, err)
 	}
-	r := s.Uninstall(key, false)
+	r := s.Uninstall(key, core.UninstallOptions{})
 	if r.Error != "" || !r.OK || len(ran) != 1 || strings.Join(ran[0], " ") != "flatpak uninstall -y --noninteractive --user app/org.example.Disk/x86_64/stable" || len(r.List) != 1 {
 		t.Errorf("uninstall %+v ran %v", r, ran)
 	}

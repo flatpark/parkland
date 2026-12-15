@@ -57,6 +57,17 @@ func TestUninstallCommand(t *testing.T) {
 // commands it would run (none is run).
 func sandboxed(t *testing.T, f *fixture, info string, code int) (*Parkland, *[][]string) {
 	t.Helper()
+	var ran [][]string
+	p := sandboxedRun(t, f, info, func(ctx context.Context, argv []string) (string, int, error) {
+		ran = append(ran, argv)
+		return "Uninstalling…\n", code, nil
+	})
+	return p, &ran
+}
+
+// sandboxedRun is sandboxed with a runner of the test's.
+func sandboxedRun(t *testing.T, f *fixture, info string, run Runner) *Parkland {
+	t.Helper()
 	path := filepath.Join(f.fp.Root, "flatpak-info")
 	if err := os.WriteFile(path, []byte(info), 0o644); err != nil {
 		t.Fatal(err)
@@ -66,16 +77,11 @@ func sandboxed(t *testing.T, f *fixture, info string, code int) (*Parkland, *[][
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	var ran [][]string
-	p := New(Options{
+	return New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
 		FlatpakVersion: "1.18.6", Portals: f.store, SpawnRoot: f.spawn.Root, Languages: []string{"C"}, SelfInfo: path,
-		Run: func(ctx context.Context, argv []string) (string, int, error) {
-			ran = append(ran, argv)
-			return "Uninstalling…\n", code, nil
-		},
+		Run: run,
 	})
-	return p, &ran
 }
 
 const infoWithout = "[Application]\nname=org.flatpark.Parkland\n\n[Session Bus Policy]\norg.freedesktop.impl.portal.PermissionStore=talk\n"
@@ -92,7 +98,7 @@ func TestManagementMode(t *testing.T) {
 		t.Fatalf("off: %+v", mg)
 	}
 	// Uninstalling without the mode is refused, nothing runs.
-	if _, err := p.Uninstall(context.Background(), "user/org.example.Plain", false); !errors.Is(err, ErrNoManagement) {
+	if _, err := p.Uninstall(context.Background(), "user/org.example.Plain", UninstallOptions{}); !errors.Is(err, ErrNoManagement) {
 		t.Errorf("no mode: %v", err)
 	}
 
@@ -164,13 +170,13 @@ func TestUninstall(t *testing.T) {
 	if self, _ := p.UninstallInfo("user/" + SelfID); !self.Self {
 		t.Error("self not marked")
 	}
-	if _, err := p.Uninstall(context.Background(), "user/"+SelfID, false); !errors.Is(err, ErrSelf) {
+	if _, err := p.Uninstall(context.Background(), "user/"+SelfID, UninstallOptions{}); !errors.Is(err, ErrSelf) {
 		t.Errorf("self: %v", err)
 	}
 
 	// The injected runner records the command; the app is still installed
 	// (nothing ran), so the page stays on it.
-	r, err := p.Uninstall(context.Background(), "user/org.example.Plain", true)
+	r, err := p.Uninstall(context.Background(), "user/org.example.Plain", UninstallOptions{DeleteData: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +188,7 @@ func TestUninstall(t *testing.T) {
 	}
 	// A failing command reports its exit code.
 	pf, _ := sandboxed(t, f, infoWith, 1)
-	if r, _ := pf.Uninstall(context.Background(), "system/org.example.Sys", false); r.OK || r.Code != 1 || r.Error == "" {
+	if r, _ := pf.Uninstall(context.Background(), "system/org.example.Sys", UninstallOptions{}); r.OK || r.Code != 1 || r.Error == "" {
 		t.Errorf("failure %+v", r)
 	}
 	if _, err := os.Stat(filepath.Join(f.fp.UserDir, "app", "org.example.Plain")); err != nil {
