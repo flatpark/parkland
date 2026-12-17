@@ -903,6 +903,7 @@ async function select(key) {
   renderDetail();
   if (diskShown()) loadDisk(true);
   if (currentTab() === "export") loadExport();
+  if (currentTab() === "remote") loadRemotes();
   if (key === "global" && (permStale || !permIdx)) {
     loadPermIdx().then(() => { if (sel === "global" && detail && detail.global) renderDetail(); });
   }
@@ -1038,13 +1039,14 @@ function globalPage(d) {
   let h = `<div class="page"><div class="head">${GLOBAL_TILE("gtile big")}<div class="grow"><h1>${esc(t("全局设置"))}</h1>
     <div class="meta">${esc(t("用户级全局 override, 作用于所有应用; 单个应用的设置优先于此。"))} <code>${esc(d.override_path)}</code></div></div>
     <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("恢复默认"))}</button></div></div>`;
-  const tabs = [["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"]];
+  const tabs = [["perm", t("权限")], ["disk", t("磁盘")], ["runtime", "Runtime"], ["remote", t("软件源")]];
   if (d.spawn) tabs.push(["spawn", "flatpark-spawn"]);
   tabs.push(["export", t("导出")]);
 
   h += tabsBar(tabs, gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
+  if (gtab === "remote") return h + remoteTab() + `</div>`;
   if (gtab === "spawn") return h + spawnGlobalCard(d.spawn) + spawnUnusedCard(d.spawn) + `</div>`;
   if (gtab === "export") return h + exportTab() + `</div>`;
   for (const e of d.errors || []) {
@@ -2079,6 +2081,205 @@ function runtimeTab() {
   return h;
 }
 
+// ---------- remotes ----------
+// The global Remotes tab (core.Remotes): every installation's remotes and
+// what is installed from each, with a details dialog; in management mode
+// remotes are added, deleted, enabled and disabled through the host's
+// flatpak. Flathub and FlatPark are listed like the others but never
+// deleted or disabled: Parkland needs them.
+
+let rmts = null, rmtSeq = 0;
+// What each preset is, in the page's language (by core's known names).
+const PRESET_DESC = {
+  flathub: { desc: "Flatpak 应用的主要来源, Parkland 的 runtime 也来自这里" },
+  flatpark: { desc: "Parkland 的来源, 收录 Flathub 之外的应用" },
+  "flathub-beta": { desc: "Flathub 应用的测试版本, 与 Flathub 并用" },
+  "gnome-nightly": { desc: "GNOME 应用与 runtime 的每日构建, 不稳定, 面向开发和测试" },
+  cosmic: { desc: "System76 的 COSMIC 桌面应用, 部分只在 COSMIC 下好用" },
+  appcenter: { desc: "elementary 的应用商店, 收录为 elementary OS 设计的应用" },
+  fedora: { desc: "Fedora 打包的应用 (OCI 仓库), 含一些 Flathub 没有的 KDE 应用" },
+};
+const protectedTip = () => t("Parkland 依赖此软件源 (自身来自 FlatPark, runtime 来自 Flathub), 不能删除或禁用");
+
+async function loadRemotes() {
+  const seq = ++rmtSeq;
+  let r;
+  try { r = await call("Remotes"); } catch (e) { r = { error: String(e.message || e) }; }
+  if (seq !== rmtSeq) return;
+  rmts = r;
+  if (detail && detail.global && gtab === "remote") renderDetail();
+}
+
+// offBtn is a button that may be disabled, in a span carrying the reason:
+// a disabled button shows no tooltip of its own.
+const offBtn = (html, off, why) => (off ? `<span class="tipwrap" title="${esc(why)}">${html.replace("<button ", "<button disabled ")}</span>` : html);
+
+function remoteTab() {
+  const x = rmts;
+  if (!x) return `<div class="pad note">${esc(t("正在读取"))}</div>`;
+  if (x.error) return `<div class="banner err">${esc(x.error)}</div>`;
+  const m = x.management, act = m.active, need = t("需要管理模式");
+  let h = `<div class="btnrow right">${mgmtNote(m)}${offBtn(`<button class="btn small" data-act="remote-add">${esc(t("添加软件源"))}</button>`, !act, need)}</div>`;
+  for (const e of x.errors || []) h += `<div class="banner err">${esc(e)}</div>`;
+  for (const inst of x.installations) {
+    const rows = x.remotes.map((r, i) => [r, i]).filter(([r]) => r.install_path === inst.path);
+    const body = rows.map(([r, i]) => {
+      const used = remoteUse(r);
+      const lockWhy = r.protected ? protectedTip() : r.partial || !act ? need : "";
+      const toggle = r.disabled
+        ? offBtn(`<button class="btn small" data-rmon="${i}" data-on="1">${esc(t("启用"))}</button>`, !act || r.partial, need)
+        : offBtn(`<button class="btn small" data-rmon="${i}" data-on="0">${esc(t("禁用"))}</button>`, !!lockWhy, lockWhy);
+      const del = offBtn(`<button class="btn small danger" data-rmdel="${i}">${esc(t("删除"))}</button>`, !!lockWhy, lockWhy);
+      return `<div class="item${r.disabled ? " off" : ""}"><div class="txt"><div class="label">${r.title ? `<b>${esc(r.title)}</b> ` : ""}<code>${esc(r.name)}</code>
+        ${r.disabled ? `<span class="badge warn">${esc(t("已禁用"))}</span>` : ""}${r.partial ? `<span class="badge" title="${esc(t("沙箱内读不到这个安装的软件源配置, 只知道已安装内容来自它; 开启管理模式后可看到完整信息。"))}">${esc(t("信息不全"))}</span>` : ""}${r.protected ? `<span class="badge" title="${esc(protectedTip())}">${esc(t("必需"))}</span>` : ""}${(r.options || []).map((o) => `<span class="badge">${esc(o)}</span>`).join("")}</div>
+        ${r.comment ? `<div class="desc">${esc(r.comment)}</div>` : ""}
+        <div class="desc">${esc(used)}${r.url ? ` · <code class="path">${esc(r.url)}</code>` : ""}</div></div>
+        <div class="ctl"><button class="btn small" data-rminfo="${i}">${esc(t("详情"))}</button>${toggle}${del}</div></div>`;
+    }).join("");
+    h += card("remote-" + inst.path, `${esc(kindLabel(inst.kind))} <span class="note">${esc(inst.name)}</span>`, body || `<div class="pad note">${esc(t("没有软件源。"))}</div>`);
+  }
+  if ((x.unread || []).length) h += `<div class="pad note">${esc(t("沙箱内读不到这些安装的软件源配置: {0}。这里只列出已安装内容的来源, 开启管理模式后向宿主 flatpak 查询完整列表。", x.unread.join(", ")))}</div>`;
+  return h;
+}
+
+// remoteUse says what is installed from a remote.
+function remoteUse(r) {
+  const used = [];
+  if (r.apps.length) used.push(t("{0} 个应用", r.apps.length));
+  if (r.runtimes) used.push(t("{0} 个 runtime", r.runtimes));
+  return used.length ? used.join(" · ") : t("未安装任何内容");
+}
+
+// remoteInfo shows everything known of a remote: what it says of itself,
+// how flatpak keeps it, and the apps installed from it (each opens its page).
+function remoteInfo(i) {
+  const r = rmts && rmts.remotes[+i];
+  if (!r) return;
+  const d = $("#dlg");
+  const kv = [];
+  const row = (k, v) => { if (v) kv.push(`<span>${esc(k)}</span><span>${v}</span>`); };
+  row(t("名称"), `<code>${esc(r.name)}</code>`);
+  row("URL", r.url ? `<code class="path">${esc(r.url)}</code>` : "");
+  row(t("官网"), r.homepage ? `<a data-rmurl="${esc(r.homepage)}">${esc(r.homepage)}</a>` : "");
+  row(t("安装"), `${esc(kindLabel(r.install_kind))} (${esc(r.installation)})`);
+  row(t("状态"), esc(r.disabled ? t("已禁用") : t("已启用")) + (r.protected ? ` · <span title="${esc(protectedTip())}">${esc(t("Parkland 依赖, 不能删除或禁用"))}</span>` : ""));
+  row(t("优先级"), esc(r.priority || ""));
+  row("Collection ID", r.collection ? `<code>${esc(r.collection)}</code>` : "");
+  row(t("选项"), esc((r.options || []).join(", ")));
+  row(t("已安装"), esc(remoteUse(r)));
+  let h = `<h2>${esc(r.title || r.name)}</h2>`;
+  if (r.description || r.comment) h += `<p>${esc(r.description || r.comment)}</p>`;
+  h += `<div class="kv">${kv.join("")}</div>`;
+  if (r.partial) h += `<p class="note">${esc(t("沙箱内读不到这个安装的软件源配置, 只知道已安装内容来自它; 开启管理模式后可看到完整信息。"))}</p>`;
+  if (r.apps.length) h += `<div class="rmapps">${r.apps.map((a) => `<button class="chip" data-rmapp="${esc(a.key)}">${esc(a.name)}</button>`).join("")}</div>`;
+  h += `<div class="row"><button class="btn primary" data-rmclose>${esc(t("关闭"))}</button></div>`;
+  d.innerHTML = h;
+  for (const el of d.querySelectorAll("[data-rmclose]")) el.onclick = () => d.close();
+  for (const el of d.querySelectorAll("[data-rmurl]")) el.onclick = () => call("Open", el.dataset.rmurl).catch((e) => toast(String(e.message || e), true));
+  for (const el of d.querySelectorAll("[data-rmapp]")) el.onclick = () => { d.close(); tab = "perm"; select(el.dataset.rmapp); };
+  d.oncancel = null;
+  if (!d.open) d.showModal();
+}
+
+// remoteAction reports a host command's reply and reads the remotes again.
+async function remoteAction(call_, ok, fail) {
+  let r;
+  try { r = await call_(); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  if (r.ok) toast(ok);
+  else showResults(fail, r);
+  await loadRemotes();
+  return r.ok;
+}
+
+async function deleteRemote(i) {
+  const r = rmts && rmts.remotes[+i];
+  if (!r || r.protected) return;
+  const apps = r.apps.map((a) => a.name);
+  let body = `<div class="kv"><span>URL</span><span><code class="path">${esc(r.url || "")}</code></span><span>${esc(t("安装"))}</span><span>${esc(kindLabel(r.install_kind))} (${esc(r.installation)})</span></div>`;
+  if (apps.length || r.runtimes) {
+    body += `<p class="note warn">${esc(t("从它安装的 {0} 个应用、{1} 个 runtime 会保留, 但不再收到更新; 重新添加同名软件源后恢复。", apps.length, r.runtimes))}</p>`;
+    if (apps.length) body += `<pre class="output">${esc(apps.slice(0, 20).join("\n") + (apps.length > 20 ? "\n…" : ""))}</pre>`;
+  }
+  if (r.install_kind !== "user") body += `<p class="note">${esc(t("系统安装: 宿主将要求管理员认证。"))}</p>`;
+  if (!(await ask(t("删除软件源 {0}?", r.title || r.name), body, t("删除")))) return;
+  await remoteAction(() => call("DeleteRemote", r.install_path, r.name), t("已删除软件源"), t("删除软件源失败"));
+}
+
+async function toggleRemote(i, on) {
+  const r = rmts && rmts.remotes[+i];
+  if (!r || (!on && r.protected)) return;
+  await remoteAction(() => call("SetRemoteEnabled", r.install_path, r.name, on),
+    on ? t("已启用软件源") : t("已禁用软件源"), on ? t("启用软件源失败") : t("禁用软件源失败"));
+}
+
+// openAddRemote is the add dialog: the installation first (Parkland's own
+// at first), then the presets it does not have yet (Flathub and FlatPark
+// too: an installation without them cannot install from them) or any
+// .flatpakrepo file.
+function openAddRemote() {
+  const x = rmts;
+  if (!x || !x.management.active) return;
+  const d = $("#dlg");
+  const insts = x.installations;
+  const first = insts.find((i) => i.path === x.self_install) || insts.find((i) => i.kind === "user") || insts[0];
+  if (!first) return;
+  const f = { install: first.path, pick: "", name: "", title: "", location: "" };
+  const norm = (u) => (u || "").replace(/\/$/, "");
+  const has = (path, p) => x.remotes.some((r) => r.install_path === path && !r.partial && (r.name === p.name || norm(r.url) === norm(p.url)));
+  const draw = () => {
+    const presets = (x.presets || []).filter((p) => !has(f.install, p)).map((p) => {
+      const desc = PRESET_DESC[p.name] ? t(PRESET_DESC[p.name].desc) : "";
+      const need = p.name === "flathub" || p.name === "flatpark";
+      return `<button class="item preset" data-rpre="${esc(p.name)}" aria-pressed="${f.pick === p.name}">
+        <span class="txt"><span class="label"><b>${esc(p.title)}</b> <code>${esc(p.name)}</code>${need ? `<span class="badge" title="${esc(protectedTip())}">${esc(t("必需"))}</span>` : ""}</span><span class="desc">${esc(desc)}</span></span></button>`;
+    }).join("") + `<button class="item preset" data-rpre="" aria-pressed="${f.pick === "custom"}">
+        <span class="txt"><span class="label"><b>${esc(t("自定义"))}</b></span><span class="desc">${esc(t("任意 .flatpakrepo 文件或仓库地址"))}</span></span></button>`;
+    const sel = insts.map((i) => `<option value="${esc(i.path)}" ${i.path === f.install ? "selected" : ""}>${esc(kindLabel(i.kind))} (${esc(i.name)})</option>`).join("");
+    const custom = f.pick === "custom";
+    d.innerHTML = `<h2>${esc(t("添加软件源"))}</h2>
+      <div class="form"><label>${esc(t("安装"))}</label><select data-rf="install">${sel}</select></div>
+      <div class="presets">${presets}</div>
+      <div class="form">
+        ${f.pick ? `<label>${esc(t("名称"))}</label><input data-rf="name" value="${esc(f.name)}" placeholder="my-remote" spellcheck="false">
+        <label>${esc(t("标题"))}</label><input data-rf="title" value="${esc(f.title)}" placeholder="${esc(t("可选"))}" spellcheck="false">
+        <label>${esc(t("位置"))}</label><input data-rf="location" value="${esc(f.location)}" placeholder="https://…/name.flatpakrepo" spellcheck="false" ${custom ? "" : "readonly"}>` : ""}
+      </div>
+      ${custom ? `<p class="note">${esc(t("位置填 .flatpakrepo 文件的 URL 或宿主上的路径 (带 GPG 公钥); 也可以是仓库 URL, 但没有公钥时 flatpak 会拒绝。"))}</p>` : ""}
+      ${insts.find((i) => i.path === f.install).kind !== "user" ? `<p class="note">${esc(t("系统安装: 宿主将要求管理员认证。"))}</p>` : ""}
+      <div class="row"><button class="btn" data-rans="no">${esc(t("取消"))}</button><button class="btn primary" data-rans="yes" ${f.name.trim() && f.location.trim() ? "" : "disabled"}>${esc(t("添加"))}</button></div>`;
+    for (const el of d.querySelectorAll("[data-rf]")) {
+      el.oninput = el.onchange = () => {
+        f[el.dataset.rf] = el.value;
+        if (el.tagName === "SELECT") {
+          const p = (x.presets || []).find((q) => q.name === f.pick);
+          if (p && has(f.install, p)) Object.assign(f, { pick: "", name: "", title: "", location: "" });
+          draw();
+        } else d.querySelector('[data-rans="yes"]').disabled = !(f.name.trim() && f.location.trim());
+      };
+    }
+    for (const el of d.querySelectorAll("[data-rpre]")) {
+      el.onclick = () => {
+        const p = x.presets.find((q) => q.name === el.dataset.rpre);
+        if (p) Object.assign(f, { pick: p.name, name: p.name, title: p.title, location: p.repo });
+        else Object.assign(f, { pick: "custom", name: "", title: "", location: "" });
+        draw();
+        const first = d.querySelector(p ? '[data-rans="yes"]' : '[data-rf="name"]');
+        if (first) first.focus();
+      };
+    }
+    for (const el of d.querySelectorAll('[data-rans="no"]')) el.onclick = () => d.close();
+    for (const el of d.querySelectorAll('[data-rans="yes"]')) el.onclick = async () => {
+      d.close();
+      toast(t("正在添加"));
+      await remoteAction(() => call("AddRemote", { install: f.install, name: f.name.trim(), title: f.title.trim(), location: f.location.trim() }),
+        t("已添加软件源"), t("添加软件源失败"));
+    };
+  };
+  draw();
+  d.oncancel = null;
+  if (!d.open) d.showModal();
+}
+
 // ---------- uninstall ----------
 
 let uninst = null; // { info, deleteData, running, result }
@@ -2212,6 +2413,7 @@ async function restart() {
 function mgmtChanged() {
   if (sel === SETTINGS) renderSettings();
   else if (detail && diskShown()) loadDisk(false);
+  else if (detail && currentTab() === "remote") loadRemotes();
 }
 
 // ---------- delete (Disk tabs, management mode) ----------
@@ -2739,7 +2941,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -2756,6 +2958,7 @@ document.addEventListener("click", async (ev) => {
     renderDetail();
     if (diskShown()) loadDisk(true);
     if (currentTab() === "export") loadExport();
+  if (currentTab() === "remote") loadRemotes();
     return;
   }
   if (d.exptool) {
@@ -2783,6 +2986,10 @@ document.addEventListener("click", async (ev) => {
   if (d.ovdel) return deleteOverrides(d.ovdel);
   if (d.rtdel) return removeRuntimes(d.rtdel);
   if (d.rtpin) return pinRuntime(d.rtpin, d.on === "1");
+  if (d.rmdel) return deleteRemote(d.rmdel);
+  if (d.rminfo) return remoteInfo(d.rminfo);
+  if (d.rmon) return toggleRemote(d.rmon, d.on === "1");
+  if (d.act === "remote-add") return openAddRemote();
   if (el.id === "global-btn") return select("global");
   if (el.id === "reload-btn") return reload();
   if (el.id === "settings-btn") return select(SETTINGS);
