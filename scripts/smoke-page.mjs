@@ -75,6 +75,20 @@ const Call = {
       case "AppDisk": return disks[args[0]] || { key: args[0], deploy: { path: "/x" }, data: { path: "/d" }, data_exists: false, access: [] };
       case "GlobalDisk": return { management: { active: false, in_sandbox: true }, ...(disks.global || { var_app: { path: "/v" }, apps: [], leftovers: [], runtimes: [] }) };
       case "DiskRefresh": return null;
+      case "Remotes": return {
+        management: { active: true, in_sandbox: true },
+        installations: [{ name: "user", kind: "user", path: "/u" }, { name: "system", kind: "system", path: "/s" }],
+        self_install: "/u",
+        presets: [{ name: "flathub", title: "Flathub", repo: "https://dl.flathub.org/repo/flathub.flatpakrepo", url: "https://dl.flathub.org/repo/" },
+          { name: "flatpark", title: "FlatPark", repo: "https://dl.flatpark.org/flatpark.flatpakrepo", url: "https://dl.flatpark.org/" },
+          { name: "gnome-nightly", title: "GNOME Nightly", repo: "https://nightly.gnome.org/gnome-nightly.flatpakrepo", url: "https://nightly.gnome.org/repo/" },
+          { name: "fedora", title: "Fedora Flatpaks", repo: "oci+https://registry.fedoraproject.org", url: "oci+https://registry.fedoraproject.org" }],
+        remotes: [
+          { name: "flathub", title: "Flathub", url: "https://dl.flathub.org/repo/", homepage: "https://flathub.org/", comment: "Central repository", priority: "1", installation: "user", install_kind: "user", install_path: "/u", protected: true, apps: [{ key: "user/a", name: "A" }], runtimes: 3 },
+          { name: "local", url: "file:///r", installation: "user", install_kind: "user", install_path: "/u", disabled: true, options: ["no-gpg-verify"], apps: [], runtimes: 0 },
+        ],
+        unread: ["system"],
+      };
       case "Management": return { active: false, requested: false, in_sandbox: true, revision: "" };
       case "UninstallInfo": {
         const p = pages[args[0]];
@@ -143,10 +157,23 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
     await fire("click", { tab: "perm" });
   }
   let html = els["#main"].innerHTML + spawnHTML;
-  // The other tabs (Disk, About; the global page has Disk and Runtime), then back.
+  // The other tabs (Disk, About; the global page has Disk, Runtime and Remotes), then back.
   if (pages[key]) {
-    for (const tabId of pages[key].global ? ["disk", "runtime"] : ["disk", "about"]) {
+    for (const tabId of pages[key].global ? ["disk", "runtime", "remote"] : ["disk", "about"]) {
       await fire("click", { tab: tabId });
+      if (tabId === "remote") {
+        await new Promise((r) => setTimeout(r, 0));
+        const h = els["#main"].innerHTML;
+        if (!h.includes('<button class="btn small danger" data-rmdel="1">') || !h.includes('data-rmon="1" data-on="1"') || !/class="tipwrap"[^>]*><button disabled class="btn small danger" data-rmdel="0"/.test(h) || !h.includes('data-rminfo="0"')) { bad++; console.log("BAD remotes tab"); }
+        await fire("click", { rminfo: "0" });
+        if (!els["#dlg"].innerHTML.includes("data-rmurl") || !els["#dlg"].innerHTML.includes("data-rmapp")) { bad++; console.log("BAD remote details"); }
+        html += els["#dlg"].innerHTML;
+        // The add dialog: the installation first; Flathub is there already, FlatPark is not.
+        await fire("click", { act: "remote-add" });
+        const dh = els["#dlg"].innerHTML;
+        if (dh.indexOf("data-rf=\"install\"") > dh.indexOf("data-rpre") || dh.includes('data-rpre="flathub"') || !dh.includes('data-rpre="flatpark"') || !dh.includes('data-rpre=""')) { bad++; console.log("BAD add remote dialog"); }
+        html += dh;
+      }
       const h = els["#main"].innerHTML;
       if (!h.includes(`aria-selected="true">`)) { bad++; console.log("BAD tab", key, tabId); }
       html += h;

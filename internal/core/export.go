@@ -89,15 +89,34 @@ type ExportResult struct {
 }
 
 // knownRemote is a remote whose .flatpakrepo file is known: remote-add
-// with it is one command, the GPG key included. Remotes are matched by URL
-// (repo/config), or by name when the URL cannot be read.
-type knownRemote struct{ name, url, repo string }
+// with it is one command, the GPG key included (an OCI registry needs no
+// key: repo is its URL). Remotes are matched by URL (repo/config), or by
+// name when the URL cannot be read. Title and homepage fill in what a
+// remote's own configuration leaves out; preset: the Remotes tab's add
+// dialog offers it (Flathub and FlatPark for an installation that lacks
+// them, as Parkland's own has them). The others were discussed in
+// flatpark#1664.
+type knownRemote struct {
+	name, url, repo string
+	title, homepage string
+	preset          bool
+}
 
 var knownRemotes = []knownRemote{
-	{"flathub", "https://dl.flathub.org/repo/", "https://dl.flathub.org/repo/flathub.flatpakrepo"},
-	{"flathub-beta", "https://dl.flathub.org/beta-repo/", "https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo"},
-	{"flatpark", "https://dl.flatpark.org/", "https://dl.flatpark.org/flatpark.flatpakrepo"},
-	{"gnome-nightly", "https://nightly.gnome.org/repo/", "https://nightly.gnome.org/gnome-nightly.flatpakrepo"},
+	{name: "flathub", url: "https://dl.flathub.org/repo/", repo: "https://dl.flathub.org/repo/flathub.flatpakrepo",
+		title: "Flathub", homepage: "https://flathub.org/", preset: true},
+	{name: "flatpark", url: "https://dl.flatpark.org/", repo: "https://dl.flatpark.org/flatpark.flatpakrepo",
+		title: "FlatPark", homepage: "https://flatpark.org/", preset: true},
+	{name: "flathub-beta", url: "https://dl.flathub.org/beta-repo/", repo: "https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo",
+		title: "Flathub Beta", homepage: "https://docs.flathub.org/docs/for-users/installation#flathub-beta-repository", preset: true},
+	{name: "gnome-nightly", url: "https://nightly.gnome.org/repo/", repo: "https://nightly.gnome.org/gnome-nightly.flatpakrepo",
+		title: "GNOME Nightly", homepage: "https://nightly.gnome.org/", preset: true},
+	{name: "cosmic", url: "https://apt.pop-os.org/cosmic/", repo: "https://apt.pop-os.org/cosmic/cosmic.flatpakrepo",
+		title: "COSMIC", homepage: "https://system76.com/cosmic", preset: true},
+	{name: "appcenter", url: "https://flatpak.elementaryos.org/repo/", repo: "https://flatpak.elementary.io/repo.flatpakrepo",
+		title: "AppCenter", homepage: "https://appcenter.elementary.io/", preset: true},
+	{name: "fedora", url: "oci+https://registry.fedoraproject.org", repo: "oci+https://registry.fedoraproject.org",
+		title: "Fedora Flatpaks", homepage: "https://fedoraproject.org/wiki/Flatpak", preset: true},
 }
 
 // knownRemoteOf is the known remote that remote name with url is ("" url:

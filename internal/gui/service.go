@@ -541,6 +541,33 @@ func (s *Service) PinRuntime(path string, pin bool) DeleteReply {
 	return deleteReply([]core.HostResult{*r}, nil)
 }
 
+// Remotes lists every installation's remotes (the global Remotes tab).
+func (s *Service) Remotes() *core.Remotes { return s.p.Remotes(context.Background()) }
+
+// hostReply is a remote action's reply: one host command or a refusal.
+func hostReply(r *core.HostResult, err error) DeleteReply {
+	if err != nil {
+		return deleteReply(nil, err)
+	}
+	return deleteReply([]core.HostResult{*r}, nil)
+}
+
+// AddRemote adds a remote to an installation (by its path).
+func (s *Service) AddRemote(a core.RemoteAdd) DeleteReply {
+	return hostReply(s.p.AddRemote(context.Background(), a))
+}
+
+// DeleteRemote deletes a remote; Flathub and FlatPark are refused.
+func (s *Service) DeleteRemote(install, name string) DeleteReply {
+	return hostReply(s.p.DeleteRemote(context.Background(), install, name))
+}
+
+// SetRemoteEnabled enables or disables a remote; Flathub and FlatPark
+// are not disabled.
+func (s *Service) SetRemoteEnabled(install, name string, on bool) DeleteReply {
+	return hostReply(s.p.SetRemoteEnabled(context.Background(), install, name, on))
+}
+
 // Management is the management mode's state.
 func (s *Service) Management() core.Management { return s.p.Management() }
 
