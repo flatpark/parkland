@@ -22,6 +22,7 @@ import (
 	"github.com/flatpark/parkland/internal/core"
 	"github.com/flatpark/parkland/internal/keyfile"
 	"github.com/flatpark/parkland/internal/portal"
+	"github.com/flatpark/parkland/locales"
 )
 
 // AppID is the Flatpak id; it is also the single-instance bus name's
@@ -66,21 +67,28 @@ func NewService(p *core.Parkland, version, start string) *Service {
 	return s
 }
 
-// Lang is the UI language: zh for a Chinese locale, en otherwise
-// (FPM_LANG overrides).
-func Lang(getenv func(string) string) string {
-	if l := getenv("FPM_LANG"); l == "zh" || l == "en" {
-		return l
+// Lang is the UI language for a system locale: en (the source language)
+// plus every locale file under locales/ (locales.Codes). FPM_LANG
+// wins when it names a supported language. Otherwise the candidates of
+// LANGUAGE/LC_ALL/LC_MESSAGES/LANG (keyfile.LanguageNames) are tried in
+// order, each first as an exact code (pt_BR.UTF-8 → pt-BR), then by its
+// language part (pt_BR → pt); en when none matches.
+func Lang(getenv func(string) string) string { return langIn(getenv, locales.Codes()) }
+
+// langIn is Lang with the supported language codes given (tests try their
+// own list).
+func langIn(getenv func(string) string, codes []string) string {
+	if l := getenv("FPM_LANG"); l != "" {
+		if c := locales.Match(l, codes); c != "" {
+			return c
+		}
 	}
 	for _, n := range keyfile.LanguageNames(getenv) {
-		if strings.HasPrefix(n, "zh") {
-			return "zh"
-		}
-		if n != "C" {
-			return "en"
+		if c := locales.Match(n, codes); c != "" {
+			return c
 		}
 	}
-	return "en"
+	return locales.Source
 }
 
 // SettingsKey is Parkland's own Settings page as a start page (--app
@@ -109,12 +117,15 @@ func (s *Service) SetStart(idOrKey string) string {
 type Env struct {
 	Version string `json:"version"`
 	// Lang is the page's language: Prefs.Lang, else SystemLang.
-	Lang           string `json:"lang"`
-	SystemLang     string `json:"system_lang"`
-	Prefs          Prefs  `json:"prefs"`
-	FlatpakVersion string `json:"flatpak_version"`
-	InSandbox      bool   `json:"in_sandbox"`
-	IntroSeen      bool   `json:"intro_seen"`
+	Lang       string `json:"lang"`
+	SystemLang string `json:"system_lang"`
+	// Languages are the languages the settings offer: en and every locale
+	// file, each with its own name (locales.List).
+	Languages      []locales.Lang `json:"languages"`
+	Prefs          Prefs          `json:"prefs"`
+	FlatpakVersion string         `json:"flatpak_version"`
+	InSandbox      bool           `json:"in_sandbox"`
+	IntroSeen      bool           `json:"intro_seen"`
 	// Start is the page to open ("" the first app, or the intro).
 	Start string `json:"start"`
 	// StartMissing: --app named an app that is not installed.
@@ -135,7 +146,8 @@ func (s *Service) Env() Env {
 	if prefs.Lang != "" {
 		lang = prefs.Lang
 	}
-	return Env{Version: s.version, Lang: lang, SystemLang: s.lang, Prefs: prefs, FlatpakVersion: s.p.FlatpakVersion(), InSandbox: sandbox == nil,
+	return Env{Version: s.version, Lang: lang, SystemLang: s.lang, Languages: locales.List(), Prefs: prefs,
+		FlatpakVersion: s.p.FlatpakVersion(), InSandbox: sandbox == nil,
 		IntroSeen: err == nil, Start: start, Problems: s.p.Problems()}
 }
 

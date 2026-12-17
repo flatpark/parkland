@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/locales"
 )
 
 func TestUseMetainfoName(t *testing.T) {
@@ -51,5 +53,27 @@ func TestUseMetainfoName(t *testing.T) {
 		if a.Name != c.want {
 			t.Errorf("%s %v: name = %q, want %q", c.id, c.langs, a.Name, c.want)
 		}
+	}
+}
+
+// TestUseMetainfoNameExtraLocale: a new locale file is picked up here too.
+func TestUseMetainfoNameExtraLocale(t *testing.T) {
+	old := locales.Files
+	defer func() { locales.Files = old }()
+	locales.Files = fstest.MapFS{
+		"pt-BR.js": &fstest.MapFile{Data: []byte("export const meta = { name: \"Português (Brasil)\" };\n")},
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "files/share/metainfo/org.example.Pt.metainfo.xml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`<component><id>org.example.Pt</id><name>Thing</name><name xml:lang="pt_BR">Coisa</name></component>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &installs.App{ID: "org.example.Pt", DeployDir: dir, Name: "From Desktop"}
+	useMetainfoName(a, []string{"pt_BR.UTF-8", "pt_BR", "pt", "C"})
+	if a.Name != "Coisa" {
+		t.Errorf("name = %q, want Coisa", a.Name)
 	}
 }

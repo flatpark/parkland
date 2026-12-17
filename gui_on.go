@@ -34,13 +34,13 @@ func runGUI(app string) error {
 		fmt.Fprintln(os.Stderr, "org.flatpark.Parkland: flatpark-spawn:", err)
 	}
 	svc := gui.NewService(p, version, app)
-	title := gui.Title(gui.Lang(os.Getenv))
+	title := gui.Title
 	var win *application.WebviewWindow
 	a := application.New(application.Options{
 		Name:        title,
 		Description: "Permissions of installed Flatpak apps",
 		Services:    []application.Service{application.NewService(svc)},
-		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(gui.Assets)},
+		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(gui.Page())},
 		Linux:       application.LinuxOptions{ApplicationID: gui.AppID},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: gui.AppID,

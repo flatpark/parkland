@@ -50,8 +50,11 @@ flatpak install flatpark org.flatpark.Parkland
 flatpak run org.flatpark.Parkland --app <app-id>   # open an app's page
 ```
 
-English and Chinese, following the system's language unless the settings
-pick one.
+Parkland's own texts follow the system's language unless the settings pick
+one; app data (names, descriptions) follows it too. The page's source
+language is English and translations live in
+[`locales/`](locales/): a new
+language is one file there (see [TRANSLATING.md](TRANSLATING.md)).
 
 ## License
 

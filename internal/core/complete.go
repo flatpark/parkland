@@ -18,6 +18,12 @@ import (
 // page, and the entries of a directory on the host, asked for as the
 // path is typed (ListPath).
 
+// Completion labels of the filesystem row (UITexts).
+const (
+	labelHomePath = "A path in the home directory"
+	labelHostPath = "An absolute path on the host"
+)
+
 // fsSpecial are the special names with where each points, in the order
 // the completion lists them; each is offered when the host flatpak
 // understands its catalogue entry.
@@ -67,12 +73,13 @@ func (p *Parkland) fsSuggest(groups []Group) {
 		if !ok || !supported(ce, p.version) {
 			continue
 		}
-		label := text(ce.Label)
+		label := ce.Label
 		row.Suggest = append(row.Suggest, Suggestion{Name: sp.name, Path: sp.path, Label: &label})
 	}
+	homeLabel, hostLabel := labelHomePath, labelHostPath
 	row.Suggest = append(row.Suggest,
-		Suggestion{Name: "~/", Path: h.Home, Label: &Text{"A path in the home directory", "主目录下的路径"}},
-		Suggestion{Name: "/", Label: &Text{"An absolute path on the host", "宿主上的绝对路径"}})
+		Suggestion{Name: "~/", Path: h.Home, Label: &homeLabel},
+		Suggestion{Name: "/", Label: &hostLabel})
 }
 
 // tildePath writes path under home with ~.

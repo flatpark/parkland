@@ -42,23 +42,17 @@ const (
 	Unset = ""
 )
 
-// Text is a string in both UI languages.
-type Text struct {
-	En string `json:"en"`
-	Zh string `json:"zh"`
-}
-
 // Portal is one permission the UI offers.
 type Portal struct {
 	ID    string `json:"id"`    // background, notifications, microphone, speakers, camera, location
 	Table string `json:"table"` // permission store table
 	Entry string `json:"entry"` // id within the table
 	// Location stores "<accuracy>,<timestamp>" instead of a tristate.
-	Location    bool `json:"location,omitempty"`
-	Label       Text `json:"label"`
-	Description Text `json:"description"`
+	Location    bool   `json:"location,omitempty"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
 	// Unset says what the portal does for an app with no entry.
-	Unset Text `json:"unset"`
+	Unset string `json:"unset"`
 	// UnsetAllows: with no entry the portal grants access (and records
 	// "yes"); otherwise it asks the user.
 	UnsetAllows bool `json:"unset_allows"`
@@ -67,43 +61,47 @@ type Portal struct {
 }
 
 var (
-	unsetAllows = Text{
-		"Not set: allowed the first time the app asks, and then recorded as allowed.",
-		"未设置: 应用首次请求时直接允许, 并记录为允许。"}
-	unsetAsks = Text{
-		"Not set: you are asked the first time the app asks.",
-		"未设置: 应用首次请求时询问用户。"}
-	unsetDevice = Text{
-		"Not set: you are asked when a sound server asks on the app's behalf. Only xdg-desktop-portal before 1.19 reads this; newer versions ignore it.",
-		"未设置: 声音服务代表应用请求时询问用户。仅 1.19 之前的 xdg-desktop-portal 读取此项, 新版本已不再使用。"}
+	unsetAllows = "Not set: allowed the first time the app asks, and then recorded as allowed."
+	unsetAsks   = "Not set: you are asked the first time the app asks."
+	unsetDevice = "Not set: you are asked when a sound server asks on the app's behalf. Only xdg-desktop-portal before 1.19 reads this; newer versions ignore it."
 )
 
 // Portals is the list, in display order (Flatseal's).
 var Portals = []Portal{
 	{ID: "background", Table: "background", Entry: "background",
-		Label:       Text{"Background", "后台运行"},
-		Description: Text{"Keep running when its windows are closed, and start automatically at login.", "关闭窗口后继续运行, 并可在登录时自动启动。"},
+		Label:       "Background",
+		Description: "Keep running when its windows are closed, and start automatically at login.",
 		Unset:       unsetAllows, UnsetAllows: true},
 	{ID: "notifications", Table: "notifications", Entry: "notification",
-		Label:       Text{"Notifications", "通知"},
-		Description: Text{"Show notifications.", "显示通知。"},
+		Label:       "Notifications",
+		Description: "Show notifications.",
 		Unset:       unsetAllows, UnsetAllows: true},
 	{ID: "microphone", Table: "devices", Entry: "microphone",
-		Label:       Text{"Microphone", "麦克风"},
-		Description: Text{"Record audio through the Device portal.", "通过 Device 门户录音。"},
+		Label:       "Microphone",
+		Description: "Record audio through the Device portal.",
 		Unset:       unsetDevice, Obsolete: true},
 	{ID: "speakers", Table: "devices", Entry: "speakers",
-		Label:       Text{"Speakers", "扬声器"},
-		Description: Text{"Play audio through the Device portal.", "通过 Device 门户播放音频。"},
+		Label:       "Speakers",
+		Description: "Play audio through the Device portal.",
 		Unset:       unsetDevice, Obsolete: true},
 	{ID: "camera", Table: "devices", Entry: "camera",
-		Label:       Text{"Camera", "摄像头"},
-		Description: Text{"Use cameras through the Camera portal.", "通过 Camera 门户使用摄像头。"},
+		Label:       "Camera",
+		Description: "Use cameras through the Camera portal.",
 		Unset:       unsetAsks},
 	{ID: "location", Table: "location", Entry: "location", Location: true,
-		Label:       Text{"Location", "位置"},
-		Description: Text{"Know where this computer is, through the Location portal.", "通过 Location 门户获取本机位置。"},
+		Label:       "Location",
+		Description: "Know where this computer is, through the Location portal.",
 		Unset:       unsetAsks},
+}
+
+// UITexts lists the English label, description and unset text of every
+// portal: what the page translates with t().
+func UITexts() []string {
+	var out []string
+	for _, p := range Portals {
+		out = append(out, p.Label, p.Description, p.Unset)
+	}
+	return out
 }
 
 // Lookup returns the portal with the given id.

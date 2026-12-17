@@ -55,7 +55,7 @@ func TestPortalsTable(t *testing.T) {
 		if w := want[p.ID]; w != [2]string{p.Table, p.Entry} {
 			t.Errorf("%s: %s/%s, want %v", p.ID, p.Table, p.Entry, w)
 		}
-		if p.Label.En == "" || p.Label.Zh == "" || p.Unset.En == "" || p.Unset.Zh == "" || p.Description.Zh == "" {
+		if p.Label == "" || p.Description == "" || p.Unset == "" {
 			t.Errorf("%s: missing text", p.ID)
 		}
 	}

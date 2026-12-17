@@ -8,7 +8,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/flatpark/parkland/locales"
 )
 
 const fixtureMeta = `<?xml version="1.0" encoding="UTF-8"?>
@@ -88,7 +91,7 @@ func TestMetainfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Name != (Text{"Fixture", "夹具"}) || info.Summary != (Text{"Reads aloud", "朗读"}) {
+	if !reflect.DeepEqual(info.Name, Text{"en": "Fixture", "zh": "夹具"}) || !reflect.DeepEqual(info.Summary, Text{"en": "Reads aloud", "zh": "朗读"}) {
 		t.Errorf("name/summary: %+v %+v", info.Name, info.Summary)
 	}
 	if info.Developer != "Example Devs" || info.ProjectLicense != "MIT" ||
@@ -97,19 +100,19 @@ func TestMetainfo(t *testing.T) {
 	}
 	wantEn := []Block{{Kind: "p", Text: "First paragraph & more."}, {Kind: "ul", Items: []string{"One", "Two"}},
 		{Kind: "p", Text: "Run flatpak override --user --socket=pulseaudio org.example.Fixture to hear it."}}
-	if !reflect.DeepEqual(info.Description.En, wantEn) {
-		t.Errorf("description en:\n%#v", info.Description.En)
+	if !reflect.DeepEqual(info.Description["en"], wantEn) {
+		t.Errorf("description en:\n%#v", info.Description["en"])
 	}
 	wantZh := []Block{{Kind: "p", Text: "第一段。"}, {Kind: "ul", Items: []string{"一"}}}
-	if !reflect.DeepEqual(info.Description.Zh, wantZh) {
-		t.Errorf("description zh:\n%#v", info.Description.Zh)
+	if !reflect.DeepEqual(info.Description["zh"], wantZh) {
+		t.Errorf("description zh:\n%#v", info.Description["zh"])
 	}
 	if len(info.URLs) != 3 || info.URLs[2] != (URL{"vcs-browser", "https://example.org/src"}) {
 		t.Errorf("urls %v", info.URLs)
 	}
 	// Newest first, by date; 1.10 > 1.2.
 	if len(info.Releases) != 2 || info.Version() != "1.10" || info.Releases[0].Date != "2026-11-01" ||
-		info.Releases[0].Description.Zh[0].Text != "最新。" || info.Releases[1].Description.Zh != nil {
+		info.Releases[0].Description["zh"][0].Text != "最新。" || info.Releases[1].Description["zh"] != nil {
 		t.Errorf("releases %+v", info.Releases)
 	}
 
@@ -123,12 +126,12 @@ func TestMetainfo(t *testing.T) {
 		t.Errorf("options %v", slugs)
 	}
 	sp := byslug["speech"]
-	if !sp.Valid || sp.Title != (Text{"Speech playback", "朗读"}) || sp.Help != (Text{"Reads translations aloud.", ""}) ||
+	if !sp.Valid || !reflect.DeepEqual(sp.Title, Text{"en": "Speech playback", "zh": "朗读"}) || !reflect.DeepEqual(sp.Help, Text{"en": "Reads translations aloud."}) ||
 		!reflect.DeepEqual(sp.Flags, []string{"--socket=pulseaudio"}) {
 		t.Errorf("speech %+v", sp)
 	}
-	// No ::title::zh_CN: the Chinese page falls back to English (Zh "").
-	if g := byslug["games"]; !g.Valid || g.Title != (Text{"Games folder", ""}) || len(g.Flags) != 2 {
+	// No ::title::zh_CN: there is no zh title (the page falls back to en).
+	if g := byslug["games"]; !g.Valid || !reflect.DeepEqual(g.Title, Text{"en": "Games folder"}) || len(g.Flags) != 2 {
 		t.Errorf("games %+v", g)
 	}
 	for slug, want := range map[string]string{"bad": "unknown socket type telepathy", "neg": "only flags that grant",
@@ -140,7 +143,7 @@ func TestMetainfo(t *testing.T) {
 	s := info.Spawn
 	if s == nil || s.Level != "listed" || !reflect.DeepEqual(s.Forward, []string{"git", "gh"}) ||
 		!reflect.DeepEqual(s.Shims, []string{"nvim"}) || len(s.Problems) != 1 ||
-		s.Note != (Text{"Extensions run git on the host.", "扩展在宿主上运行 git。"}) {
+		!reflect.DeepEqual(s.Note, Text{"en": "Extensions run git on the host.", "zh": "扩展在宿主上运行 git。"}) {
 		t.Errorf("spawn %+v", s)
 	}
 
@@ -153,8 +156,8 @@ func TestMetainfo(t *testing.T) {
 	os.WriteFile(p, []byte(strings.Replace(fixtureMeta, "<name>Fixture</name>", "<name>Fixture 2</name>", 1)), 0o644)
 	future := time.Now().Add(time.Minute)
 	os.Chtimes(p, future, future)
-	if again, _ := Load(dir, "org.example.Fixture"); again.Name.En != "Fixture 2" {
-		t.Errorf("not reread: %q", again.Name.En)
+	if again, _ := Load(dir, "org.example.Fixture"); again.Name["en"] != "Fixture 2" {
+		t.Errorf("not reread: %q", again.Name["en"])
 	}
 }
 
@@ -167,13 +170,13 @@ func TestFindOrder(t *testing.T) {
 		return `<component><id>org.example.Old</id><name>` + name + `</name><developer_name>Old Dev</developer_name></component>`
 	}
 	writeMeta(t, dir, "files/share/appdata/org.example.Old.appdata.xml", min("appdata"))
-	if info, err := Load(dir, "org.example.Old"); err != nil || info.Name.En != "appdata" || info.Developer != "Old Dev" {
+	if info, err := Load(dir, "org.example.Old"); err != nil || info.Name["en"] != "appdata" || info.Developer != "Old Dev" {
 		t.Fatalf("old path: %+v %v", info, err)
 	}
 	writeMeta(t, dir, "files/share/metainfo/org.example.Old.metainfo.xml", min("files"))
 	writeMeta(t, dir, "export/share/metainfo/org.example.Old.metainfo.xml", min("export"))
-	if info, _ := Load(dir, "org.example.Old"); info.Name.En != "export" {
-		t.Errorf("export first: %q", info.Name.En)
+	if info, _ := Load(dir, "org.example.Old"); info.Name["en"] != "export" {
+		t.Errorf("export first: %q", info.Name["en"])
 	}
 }
 
@@ -185,7 +188,7 @@ func TestCompiledDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := desc(root.child("component"))
-	if len(d.En) != 1 || d.En[0].Text != "Hello" || len(d.Zh) != 2 || d.Zh[0].Text != "你好" || d.Zh[1].Kind != "ol" {
+	if len(d["en"]) != 1 || d["en"][0].Text != "Hello" || len(d["zh"]) != 2 || d["zh"][0].Text != "你好" || d["zh"][1].Kind != "ol" {
 		t.Errorf("%+v", d)
 	}
 }
@@ -265,7 +268,7 @@ func TestCatalog(t *testing.T) {
 			t.Fatalf("components %d", c.Components)
 		}
 		rs := c.Releases("org.example.Fixture", "stable")
-		if len(rs) != 3 || rs[0].Version != "1.11" || rs[0].Description.Zh[0].Text != "更快。" || rs[1].Type != "development" {
+		if len(rs) != 3 || rs[0].Version != "1.11" || rs[0].Description["zh"][0].Text != "更快。" || rs[1].Type != "development" {
 			t.Fatalf("releases %+v", rs)
 		}
 		n := Newer(rs, "1.10")
@@ -313,5 +316,25 @@ func TestHostCatalogs(t *testing.T) {
 		if c.Components == 0 {
 			t.Errorf("%s: no components", p)
 		}
+	}
+}
+
+// TestTextVariants: each supported UI language picks its own variant of a
+// translated element by its fallback chain (pt-BR → pt_BR, pt-BR, pt); a
+// new language file is all it takes.
+func TestTextVariants(t *testing.T) {
+	old := locales.Files
+	defer func() { locales.Files = old }()
+	locales.Files = fstest.MapFS{
+		"pt-BR.js": &fstest.MapFile{Data: []byte("export const meta = { name: \"Português (Brasil)\" };\n")},
+	}
+	if got := pickText(map[string]string{"en": "Portable", "pt_BR": "Portátil", "pt": "Portátil (pt)"}); got["pt-BR"] != "Portátil" || got["en"] != "Portable" {
+		t.Errorf("pt_BR variant: %+v", got)
+	}
+	if got := pickText(map[string]string{"en": "Portable", "pt": "Portátil (pt)"}); got["pt-BR"] != "Portátil (pt)" {
+		t.Errorf("pt fallback: %+v", got)
+	}
+	if got := pickText(map[string]string{"en": "Portable"}); len(got) != 1 || got["pt-BR"] != "" {
+		t.Errorf("missing translation: %+v", got)
 	}
 }

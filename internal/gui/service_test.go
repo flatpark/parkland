@@ -6,11 +6,14 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/flatpark/flatpark-spawn/spawnconf"
@@ -19,61 +22,378 @@ import (
 	"github.com/flatpark/parkland/internal/flatpaktest"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/spawnpayload"
+	"github.com/flatpark/parkland/locales"
 )
 
 var cjk = regexp.MustCompile(`[\p{Han}]`)
 
-// enKeys are the keys of i18n.js's EN table.
-func enKeys(t *testing.T) map[string]string {
-	data, err := os.ReadFile("assets/i18n.js")
+// localeCodes lists the translation files on disk (locales/*.js).
+func localeCodes(t *testing.T) []string {
+	t.Helper()
+	des, err := os.ReadDir(filepath.Join("..", "..", "locales"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := string(data)
-	i := strings.Index(src, "export const EN = {")
-	if i < 0 {
-		t.Fatal("no EN table")
+	var out []string
+	for _, de := range des {
+		if de.IsDir() || !strings.HasSuffix(de.Name(), ".js") {
+			continue
+		}
+		out = append(out, strings.TrimSuffix(de.Name(), ".js"))
 	}
-	re := regexp.MustCompile(`(?s)\n\s*"((?:[^"\\]|\\.)*)":\s*\n?\s*"((?:[^"\\]|\\.)*)"`)
-	out := map[string]string{}
-	for _, m := range re.FindAllStringSubmatch(src[i:], -1) {
-		out[m[1]] = m[2]
+	sort.Strings(out)
+	if len(out) == 0 {
+		t.Fatal("no locales/*.js")
 	}
 	return out
 }
 
-// TestI18n: every Chinese string in app.js has its English, and no
-// translation is left without a use.
-func TestI18n(t *testing.T) {
-	en := enKeys(t)
-	if len(en) < 100 {
-		t.Fatalf("only %d entries parsed", len(en))
+// localeTables reads one locale file: the English source → translation
+// table and spawnconf's route reasons in that language.
+func localeTables(t *testing.T, code string) (texts, reasons map[string]string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "locales", code+".js"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	src := string(data)
+	// The meta line is not a translation table; cut it out so quoted keys
+	// there could not be mistaken for entries.
+	src = regexp.MustCompile(`(?s)export\s+const\s+meta\s*=\s*\{.*?\};`).ReplaceAllString(src, "")
+	head, tail := src, ""
+	if i := strings.Index(src, "export const reasons"); i >= 0 {
+		head, tail = src[:i], src[i:]
+	}
+	pairs := regexp.MustCompile(`"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)"`)
+	split := func(s string) map[string]string {
+		out := map[string]string{}
+		for _, m := range pairs.FindAllStringSubmatch(s, -1) {
+			out[m[1]] = m[2]
+		}
+		return out
+	}
+	return split(head), split(tail)
+}
+
+// spawnReasons is every spawnconf.Reason constant (a fixed list: add to it
+// when spawnconf gains one).
+func spawnReasons() []spawnconf.Reason {
+	return []spawnconf.Reason{
+		spawnconf.ReasonEmpty, spawnconf.ReasonOff, spawnconf.ReasonRelative,
+		spawnconf.ReasonBadName, spawnconf.ReasonLocal, spawnconf.ReasonExplicit,
+		spawnconf.ReasonNotListed, spawnconf.ReasonSandboxHas, spawnconf.ReasonPrivate,
+		spawnconf.ReasonHostHas, spawnconf.ReasonHostLacks, spawnconf.ReasonExists,
+		spawnconf.ReasonSandboxOnly, spawnconf.ReasonMissing, spawnconf.ReasonCommand,
+	}
+}
+
+// jsLiterals returns the contents of every string literal in a JS source:
+// comments are skipped, and a template literal's ${…} expressions are
+// walked as code so the strings inside them count too.
+func jsLiterals(src string) []string {
+	type frame struct {
+		tpl   bool // template literal text
+		expr  bool // code inside ${…}
+		brace int
+	}
+	var out []string
+	stack := []frame{{}}
+	i, n := 0, len(src)
+	for i < n {
+		f := &stack[len(stack)-1]
+		c := src[i]
+		if f.tpl {
+			switch {
+			case c == '\\':
+				i += 2
+			case c == '`':
+				stack = stack[:len(stack)-1]
+				i++
+			case c == '$' && i+1 < n && src[i+1] == '{':
+				stack = append(stack, frame{expr: true})
+				i += 2
+			default:
+				i++
+			}
+			continue
+		}
+		switch {
+		case c == '/' && i+1 < n && src[i+1] == '/':
+			j := strings.IndexByte(src[i:], '\n')
+			if j < 0 {
+				i = n
+			} else {
+				i += j
+			}
+		case c == '/' && i+1 < n && src[i+1] == '*':
+			j := strings.Index(src[i+2:], "*/")
+			if j < 0 {
+				i = n
+			} else {
+				i += j + 4
+			}
+		case c == '"' || c == '\'':
+			j := i + 1
+			for j < n && src[j] != c {
+				if src[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			out = append(out, src[i+1:min(j, n)])
+			i = j + 1
+		case c == '`':
+			stack = append(stack, frame{tpl: true})
+			i++
+		case c == '{' && f.expr:
+			f.brace++
+			i++
+		case c == '}' && f.expr:
+			if f.brace == 0 {
+				stack = stack[:len(stack)-1]
+			} else {
+				f.brace--
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+// tableValues returns the string values of the object literal `const name = {…}`:
+// every string that follows a colon, which is each value and no key.
+func tableValues(t *testing.T, src, name string, want int) []string {
+	t.Helper()
+	i := strings.Index(src, "const "+name+" = {")
+	if i < 0 {
+		t.Fatalf("no table %s in app.js", name)
+	}
+	seg := src[i:]
+	// to the closing brace of the object, skipping over string values
+	depth, k := 0, strings.IndexByte(seg, '{')
+outer:
+	for ; k < len(seg); k++ {
+		switch {
+		case seg[k] == '/' && k+1 < len(seg) && seg[k+1] == '/':
+			if j := strings.IndexByte(seg[k:], '\n'); j < 0 {
+				k = len(seg)
+			} else {
+				k += j
+			}
+		case seg[k] == '/' && k+1 < len(seg) && seg[k+1] == '*':
+			if j := strings.Index(seg[k+2:], "*/"); j < 0 {
+				k = len(seg)
+			} else {
+				k += j + 3
+			}
+		case seg[k] == '"' || seg[k] == '\'':
+			q := seg[k]
+			for k++; k < len(seg) && seg[k] != q; k++ {
+				if seg[k] == '\\' {
+					k++
+				}
+			}
+		case seg[k] == '{':
+			depth++
+		case seg[k] == '}':
+			depth--
+			if depth == 0 {
+				break outer
+			}
+		}
+	}
+	if depth != 0 {
+		t.Fatalf("table %s has no end", name)
+	}
+	re := regexp.MustCompile(`:\s*"((?:[^"\\\n]|\\.)*)"`)
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(seg[:k+1], -1) {
+		out = append(out, m[1])
+	}
+	if len(out) < want {
+		t.Fatalf("table %s: %d values, want at least %d", name, len(out), want)
+	}
+	return out
+}
+
+// The tables whose values go through t() by key at run time, and how many
+// values each has.
+var literalTables = map[string]int{
+	"GROUPS": 11, "STATUS": 8, "PWANT": 3, "PWANT_TIP": 3, "FIELDS": 4,
+	"BOPS": 3, "BOP_TIP": 3, "SKIP": 6, "WARN": 5, "HINTS": 7,
+	"SOURCE": 5, "URLS": 9, "MODE": 3, "VIA": 5, "PRESET_DESC": 7,
+}
+
+// requiredTexts is what a complete translation covers: every t("…")
+// literal with letters in it, every value of the tables t() looks up by
+// key, and every text the Go backend hands to the page.
+func requiredTexts(t *testing.T, src string) []string {
+	t.Helper()
+	set := map[string]bool{}
+	letters := regexp.MustCompile(`[A-Za-z]`)
+	tlit := regexp.MustCompile(`\bt\(\s*"((?:[^"\\\n]|\\.)*)"`)
+	for _, m := range tlit.FindAllStringSubmatch(src, -1) {
+		if letters.MatchString(m[1]) {
+			set[m[1]] = true
+		}
+	}
+	for name, want := range literalTables {
+		for _, v := range tableValues(t, src, name, want) {
+			set[v] = true
+		}
+	}
+	for _, s := range BackendTexts() {
+		set[s] = true
+	}
+	out := make([]string, 0, len(set))
+	for s := range set {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TestI18n: every locales/<code>.js is a real translation file: its keys
+// exist in app.js or come from the Go backend (or spawnconf, for reasons),
+// its placeholders match, and it has a meta.name. Chinese must be complete;
+// other languages may be partial (the page falls back to English and warns).
+func TestI18n(t *testing.T) {
 	data, err := os.ReadFile("assets/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(data)
-	// t("…") calls, and the values of the GROUPS and WARN tables that are
-	// passed to t() by key.
-	lit := regexp.MustCompile(`(?:\bt\(|:\s*)"((?:[^"\\\n]|\\.)*)"`)
 	used := map[string]bool{}
-	for _, m := range lit.FindAllStringSubmatch(src, -1) {
-		s := m[1]
-		if !cjk.MatchString(s) {
-			continue
-		}
+	for _, s := range jsLiterals(src) {
 		used[s] = true
-		if _, ok := en[s]; !ok {
-			t.Errorf("no English for %q", s)
+	}
+	backend := map[string]bool{}
+	for _, s := range BackendTexts() {
+		backend[s] = true
+	}
+	if len(backend) < 50 {
+		t.Fatalf("BackendTexts: only %d texts", len(backend))
+	}
+	ph := regexp.MustCompile(`\{\d+\}`)
+	knownReasons := map[string]bool{}
+	for _, r := range spawnReasons() {
+		knownReasons[string(r)] = true
+	}
+	for _, code := range localeCodes(t) {
+		texts, reasons := localeTables(t, code)
+		if code == "zh" && len(texts) < 50 {
+			t.Errorf("zh.js: only %d entries parsed", len(texts))
+		}
+		if name, err := locales.MetaName(os.DirFS(filepath.Join("..", "..", "locales")), code); err != nil || strings.TrimSpace(name) == "" {
+			t.Errorf("%s.js: meta.name: %v", code, err)
+		}
+		for k, v := range texts {
+			if !used[k] && !backend[k] {
+				t.Errorf("%s.js: key %q is neither an app.js literal nor a backend text", code, k)
+			}
+			a, b := ph.FindAllString(k, -1), ph.FindAllString(v, -1)
+			sort.Strings(a)
+			sort.Strings(b)
+			if strings.Join(a, " ") != strings.Join(b, " ") {
+				t.Errorf("%s.js: placeholders differ: %q %v → %q %v", code, k, a, v, b)
+			}
+		}
+		for k := range reasons {
+			if !knownReasons[k] {
+				t.Errorf("%s.js: reasons has a key spawnconf does not return: %q", code, k)
+			}
 		}
 	}
-	for k, v := range en {
-		if !used[k] && cjk.MatchString(k) {
-			t.Errorf("unused translation %q", k)
+
+	// Completeness is required for Chinese only.
+	zh, _ := localeTables(t, "zh")
+	req := requiredTexts(t, src)
+	if len(zh) < 100 {
+		t.Fatalf("zh.js: only %d entries parsed", len(zh))
+	}
+	for _, k := range req {
+		if _, ok := zh[k]; !ok {
+			t.Errorf("no Chinese for %q", k)
 		}
-		if strings.Count(k, "{") != strings.Count(v, "{") {
-			t.Errorf("placeholders differ: %q → %q", k, v)
+	}
+
+	// app.js is English: no Han left.
+	if cjk.MatchString(src) {
+		for n, line := range strings.Split(src, "\n") {
+			if cjk.MatchString(line) {
+				t.Errorf("app.js:%d has Chinese: %s", n+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// TestI18nReasons: the reasons table is exactly what spawnconf can put in a
+// Decision; zh must have all of them.
+func TestI18nReasons(t *testing.T) {
+	_, zh := localeTables(t, "zh")
+	for _, r := range spawnReasons() {
+		if _, ok := zh[string(r)]; !ok {
+			t.Errorf("no Chinese for reason %q", r)
+		}
+	}
+}
+
+// TestI18nCoverage prints, for each language, how much of the required
+// texts and reasons it covers and what is missing: go test ./internal/gui
+// -run TestI18nCoverage -v (for translators). Only zh has to be complete.
+func TestI18nCoverage(t *testing.T) {
+	data, err := os.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := requiredTexts(t, string(data))
+	reasons := spawnReasons()
+	for _, code := range localeCodes(t) {
+		texts, rs := localeTables(t, code)
+		var missing, missingR []string
+		for _, k := range req {
+			if _, ok := texts[k]; !ok {
+				missing = append(missing, k)
+			}
+		}
+		for _, r := range reasons {
+			if _, ok := rs[string(r)]; !ok {
+				missingR = append(missingR, string(r))
+			}
+		}
+		pct := 100 * float64(len(req)-len(missing)) / float64(len(req))
+		rpct := 100 * float64(len(reasons)-len(missingR)) / float64(len(reasons))
+		t.Logf("%s: %d/%d texts (%.1f%%), %d/%d reasons (%.1f%%)", code,
+			len(req)-len(missing), len(req), pct, len(reasons)-len(missingR), len(reasons), rpct)
+		for _, k := range missing {
+			t.Logf("  missing text: %q", k)
+		}
+		for _, k := range missingR {
+			t.Logf("  missing reason: %q", k)
+		}
+		if code == "zh" && (len(missing) > 0 || len(missingR) > 0) {
+			t.Errorf("zh.js is incomplete (%d texts, %d reasons missing)", len(missing), len(missingR))
+		}
+	}
+}
+
+// TestAssetsEmbed: the page the window loads carries the translation files
+// too, at locales/ where i18n.js imports them, and the locales list sees them.
+func TestAssetsEmbed(t *testing.T) {
+	page := Page()
+	for _, name := range []string{"index.html", "app.js", "i18n.js", "locales/zh.js"} {
+		if _, err := fs.ReadFile(page, name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, code := range localeCodes(t) {
+		if _, err := fs.ReadFile(page, "locales/"+code+".js"); err != nil {
+			t.Errorf("locales/%s.js not embedded: %v", code, err)
+		}
+		if !strings.Contains(strings.Join(locales.Codes(), " "), code) {
+			t.Errorf("locales.Codes does not list %q", code)
 		}
 	}
 }
@@ -87,13 +407,25 @@ func TestNoEllipsis(t *testing.T) {
 			t.Errorf("button label with an ellipsis: %s", m[0])
 		}
 	}
-	for k, v := range enKeys(t) {
-		for _, s := range []string{k, v} {
-			if strings.HasSuffix(s, "…") || strings.HasSuffix(s, "...") {
-				t.Errorf("text ends in an ellipsis: %q", s)
+	for _, code := range localeCodes(t) {
+		texts, _ := localeTables(t, code)
+		for k, v := range texts {
+			for _, s := range []string{k, v} {
+				if strings.HasSuffix(s, "…") || strings.HasSuffix(s, "...") {
+					t.Errorf("%s.js: text ends in an ellipsis: %q", code, s)
+				}
 			}
 		}
 	}
+}
+
+func envOf(kv ...string) func(string) string {
+	m := map[string]string{}
+	for _, s := range kv {
+		k, v, _ := strings.Cut(s, "=")
+		m[k] = v
+	}
+	return func(k string) string { return m[k] }
 }
 
 func TestLang(t *testing.T) {
@@ -107,14 +439,91 @@ func TestLang(t *testing.T) {
 		"LC_MESSAGES=zh_CN.UTF-8 LANG=C":   "zh",
 		"LANGUAGE=C:zh_CN LANG=zh_CN.UTF8": "zh",
 	} {
-		m := map[string]string{}
-		for _, kv := range strings.Fields(env) {
-			k, v, _ := strings.Cut(kv, "=")
-			m[k] = v
-		}
-		if got := Lang(func(k string) string { return m[k] }); got != want {
+		m := envOf(strings.Fields(env)...)
+		if got := Lang(m); got != want {
 			t.Errorf("%q: %s, want %s", env, got, want)
 		}
+	}
+	// With more languages the same rules apply: an exact code first, then
+	// the language part, then the next candidate.
+	codes := []string{"en", "zh", "de", "pt-BR"}
+	for env, want := range map[string]string{
+		"LANG=pt_BR.UTF-8":             "pt-BR",
+		"LANG=pt_PT.UTF-8":             "pt-BR",
+		"LANG=de_DE.UTF-8":             "de",
+		"LANG=fr_FR.UTF-8":             "en",
+		"FPM_LANG=pt_BR":               "pt-BR",
+		"LANGUAGE=fr:de_DE LANG=zh_CN": "de",
+		"LANG=zh_TW.UTF-8":             "zh",
+		"FPM_LANG=xx LANG=de_DE.UTF-8": "de",
+		"LANGUAGE=pt_BR:de LANG=zh_CN": "pt-BR",
+		"FPM_LANG=de LANG=en_US.UTF-8": "de",
+	} {
+		if got := langIn(envOf(strings.Fields(env)...), codes); got != want {
+			t.Errorf("%q with %v: %s, want %s", env, codes, got, want)
+		}
+	}
+	// An exact regional code wins over the bare language when both exist.
+	if got := langIn(envOf("LANG=zh_TW.UTF-8"), []string{"en", "zh", "zh-TW"}); got != "zh-TW" {
+		t.Errorf("zh_TW with zh-TW file: %s", got)
+	}
+}
+
+// TestExtraLocale: a new language is one file under locales/ (here a
+// fstest.MapFS in place of the embedded files): the list, Lang matching and
+// the prefs check all take it, with no Go change.
+func TestExtraLocale(t *testing.T) {
+	old := locales.Files
+	defer func() { locales.Files = old }()
+	zh, err := os.ReadFile(filepath.Join("..", "..", "locales", "zh.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	locales.Files = fstest.MapFS{
+		"zh.js": &fstest.MapFile{Data: zh},
+		"xx.js": &fstest.MapFile{Data: []byte("export const meta = { name: \"Testish\" };\n\nconst xx = {\n  \"Parkland\": \"Parkland\",\n  \"Global settings\": \"Testish global\",\n};\n\nexport default xx;\n\nexport const reasons = {};\n")},
+	}
+	codes := locales.Codes()
+	if codes[0] != "en" || !strings.Contains(" "+strings.Join(codes, " ")+" ", " xx ") {
+		t.Fatalf("locales.Codes = %v, want en and xx", codes)
+	}
+	var name string
+	for _, l := range locales.List() {
+		if l.Code == "xx" {
+			name = l.Name
+		}
+	}
+	if name != "Testish" {
+		t.Errorf("locales.List: xx name %q, want Testish", name)
+	}
+	if got := Lang(envOf("FPM_LANG=xx")); got != "xx" {
+		t.Errorf("FPM_LANG=xx: %s", got)
+	}
+	if got := Lang(envOf("LANG=xx_YY.UTF-8")); got != "xx" {
+		t.Errorf("LANG=xx_YY.UTF-8: %s", got)
+	}
+	if got := Lang(envOf("LANG=en_US.UTF-8")); got != "en" {
+		t.Errorf("LANG=en_US.UTF-8 with xx: %s", got)
+	}
+	if !validPrefs(Prefs{Lang: "xx"}) || !validPrefs(Prefs{Lang: "en"}) || validPrefs(Prefs{Lang: "yy"}) {
+		t.Errorf("validPrefs does not take the new locale")
+	}
+	home := t.TempDir()
+	p := core.New(core.Options{Env: installs.Env{Getenv: func(string) string { return "" }, Home: home}, FlatpakVersion: "1.18.6"})
+	s := NewService(p, "test", "")
+	s.ConfigDir = filepath.Join(home, "cfg")
+	e, err := s.SetPrefs(Prefs{Lang: "xx"})
+	if err != nil || e.Lang != "xx" {
+		t.Errorf("SetPrefs(xx): %v %+v", err, e)
+	}
+	found := false
+	for _, l := range s.Env().Languages {
+		if l.Code == "xx" && l.Name == "Testish" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Env.Languages lacks xx: %+v", s.Env().Languages)
 	}
 }
 
