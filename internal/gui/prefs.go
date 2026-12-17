@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/flatpark/parkland/locales"
 )
 
 // Prefs are Parkland's own settings (the Settings page), kept in
 // <config>/parkland/settings.json. An empty value follows the system.
 type Prefs struct {
-	// Lang: "", "zh" or "en".
+	// Lang: "" (follow the system) or a supported code: en, or a locale
+	// file's name under locales/ (locales.Codes).
 	Lang string `json:"lang,omitempty"`
 	// Theme: "", "light" or "dark".
 	Theme string `json:"theme,omitempty"`
@@ -33,7 +37,7 @@ func (s *Service) prefs() Prefs {
 }
 
 func validPrefs(p Prefs) bool {
-	return (p.Lang == "" || p.Lang == "zh" || p.Lang == "en") &&
+	return (p.Lang == "" || slices.Contains(locales.Codes(), p.Lang)) &&
 		(p.Theme == "" || p.Theme == "light" || p.Theme == "dark")
 }
 

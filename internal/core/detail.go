@@ -4,14 +4,6 @@ import (
 	"github.com/flatpark/parkland/internal/perms"
 )
 
-// Text is a string in both UI languages.
-type Text struct {
-	En string `json:"en"`
-	Zh string `json:"zh"`
-}
-
-func text(t perms.Text) Text { return Text{t.En, t.Zh} }
-
 // Detail is the permission page of an app, or of the global override.
 type Detail struct {
 	Key    string  `json:"key"` // row key, or GlobalKey
@@ -76,8 +68,8 @@ type Group struct {
 type Row struct {
 	Entry       string `json:"entry"` // catalogue id
 	Type        string `json:"type"`  // toggle, list
-	Label       Text   `json:"label"`
-	Description Text   `json:"description"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
 	Example     string `json:"example,omitempty"`
 	Flag        string `json:"flag"`
 	MinVersion  string `json:"min_version"`
@@ -111,8 +103,8 @@ type Suggestion struct {
 	Name string `json:"name"`
 	// Path is where it points on this host (~ for the home directory), ""
 	// unknown; Label says what it is, when the name does not.
-	Path  string `json:"path,omitempty"`
-	Label *Text  `json:"label,omitempty"`
+	Path  string  `json:"path,omitempty"`
+	Label *string `json:"label,omitempty"`
 }
 
 // Prov is where an effective entry comes from.
@@ -221,6 +213,12 @@ const (
 	readOnly                   // the system's global override
 )
 
+// Labels of the rows the catalogue has no entry for (UITexts).
+const (
+	labelA11yBus = "Accessibility bus names"
+	labelPolicy  = "Generic policies"
+)
+
 // buildGroups lays the stack's entries out along the catalogue.
 func buildGroups(s *perms.Stack, version string, mode pageMode) []Group {
 	entries := s.Entries()
@@ -248,7 +246,7 @@ func buildGroups(s *perms.Stack, version string, mode pageMode) []Group {
 			if ce.Group != g {
 				continue
 			}
-			row := Row{Entry: ce.ID, Label: text(ce.Label), Description: text(ce.Description), Example: ce.Example,
+			row := Row{Entry: ce.ID, Label: ce.Label, Description: ce.Description, Example: ce.Example,
 				Flag: ce.Flag, MinVersion: ce.MinVersion, Supported: supported(ce, version), Extra: ce.Extra}
 			if ce.Type == perms.Toggle {
 				row.Type = "toggle"
@@ -320,9 +318,9 @@ func buildGroups(s *perms.Stack, version string, mode pageMode) []Group {
 		if len(vals) == 0 {
 			continue
 		}
-		id, label := "a11y-bus", Text{"Accessibility bus names", "无障碍总线名称"}
+		id, label := "a11y-bus", labelA11yBus
 		if kind == perms.KindPolicy {
-			id, label = "policy", Text{"Generic policies", "通用策略 ([Policy …])"}
+			id, label = "policy", labelPolicy
 		}
 		other.Rows = append(other.Rows, Row{Entry: id, Type: "list", Label: label, Supported: true, Values: vals,
 			ReadOnly: "no-editor"})

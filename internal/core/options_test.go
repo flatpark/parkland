@@ -224,7 +224,7 @@ func TestAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := d.About
-	if a == nil || a.Name.Zh != "建议权限夹具" || a.Version != "1.2.0" || len(a.Releases) != 3 || len(a.URLs) != 3 ||
+	if a == nil || a.Name["zh"] != "建议权限夹具" || a.Version != "1.2.0" || len(a.Releases) != 3 || len(a.URLs) != 3 ||
 		a.Ref != "app/"+optID+"/x86_64/stable" || a.Origin != "test" || a.Installation != "user" ||
 		len(a.Commit) != 12 || a.Installed == "" {
 		t.Errorf("about %+v", a)
@@ -240,7 +240,7 @@ func TestAbout(t *testing.T) {
 <release version="1.2.0" timestamp="1795651200"/></releases>
 <bundle type="flatpak">app/`+optID+`/x86_64/stable</bundle></component></components>`), 0o644)
 	d, _ = f.p.Detail(optKey)
-	if a := d.About; len(a.Newer) != 1 || a.Newer[0].Version != "1.3.0" || a.Newer[0].Description.En[0].Text != "Printers." {
+	if a := d.About; len(a.Newer) != 1 || a.Newer[0].Version != "1.3.0" || a.Newer[0].Description["en"][0].Text != "Printers." {
 		t.Errorf("newer %+v", a.Newer)
 	}
 }

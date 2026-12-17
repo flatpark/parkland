@@ -63,7 +63,7 @@ const Call = {
     const m = name.split(".").pop();
     calls.push(m);
     switch (m) {
-      case "Env": return { version: "smoke", lang, system_lang: lang, prefs: {}, flatpak_version: "1.18.6", intro_seen: true, start: "" };
+      case "Env": return { version: "smoke", lang, system_lang: lang, languages: [{ code: "en", name: "English" }, { code: "zh", name: "中文" }], prefs: {}, flatpak_version: "1.18.6", intro_seen: true, start: "" };
       case "List": return list;
       case "Detail": if (!pages[args[0]]) throw new Error("no page " + args[0]); return structuredClone(pages[args[0]]);
       case "Icon": return "";
@@ -109,6 +109,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fpm-smoke-"));
 globalThis.__wails = { Call, Events, Clipboard: { SetText: async () => {} }, Window: { ToggleMaximise() {}, Close() {} } };
 fs.writeFileSync(path.join(tmp, "runtime.js"), "export const { Call, Events, Clipboard, Window } = globalThis.__wails;\n");
 fs.copyFileSync(path.join(assets, "i18n.js"), path.join(tmp, "i18n.js"));
+fs.cpSync(path.join(assets, "..", "..", "..", "locales"), path.join(tmp, "locales"), { recursive: true });
 fs.writeFileSync(path.join(tmp, "app.js"),
   fs.readFileSync(path.join(assets, "app.js"), "utf8").replace('from "/wails/runtime.js"', 'from "./runtime.js"'));
 const warn = console.warn;

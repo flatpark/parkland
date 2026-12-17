@@ -32,8 +32,8 @@ type PermTerm struct {
 	Entry string `json:"entry"`
 	Group string `json:"group"`
 	// Name is the list value ("" for a switch); Label the switch's label.
-	Name  string `json:"name,omitempty"`
-	Label *Text  `json:"label,omitempty"`
+	Name  string  `json:"name,omitempty"`
+	Label *string `json:"label,omitempty"`
 	// Path is where a filesystem value points on this host (~ for the
 	// home directory), when that differs from Name.
 	Path string `json:"path,omitempty"`
@@ -335,7 +335,7 @@ func (p *Parkland) PermissionIndex() *PermIndex {
 		term := PermTerm{ID: termID(ce.ID, name), Entry: ce.ID, Group: string(ce.Group), Name: name,
 			Apps: map[string]PermHit{}}
 		if name == "" {
-			l := text(ce.Label)
+			l := ce.Label
 			term.Label = &l
 		} else if it.Kind == perms.KindFilesystem {
 			if t := resolve(name); t.Path != "" {

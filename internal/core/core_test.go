@@ -407,7 +407,7 @@ func TestFsSuggest(t *testing.T) {
 	if strings.Join(names, " ") != "xdg-desktop xdg-documents xdg-download xdg-music xdg-pictures xdg-public-share xdg-templates xdg-videos xdg-data xdg-cache xdg-config xdg-run/ home host host-os host-etc host-root ~/ /" {
 		t.Errorf("order %v", names)
 	}
-	if s := r.Suggest[len(r.Suggest)-7]; s.Name != "home" || s.Label == nil || s.Label.Zh != "主目录" {
+	if s := r.Suggest[len(r.Suggest)-7]; s.Name != "home" || s.Label == nil || *s.Label != "All user files" {
 		t.Errorf("home %+v", s)
 	}
 	// Each flatpak takes as an override ("/" only starts a path: flatpak

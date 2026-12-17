@@ -1,18 +1,17 @@
 package core
 
 import (
-	"strings"
-
 	"github.com/flatpark/parkland/internal/appinfo"
 	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/locales"
 )
 
 // useMetainfoName replaces an app's name (its desktop file's Name, else its
 // id) with its metainfo's <name>, which software centres show and which is
 // often shorter ("Wine" against "Wine Windows Program Loader"). The name is
-// Chinese when a Chinese locale comes before English in langs and there is
-// a Chinese name, English otherwise. No metainfo, or a broken one, keeps
-// the name: the about page reports the error.
+// in the first of langs (keyfile.LanguageNames) that matches a supported UI
+// language and has a name in the metainfo, English otherwise. No metainfo,
+// or a broken one, keeps the name: the about page reports the error.
 //
 // nameOverrides wins over both: apps whose every source of a name is ugly.
 func useMetainfoName(a *installs.App, langs []string) {
@@ -24,17 +23,16 @@ func useMetainfoName(a *installs.App, langs []string) {
 	if err != nil {
 		return
 	}
-	name := info.Name.En
+	codes := locales.Codes()
+	name := ""
 	for _, l := range langs {
-		if strings.HasPrefix(l, "zh") {
-			if info.Name.Zh != "" {
-				name = info.Name.Zh
-			}
+		if code := locales.Match(l, codes); code != "" {
+			name = info.Name[code]
 			break
 		}
-		if l == "C" || l == "en" || strings.HasPrefix(l, "en_") || strings.HasPrefix(l, "en.") {
-			break
-		}
+	}
+	if name == "" {
+		name = info.Name[locales.Source]
 	}
 	if name != "" {
 		a.Name = name

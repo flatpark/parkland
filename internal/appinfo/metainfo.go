@@ -4,9 +4,10 @@
 // suggestions) — and what the remote's AppStream catalogue knows of newer
 // releases.
 //
-// Text comes out in both UI languages ({en, zh}), as plain text cut into
-// paragraphs and lists: the page lays it out and never takes markup from
-// a metainfo file.
+// Text comes out in each UI language Parkland supports, as a map keyed by
+// the language code ({"en": …, "zh": …}, missing when there is no
+// translation), as plain text cut into paragraphs and lists: the page lays
+// it out and never takes markup from a metainfo file.
 package appinfo
 
 import (
@@ -19,14 +20,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/flatpark/parkland/locales"
 )
 
-// Text is a string in both UI languages; Zh is "" when there is no
-// Chinese translation (the page then shows En).
-type Text struct {
-	En string `json:"en"`
-	Zh string `json:"zh,omitempty"`
-}
+// Text is a string in each UI language Parkland supports, keyed by the
+// language code; a missing language means no translation (the page then
+// shows "en").
+type Text map[string]string
 
 // Block is a paragraph (Kind "p", Text) or a list ("ul"/"ol", Items).
 type Block struct {
@@ -35,14 +36,11 @@ type Block struct {
 	Items []string `json:"items,omitempty"`
 }
 
-// Desc is a description in both languages (Zh nil: none).
-type Desc struct {
-	En []Block `json:"en,omitempty"`
-	Zh []Block `json:"zh,omitempty"`
-}
+// Desc is a description in each UI language, keyed by the language code.
+type Desc map[string][]Block
 
 // Empty reports whether there is no text at all.
-func (d Desc) Empty() bool { return len(d.En) == 0 && len(d.Zh) == 0 }
+func (d Desc) Empty() bool { return len(d) == 0 }
 
 // URL is one <url type=…>.
 type URL struct {
@@ -186,7 +184,9 @@ func ParseFile(path string) (*Info, error) {
 	return info, nil
 }
 
-// Languages: what counts as Chinese (simplified first) and as English.
+// Fallback chains for two languages that take more than the plain
+// language tag: Chinese keeps its old order (simplified first, then "zh",
+// then traditional); English also takes the untagged text ("" and "C").
 var (
 	zhLangs = []string{"zh_CN", "zh-CN", "zh_Hans", "zh-Hans", "zh_SG", "zh-SG", "zh", "zh_TW", "zh-TW", "zh_Hant", "zh-Hant", "zh_HK", "zh-HK"}
 	enLangs = []string{"", "C", "en", "en_US", "en-US", "en_GB", "en-GB"}
@@ -201,8 +201,41 @@ func pick(m map[string]string, langs []string) string {
 	return ""
 }
 
+// variants is the lookup order of one UI language code: zh and en keep
+// their own lists; others try the region with an underscore, then the code
+// itself, then shorter prefixes ("pt-BR" → pt_BR, pt-BR, pt).
+func variants(code string) []string {
+	switch code {
+	case locales.Source:
+		return enLangs
+	case "zh":
+		return zhLangs
+	}
+	parts := strings.Split(code, "-")
+	var out []string
+	for i := len(parts); i >= 1; i-- {
+		c := strings.Join(parts[:i], "-")
+		if i > 1 {
+			out = append(out, strings.ReplaceAll(c, "-", "_"))
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// pickText picks one variant per supported UI language into a Text.
+func pickText(m map[string]string) Text {
+	out := Text{}
+	for _, code := range locales.Codes() {
+		if v := pick(m, variants(code)); v != "" {
+			out[code] = v
+		}
+	}
+	return out
+}
+
 // texts picks the variants of a translated element (all siblings named
-// name) into both languages.
+// name) into every supported UI language.
 func texts(parent *node, name string) Text {
 	m := map[string]string{}
 	for _, n := range parent.all(name) {
@@ -210,7 +243,7 @@ func texts(parent *node, name string) Text {
 			m[n.lang] = n.Text()
 		}
 	}
-	return Text{En: pick(m, enLangs), Zh: pick(m, zhLangs)}
+	return pickText(m)
 }
 
 // desc cuts a <description> (or several, one per language, as in a
@@ -260,7 +293,13 @@ func desc(parent *node) Desc {
 		}
 		return nil
 	}
-	return Desc{En: pickBlocks(enLangs), Zh: pickBlocks(zhLangs)}
+	out := Desc{}
+	for _, code := range locales.Codes() {
+		if b := pickBlocks(variants(code)); len(b) > 0 {
+			out[code] = b
+		}
+	}
+	return out
 }
 
 func fromComponent(c *node) *Info {
@@ -272,10 +311,10 @@ func fromComponent(c *node) *Info {
 	info.Summary = texts(c, "summary")
 	info.Description = desc(c)
 	if d := c.child("developer"); d != nil {
-		info.Developer = texts(d, "name").En
+		info.Developer = texts(d, "name")[locales.Source]
 	}
 	if info.Developer == "" {
-		info.Developer = texts(c, "developer_name").En
+		info.Developer = texts(c, "developer_name")[locales.Source]
 	}
 	if l := c.child("project_license"); l != nil {
 		info.ProjectLicense = l.Text()

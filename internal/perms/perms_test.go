@@ -294,7 +294,7 @@ func TestCatalog(t *testing.T) {
 		}
 		ids[e.ID] = true
 		perGroup[e.Group]++
-		if e.Label.En == "" || e.Label.Zh == "" || e.Description.En == "" || e.Description.Zh == "" {
+		if e.Label == "" || e.Description == "" {
 			t.Errorf("%s: missing label or description", e.ID)
 		}
 		if e.Key == "" || e.Flag == "" || e.VersionSource == "" {

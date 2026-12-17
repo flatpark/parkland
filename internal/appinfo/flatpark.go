@@ -9,6 +9,7 @@ import (
 	"github.com/flatpark/flatpark-spawn/spawnconf"
 
 	"github.com/flatpark/parkland/internal/perms"
+	"github.com/flatpark/parkland/locales"
 )
 
 // FlatPark's keys in a metainfo's <custom> (DESIGN.md, FlatPark 的 metainfo
@@ -176,19 +177,23 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 		}
 	}
 	if spawn != nil {
-		spawn.Note = Text{En: pick(spawnNote, enLangs), Zh: pick(spawnNote, zhLangs)}
+		spawn.Note = pickText(spawnNote)
 		if spawn.Level == "" && spawn.Forward == nil && spawn.Local == nil && spawn.Shims == nil &&
-			spawn.Note.En == "" && len(spawn.Problems) == 0 {
+			spawn.Note[locales.Source] == "" && len(spawn.Problems) == 0 {
 			spawn = nil
 		}
 	}
 	var out []Option
 	for _, slug := range order {
 		o := opts[slug]
-		op := Option{Slug: slug, Value: o.value, Title: Text{En: pick(o.title, enLangs), Zh: pick(o.title, zhLangs)},
-			Help: Text{En: pick(o.help, enLangs), Zh: pick(o.help, zhLangs)}}
-		if op.Title.En == "" && op.Title.Zh != "" {
-			op.Title.En = op.Title.Zh
+		op := Option{Slug: slug, Value: o.value, Title: pickText(o.title), Help: pickText(o.help)}
+		if op.Title[locales.Source] == "" {
+			for _, code := range locales.Codes() {
+				if v := op.Title[code]; v != "" {
+					op.Title[locales.Source] = v
+					break
+				}
+			}
 		}
 		var err error
 		switch {
@@ -196,7 +201,7 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 			err = errors.New("no flatpark::option::" + slug + " key with the flags")
 		case o.badSlug:
 			err = fmt.Errorf("%q: a slug is lower-case letters, digits and -", slug)
-		case op.Title.En == "":
+		case op.Title[locales.Source] == "":
 			err = errors.New("no ::title")
 		}
 		args, _, ferr := ParseOptionFlags(o.value)
@@ -211,8 +216,8 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 		if err != nil {
 			op.Error = err.Error()
 		}
-		if op.Title.En == "" {
-			op.Title.En = slug
+		if op.Title[locales.Source] == "" {
+			op.Title[locales.Source] = slug
 		}
 		out = append(out, op)
 	}

@@ -77,7 +77,7 @@ type SpawnName struct {
 // one: the switch is the off (flatpark-spawn README, Levels).
 type LevelInfo struct {
 	ID      string `json:"id"`
-	Exposes Text   `json:"exposes"`
+	Exposes string `json:"exposes"`
 }
 
 // Levels are the levels to pick from while an app is switched on, each
@@ -86,14 +86,10 @@ type LevelInfo struct {
 // configurable reach). What the app's code can do is the same at every
 // level, said once by the switch: run any command on the host as you.
 var Levels = []LevelInfo{
-	{"explicit", Text{"Only what is asked for explicitly: flatpark-spawn CMD, host-spawn, a terminal's host shell, and the shims you list.",
-		"仅显式调用: flatpark-spawn CMD、host-spawn、终端的宿主 shell, 以及你列出的 shim。"}},
-	{"listed", Text{"The above, and the commands listed under forward.",
-		"上述调用, 以及 forward 中列出的命令。"}},
-	{"fallback", Text{"The sandbox first, the host for what it lacks (git, node, gh), also for programs that look commands up themselves (automatic shims at the end of PATH).",
-		"沙箱优先, 沙箱缺少的命令 (git、node、gh) 到宿主执行; 自己查找命令的程序也一样 (自动 shim 位于 PATH 末尾)。"}},
-	{"full", Text{"As if installed on the host: the host's commands first, also for names the sandbox has (where the preload library sees the exec; automatic shims at the end of PATH for what the sandbox lacks), and your home directory and /tmp (--filesystem=home and /tmp).",
-		"像装在宿主上一样: 优先使用宿主的命令, 沙箱中同名的也不例外 (经 preload 判定; 沙箱缺少的命令另有位于 PATH 末尾的自动 shim), 并能访问你的主目录与 /tmp (--filesystem=home 与 /tmp)。"}},
+	{"explicit", "Only what is asked for explicitly: flatpark-spawn CMD, host-spawn, a terminal's host shell, and the shims you list."},
+	{"listed", "The above, and the commands listed under forward."},
+	{"fallback", "The sandbox first, the host for what it lacks (git, node, gh), also for programs that look commands up themselves (automatic shims at the end of PATH)."},
+	{"full", "As if installed on the host: the host's commands first, also for names the sandbox has (where the preload library sees the exec; automatic shims at the end of PATH for what the sandbox lacks), and your home directory and /tmp (--filesystem=home and /tmp)."},
 }
 
 // SpawnStatus is the host agent's status file, as far as the panel uses it.

@@ -413,7 +413,7 @@ func TestSpawnConflict(t *testing.T) {
 func TestSpawnPanel(t *testing.T) {
 	f := newFixture(t)
 	if d, _ := f.p.Detail(spawnKey); d.Spawn == nil || d.Spawn.On || d.Spawn.Suggested == nil ||
-		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note.Zh == "" || d.Spawn.Carried != testPayload {
+		d.Spawn.Suggested.Level != "listed" || len(d.Spawn.Suggested.Forward) != 3 || d.Spawn.Suggested.Note["zh"] == "" || d.Spawn.Carried != testPayload {
 		t.Errorf("suggestion %+v", d.Spawn)
 	}
 	f.writeConfig(t, `# my settings

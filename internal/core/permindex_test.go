@@ -27,7 +27,7 @@ func TestPermissionIndex(t *testing.T) {
 	if len(net.Apps) != 1 {
 		t.Errorf("network: %v", net.Apps)
 	}
-	if net.Common != 1 || net.Label == nil || net.Label.En != "Network" {
+	if net.Common != 1 || net.Label == nil || *net.Label != "Network" {
 		t.Errorf("network term: %+v", net)
 	}
 	// ~/Downloads: Plain names it, Spawned reaches it through home.
