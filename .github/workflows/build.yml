@@ -34,7 +34,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates git make flatpak dbus-daemon xdg-desktop-portal
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: flatpark-spawn beside the repository, while go.mod replaces it
         env:
@@ -46,7 +46,7 @@ jobs:
             git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
           fi
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -71,7 +71,7 @@ jobs:
             ca-certificates git make gcc libc6-dev pkg-config curl \
             libgtk-4-dev libwebkitgtk-6.0-dev
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # the tags, for git describe
 
@@ -85,7 +85,7 @@ jobs:
             git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
           fi
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -102,7 +102,7 @@ jobs:
       - name: Build
         run: make gui-host VERSION="$VERSION"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: org.flatpark.Parkland-${{ matrix.arch }}
           path: dist/org.flatpark.Parkland
