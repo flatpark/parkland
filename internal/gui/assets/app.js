@@ -3052,8 +3052,9 @@ document.addEventListener("click", async (ev) => {
 // files: without a "/" the names flatpak takes (the row's suggest list:
 // xdg-*, home, host…, ~/, /, with where each points), filtered by prefix
 // with or without "xdg-"; after a "/" the entries of that directory on
-// the host (ListPath, kept a few seconds). ↑/↓ choose, Enter or Tab take
-// one (a directory goes on to its entries), Esc closes.
+// the host (ListPath, kept a few seconds). The bus rows: common names
+// (busMatches). ↑/↓ choose, Enter or Tab take one (a directory goes on
+// to its entries), Esc closes.
 let sugg = null; // { input, items, active }
 const dirCache = new Map(); // typed directory → { at, list } (list: a promise until it comes)
 const DIR_TTL = 10000;
@@ -3082,6 +3083,8 @@ function listDir(dir, input) {
 // note.
 function completions(input) {
   const v = input.value.replace(/^\s+/, "");
+  const entry = input.closest("form")?.dataset.add;
+  if (entry === "session-bus" || entry === "system-bus") return { items: busMatches(suggestList(input), v.trim()) };
   // A mode (:ro) is past what completes.
   if (v.includes(":") || v.startsWith("!")) return { items: [] };
   const slash = v.lastIndexOf("/");
@@ -3099,6 +3102,24 @@ function completions(input) {
     .slice(0, 200)
     .map((n) => ({ name: dir + n, short: n }));
   return { items };
+}
+// busMatches filters the bus rows' common names loosely, case ignored:
+// those that start with the text or with it after a dot first, then
+// those that hold it, then those that hold its letters in order
+// ("notif" and "fdnotif" both find org.freedesktop.Notifications).
+function busMatches(list, v) {
+  const q = v.toLowerCase();
+  if (!q) return list;
+  const rank = (n) => {
+    const s = n.toLowerCase();
+    if (s === q) return -1;
+    if (s.startsWith(q) || s.includes("." + q)) return 0;
+    if (s.includes(q)) return 1;
+    let i = 0;
+    for (const c of s) if (c === q[i]) i++;
+    return i === q.length ? 2 : -1;
+  };
+  return list.map((s) => [rank(s.name), s]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0]).map(([, s]) => s);
 }
 function showSuggest(input, active = -1) {
   const box = input.parentElement.querySelector(".sugg");

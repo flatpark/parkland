@@ -94,7 +94,8 @@ type Row struct {
 	Modes    []string `json:"modes,omitempty"`
 	Policies []string `json:"policies,omitempty"`
 	// Suggest completes the add field (filesystem:other: the names
-	// flatpak takes, see Parkland.fsSuggest; paths go on with ListPath).
+	// flatpak takes, see Parkland.fsSuggest; paths go on with ListPath;
+	// the bus rows: common names, see busSuggest).
 	Suggest []Suggestion `json:"suggest,omitempty"`
 }
 

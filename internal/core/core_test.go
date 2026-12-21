@@ -14,6 +14,7 @@ import (
 
 	"github.com/flatpark/parkland/internal/flatpaktest"
 	"github.com/flatpark/parkland/internal/installs"
+	"github.com/flatpark/parkland/internal/perms"
 	"github.com/flatpark/parkland/internal/portal"
 	"github.com/flatpark/parkland/internal/spawnpayload"
 )
@@ -452,6 +453,35 @@ func TestFsSuggest(t *testing.T) {
 				t.Errorf("system row %s suggests %v", r.Entry, r.Suggest)
 			}
 		}
+	}
+}
+
+// The bus rows complete common names, leaving out those already listed;
+// every one is a name flatpak takes.
+func TestBusSuggest(t *testing.T) {
+	f := newFixture(t)
+	f.fp.Override(t, false, "org.example.Plain", nil, "--talk-name=org.freedesktop.Notifications")
+	d := f.detail(t, "user/org.example.Plain")
+	for entry, common := range busCommon {
+		r := findRow(d, entry)
+		var names, want []string
+		for _, s := range r.Suggest {
+			names = append(names, s.Name)
+			if err := perms.VerifyDBusName(s.Name); err != nil {
+				t.Errorf("%s: %v", s.Name, err)
+			}
+		}
+		for _, n := range common {
+			if !slices.ContainsFunc(r.Values, func(v Value) bool { return v.Name == n }) {
+				want = append(want, n)
+			}
+		}
+		if !reflect.DeepEqual(names, want) || len(want) == 0 {
+			t.Errorf("%s %v, want %v", entry, names, want)
+		}
+	}
+	if slices.ContainsFunc(findRow(d, "session-bus").Suggest, func(s Suggestion) bool { return s.Name == "org.freedesktop.Notifications" }) {
+		t.Errorf("Notifications, already granted, still suggested")
 	}
 }
 

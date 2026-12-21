@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -80,6 +81,74 @@ func (p *Parkland) fsSuggest(groups []Group) {
 	row.Suggest = append(row.Suggest,
 		Suggestion{Name: "~/", Path: h.Home, Label: &homeLabel},
 		Suggestion{Name: "/", Label: &hostLabel})
+}
+
+// busCommon are the bus names apps most often need, for the bus rows'
+// completion: the names most used in FlatPark's manifests (talk and
+// own), most used first. It is not every name on the bus: anything else
+// is still typed in.
+var busCommon = map[string][]string{
+	"session-bus": {
+		"org.freedesktop.secrets",
+		"org.freedesktop.Notifications",
+		"org.kde.StatusNotifierWatcher",
+		"org.freedesktop.Flatpak",
+		"org.kde.kwalletd6",
+		"org.kde.kwalletd5",
+		"org.a11y.Bus",
+		"org.mpris.MediaPlayer2.*",
+		"org.freedesktop.FileManager1",
+		"org.freedesktop.ScreenSaver",
+		"org.gnome.ScreenSaver",
+		"org.gtk.vfs.*",
+		"org.gnome.SessionManager",
+		"org.gnome.Shell",
+		"org.gnome.Mutter.IdleMonitor.*",
+		"org.kde.KWin",
+		"org.gnome.OnlineAccounts",
+		"com.canonical.AppMenu.Registrar",
+		"ca.desrt.dconf",
+	},
+	"system-bus": {
+		"org.freedesktop.Avahi",
+		"org.bluez",
+		"org.freedesktop.login1",
+		"org.freedesktop.UPower",
+		"org.freedesktop.UDisks2",
+		"org.freedesktop.NetworkManager",
+		"org.freedesktop.PolicyKit1",
+		"org.freedesktop.PackageKit",
+		"org.freedesktop.fwupd",
+		"org.freedesktop.ColorManager",
+		"net.hadess.PowerProfiles",
+		"org.freedesktop.UPower.PowerProfiles",
+		"org.freedesktop.ModemManager1",
+		"org.freedesktop.RealtimeKit1",
+		"org.freedesktop.Accounts",
+		"org.freedesktop.hostname1",
+		"org.freedesktop.timedate1",
+		"org.freedesktop.locale1",
+		"org.freedesktop.systemd1",
+	},
+}
+
+// busSuggest gives the session and system bus rows, where they take new
+// names, the common names not already in the list.
+func busSuggest(groups []Group) {
+	for gi := range groups {
+		for ri := range groups[gi].Rows {
+			r := &groups[gi].Rows[ri]
+			names, ok := busCommon[r.Entry]
+			if !ok || !r.Add {
+				continue
+			}
+			for _, n := range names {
+				if !slices.ContainsFunc(r.Values, func(v Value) bool { return v.Name == n }) {
+					r.Suggest = append(r.Suggest, Suggestion{Name: n})
+				}
+			}
+		}
+	}
 }
 
 // tildePath writes path under home with ~.

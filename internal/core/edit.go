@@ -31,6 +31,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 		Groups: buildGroups(st, p.version, editApp), Effective: string(st.Effective().InfoText())}
 	addParked(d.Groups, p.parked(a.ID), st)
 	p.fsSuggest(d.Groups)
+	busSuggest(d.Groups)
 	d.Revision = fingerprint(d.OverridePath)
 	d.RunningKnown = p.RunningKnown()
 	for _, err := range st.Errors() {
@@ -66,6 +67,7 @@ func (p *Parkland) globalDetail() *Detail {
 		d.Errors = append(d.Errors, err.Error())
 	}
 	p.fsSuggest(d.Groups)
+	busSuggest(d.Groups)
 	global := st.Layers[perms.LayerUserApp].Context
 	markLayers(d.Groups, global)
 	d.Summary = p.globalSummary(global)
