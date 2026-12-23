@@ -86,10 +86,10 @@ type LevelInfo struct {
 // configurable reach). What the app's code can do is the same at every
 // level, said once by the switch: run any command on the host as you.
 var Levels = []LevelInfo{
-	{"explicit", "Only what is asked for explicitly: gate CMD, host-spawn, a terminal's host shell, and the shims you list."},
-	{"listed", "The above, and the commands listed under forward."},
-	{"fallback", "The sandbox first, the host for what it lacks (git, node, gh), also for programs that look commands up themselves (automatic shims at the end of PATH)."},
-	{"full", "As if installed on the host: the host's commands first, also for names the sandbox has (where the preload library sees the exec; automatic shims at the end of PATH for what the sandbox lacks), and your home directory and /tmp (--filesystem=home and /tmp)."},
+	{"explicit", "Shims, and commands called through gate or host-spawn."},
+	{"listed", "The above, and the commands under forward."},
+	{"fallback", "The above, and every command the sandbox lacks."},
+	{"full", "The host's commands first, with access to your home directory and /tmp."},
 }
 
 // GateStatus is the host agent's status file, as far as the panel uses it.

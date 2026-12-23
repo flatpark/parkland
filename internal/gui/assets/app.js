@@ -65,6 +65,8 @@ const edited = new Set(); // pages changed in this session
 const restarted = new Set(); // apps restarted from their page (their running banner is gone until the next edit)
 // The gate panel's "where would a command go" form.
 let routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
+// gateOpen: the folded parts of the Gate tab that are open ("route", "status").
+let gateOpen = new Set();
 
 // ---------- helpers ----------
 
@@ -784,7 +786,7 @@ const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 const modTitle = (a) => a.has_override ? t("Has a user override") : t("Only turned-off entries");
 const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
 // gateTitle: the mark itself only says gate; a level's name means nothing there.
-const gateTitle = (a) => (a.gate_active ? t("Runs commands on the host through gate (level {0})", a.gate_level) : t("gate blocked"));
+const gateTitle = (a) => (a.gate_active ? t("Runs commands on the host through gate: {0}", levelName(a.gate_level)) : t("gate blocked"));
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("Running"))}"></span>`);
@@ -885,7 +887,7 @@ async function select(key) {
   if (key === INTRO && sel !== INTRO) introBack = env.intro_seen ? sel : null;
   if (sel !== key) { disk = null; diskKey = null; openHelp.clear(); }
   sel = key;
-  gateMsg = null; routeRes = null;
+  gateMsg = null; routeRes = null; gateOpen = new Set();
   routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" };
   renderList();
   const row = document.querySelector("#list .row.sel");
@@ -1594,14 +1596,22 @@ function gateProblems(p) {
   return h;
 }
 
+// LEVEL_NAMES say what a level sends to the host; its id is config.yaml's.
+const LEVEL_NAMES = {
+  explicit: () => t("On request only"),
+  listed: () => t("Listed commands"),
+  fallback: () => t("Commands the sandbox lacks"),
+  full: () => t("All host commands"),
+};
+const levelName = (id) => (LEVEL_NAMES[id] ? LEVEL_NAMES[id]() : id || "");
+
 // levelCards are the four levels to pick from (off is the switch, not a
 // level), each with what it exposes; picking one makes the change.
 function levelCards(p, current, edit) {
   return `<div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === current ? " cur" : ""}${edit ? "" : " ro"}" ${edit && l.id !== current ? `data-gatelevel="${l.id}"` : ""} role="radio" aria-checked="${l.id === current}" aria-disabled="${!edit}">
-    <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}><div class="lname">${l.id}</div>
-    <div class="lines"><div>${esc(t("Exposes:"))} ${esc(bt(l.exposes))}</div></div>
-    ${p.suggested && p.suggested.level === l.id ? `<span class="badge sug" title="${esc(t("The level the packager suggests"))}">${esc(t("suggested"))}</span>` : ""}
-    ${l.id === current ? `<span class="badge fp">${esc(t("current"))}</span>` : ""}</div>`).join("")}</div>`;
+    <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}>
+    <div class="lines"><div><b>${esc(levelName(l.id))}</b> <code>${l.id}</code></div><div class="m">${esc(bt(l.exposes))}</div></div>
+    ${p.suggested && p.suggested.level === l.id ? `<span class="badge sug" title="${esc(t("The level the packager suggests"))}">${esc(t("suggested"))}</span>` : ""}</div>`).join("")}</div>`;
 }
 
 // gateSuggestion is the packager's gate suggestion from the
@@ -1612,24 +1622,24 @@ function gateSuggestion(p) {
   const lists = [["forward", s.forward], ["local", s.local], ["shims", s.shims]].filter(([, v]) => v && v.length)
     .map(([k, v]) => `<b>${k}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
   const note = L(s.note);
-  return `<div class="suggest"><div><span class="badge sug">${esc(t("Packager's suggestion"))}</span>${s.level ? ` ${esc(t("Level"))} <code><b>${esc(s.level)}</b></code>` : ""}${lists ? " · " + lists : ""}</div>
+  return `<div class="suggest"><div><span class="badge sug">${esc(t("Packager's suggestion"))}</span>${s.level ? ` ${esc(t("Level"))} <b>${esc(levelName(s.level))}</b>` : ""}${lists ? " · " + lists : ""}</div>
     ${note ? `<div class="note">${esc(note)}</div>` : ""}${(s.problems || []).map((x) => `<div class="note warn">${esc(x)}</div>`).join("")}</div>`;
 }
 
-const GATE_RISK = () => t("Once on, any code in the app (plugins included) can run any command on the host as you; the level only decides how much of the app's normal work runs on the host, it is not a security boundary.");
+const GATE_RISK = () => t("Any code in the app (plugins included) can then run any command on the host as you, whatever the level.");
 
 // GATE_EXPERIMENTAL says gate is experimental, by the switch
 // and in the question before switching on: switch it off to compare, and
 // report to gate rather than to the app's upstream.
 const GATE_ISSUES = "https://github.com/flatpark/gate/issues";
-const GATE_EXPERIMENTAL = () => `${esc(t("gate is experimental: once on, the app may misbehave in odd ways. If something goes wrong, switch gate off first and compare; report it to gate first, not to the app's upstream."))}
+const GATE_EXPERIMENTAL = () => `${esc(t("Experimental: if the app misbehaves, try it with gate off first, and report problems to gate, not to the app."))}
   <a data-url="${GATE_ISSUES}" title="${GATE_ISSUES}">${esc(t("Report a gate problem"))}</a>`;
 
 // gateSwitch is the switch row of an app's card.
 function gateSwitch(p) {
   const can = !p.self && (p.on || p.newest) && !busy;
   const state = p.self ? t("Parkland itself has no switch.")
-    : p.on ? t("On · level {0} · payload {1}", p.level, p.version)
+    : p.on ? t("On")
     : p.newest ? t("Off") : t("Off; this Parkland carries no gate and none is deployed on this machine, so it cannot be switched on.");
   return `<div class="gatesw"><label class="switch"><input type="checkbox" data-gatesw ${p.on ? "checked" : ""} ${can ? "" : "disabled"}><span></span></label>
     <div class="grow"><b>${esc(state)}</b><div class="note">${esc(GATE_RISK())}</div>
@@ -1642,7 +1652,7 @@ function gateBanners(p, edit) {
   let h = "";
   const b = (text, btn) => `<div class="banner fixrow"><span>⚠ ${esc(text)}</span>${btn || ""}</div>`;
   const op = (o, label) => `<button class="btn small" data-gateop="${o}" ${edit ? "" : "disabled"}>${esc(label)}</button>`;
-  if (p.blocked === "global") h += b(t("Blocked by the global settings: the global override denies org.freedesktop.Flatpak, so gate does nothing. Change it back in the global settings, or grant it to this app alone under All permissions below."));
+  if (p.blocked === "global") h += b(t("Blocked by the global settings: the global override denies org.freedesktop.Flatpak, so gate does nothing. Change it back in the global settings, or grant it to this app alone on the Permissions tab."));
   else if (p.blocked === "user") h += b(t("The app's override takes org.freedesktop.Flatpak away (the switch leaves your own entries alone), so gate does nothing."));
   if (p.payload_missing) h += b(t("Payload {0} is gone: every process of the app prints an ld.so error line.", p.version), op("repair", t("Deploy again")));
   else if (p.outdated) h += `<div class="banner info fixrow"><span>${esc(t("A newer payload is available: {0} (now {1}).", p.newest, p.version))}</span>${op("upgrade", t("Upgrade"))}</div>`;
@@ -1664,47 +1674,63 @@ function gateCard(p, a) {
     h += gateSuggestion(p) + `</div>`;
     return tabCard("gate", "Gate", h, doc);
   }
-  h += gateBanners(p, edit) + gateProblems(p);
-  const extra = [];
-  if ((p.fs || []).length) extra.push(t("full added {0}", p.fs.map((x) => "--filesystem=" + x).join(listSeparator())));
-  if (p.talk_added) extra.push(t("the switch added --talk-name=org.freedesktop.Flatpak"));
-  h += `<div class="kv">
-    <span>${esc(t("Level in force"))}</span><span><code><b>${esc(p.level)}</b></code> ${p.source === "default" ? `<span class="note">${esc(t("not configured for this app: the global default"))}</span>` : `<span class="badge o-user-changed">${esc(p.source)}</span>`}</span>
-    <span>${esc(t("Host side"))}</span><span class="note">${st(p.status)}</span>
-    <span>${esc(t("Automatic shims"))}</span><span class="note">${p.auto_shims >= 0 ? esc(t("{0}", p.auto_shims)) : esc(t("None yet (fallback and full get them once the host side first answers)"))}</span>
-    ${extra.length ? `<span>override</span><span class="note">${esc(extra.join("; "))}</span>` : ""}</div>`;
-  h += gateSuggestion(p) + `</div>`;
+  h += gateBanners(p, edit) + gateProblems(p) + gateSuggestion(p) + `</div>`;
 
-  h += `<div class="pad">${levelCards(p, p.level, edit)}
-    ${p.own ? `<div class="btnrow"><button class="btn small" data-gateop="follow-global" ${edit ? "" : "disabled"}>${esc(t("Clear the app's settings, follow the global ones"))}</button>
-      <span class="note">${esc(t("Deletes the app's settings (level and lists) from config.yaml and uses the global settings; the switch stays as it is."))}</span></div>` : ""}</div>`;
+  h += `<div class="pad"><div class="ghead"><b>${esc(t("What runs on the host"))}</b>${p.own
+    ? `<button class="btn small" data-gateop="follow-global" title="${esc(t("Deletes the app's level and lists from config.yaml; the switch stays as it is."))}" ${edit ? "" : "disabled"}>${esc(t("Use the global settings"))}</button>`
+    : `<span class="note">${esc(t("Follows the global settings"))}</span>`}</div>
+    ${levelCards(p, p.level, edit)}</div>`;
 
-  h += `<div class="pad"><div class="lists">
-    <b>forward</b><div><div class="note">${esc(t("always to the host (the sandbox's when the host lacks it)"))}</div>${p.forward_unused ? `<div class="note warn">${esc(t("Level {0} does not use this list.", p.level))}</div>` : ""}${tags(p.forward, "forward", p, edit)}${edit ? addGate("forward") : ""}</div>
-    <b>local</b><div><div class="note">${esc(t("always in the sandbox, over forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addGate("local") : ""}</div>
-    <b>shims</b><div><div class="note">${esc(t("a wrapper of that name in the sandbox: any call goes to the host"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addGate("shims") : ""}</div></div>
-    <div class="legend">${esc(t("✓ found on host · ✗ not found · ? not run yet · dashed: inherited from the global list"))}</div></div>`;
+  h += `<div class="pad">${gateList(p, "forward", edit)}${gateList(p, "local", edit)}${gateList(p, "shims", edit)}
+    ${[p.forward, p.local, p.shims].some((l) => (l || []).some((n) => n.lookup || n.inherited)) ? `<div class="legend">${esc(t("✓ found on host · ✗ not found · ? not run yet · dashed: inherited from the global list"))}</div>` : ""}</div>`;
 
-  h += `<div class="pad"><b>${esc(t("Where a command goes"))}</b>
-    <form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false">
-    <select name="level"><option value="">${esc(t("current level"))}</option>${p.levels.map((l) => `<option ${routeQ.level === l.id ? "selected" : ""}>${l.id}</option>`).join("")}</select>
-    <input name="cwd" placeholder="${esc(t("working directory (default: home)"))}" value="${esc(routeQ.cwd)}" spellcheck="false">
-    <select name="sandbox_has">${[["", t("sandbox has it: guess")], ["yes", t("sandbox has it")], ["no", t("sandbox lacks it")]].map(([v, l]) => `<option value="${v}" ${routeQ.sandbox_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <select name="host_has">${[["", t("host has it: guess")], ["yes", t("host has it")], ["no", t("host lacks it")]].map(([v, l]) => `<option value="${v}" ${routeQ.host_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <button class="btn small" style="grid-column: 3">${esc(t("Preview"))}</button></form>`;
+  const sel = (name, opts) => `<select name="${name}">${opts.map(([v, l]) => `<option value="${v}" ${routeQ[name] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  let route = `<form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false"><button class="btn small">${esc(t("Preview"))}</button>
+    <div class="assume">${sel("level", [["", t("current level")], ...p.levels.map((l) => [l.id, levelName(l.id)])])}
+    ${sel("sandbox_has", [["", t("sandbox has it: guess")], ["yes", t("sandbox has it")], ["no", t("sandbox lacks it")]])}
+    ${sel("host_has", [["", t("host has it: guess")], ["yes", t("host has it")], ["no", t("host lacks it")]])}
+    <input name="cwd" placeholder="${esc(t("working directory (default: home)"))}" value="${esc(routeQ.cwd)}" spellcheck="false"></div></form>`;
   if (routeRes) {
     const r = routeRes;
-    h += `<div class="verdict">${r.error ? esc(r.error) : `→ <b class="${r.where}">${esc(r.where === "host" ? t("host") : t("sandbox"))}</b>${r.target ? ` <code>${esc(r.target)}</code>` : ""} · ${esc(reason(r.reason))}
-      <div class="note">${esc(t("Level {0}; assuming the sandbox {1} it and the host {2} it.", r.level, r.sandbox_has ? t("has") : t("lacks"), r.host_has ? t("has") : t("lacks")))}${r.asked_host ? " " + esc(t("This step asks the host.")) : ""}</div>`}</div>`;
+    route += `<div class="verdict">${r.error ? esc(r.error) : `→ <b class="${r.where}">${esc(r.where === "host" ? t("host") : t("sandbox"))}</b>${r.target ? ` <code>${esc(r.target)}</code>` : ""} · ${esc(reason(r.reason))}
+      <div class="note">${esc(t("Level {0}; assuming the sandbox {1} it and the host {2} it.", levelName(r.level), r.sandbox_has ? t("has") : t("lacks"), r.host_has ? t("has") : t("lacks")))}${r.asked_host ? " " + esc(t("This step asks the host.")) : ""}</div>`}</div>`;
   }
-  h += `</div>`;
+  h += gateFold("route", t("Where a command goes"), route, !!routeRes);
+
+  const added = (p.fs || []).map((x) => "--filesystem=" + x);
+  if (p.talk_added) added.push("--talk-name=org.freedesktop.Flatpak");
+  h += gateFold("status", t("Status"), `<div class="kv">
+    <span>payload</span><span><code>${esc(p.version)}</code></span>
+    <span>${esc(t("Host side"))}</span><span class="note">${st(p.status)}</span>
+    <span>${esc(t("Automatic shims"))}</span><span class="note">${p.auto_shims >= 0 ? esc(t("{0}", p.auto_shims)) : esc(t("None yet"))}</span>
+    ${added.length ? `<span>${esc(t("Permissions added"))}</span><span>${added.map((x) => `<code>${esc(x)}</code>`).join("<br>")}</span>` : ""}</div>`, !!(p.status.error || p.status.config_error));
   return tabCard("gate", "Gate", h, doc);
+}
+
+// gateFold is a part of the tab that is folded until opened (or open: it
+// has something to show).
+function gateFold(id, title, body, open) {
+  return `<details class="pad gfold" data-gfold="${id}" ${open || gateOpen.has(id) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
+}
+
+// GATE_LISTS: what the lists of config.yaml are for.
+const GATE_LISTS = {
+  forward: [() => t("Always on the host"), () => ""],
+  local: [() => t("Always in the sandbox"), () => t("Wins over the other settings.")],
+  shims: [() => t("Shims"), () => t("First in the app's PATH, for processes gate cannot follow, such as VS Code extensions.")],
+};
+function gateList(p, kind, edit) {
+  const [name, what] = GATE_LISTS[kind].map((f) => f());
+  const list = p[kind] || [];
+  return `<div class="glist"><div><b>${esc(name)}</b> <code>${kind}</code>${what ? ` <span class="note">${esc(what)}</span>` : ""}</div>
+    ${kind === "forward" && p.forward_unused ? `<div class="note warn">${esc(t("Not used with \"{0}\".", levelName(p.level)))}</div>` : ""}
+    <div class="gnames">${list.length || !edit ? tags(list, kind, p, edit) : ""}${edit ? addGate(kind) : ""}</div></div>`;
 }
 
 // st is the host side's status file in a line.
 function st(s) {
   if (s.error) return esc(s.error);
-  const x = s.exists ? esc(t("Host side last ran: {0} (gate {1}, level {2})", s.updated, s.version, s.level))
+  const x = s.exists ? esc(t("Host side last ran: {0} (gate {1}, level {2})", s.updated, s.version, levelName(s.level)))
     : esc(t("The host side has not run for this app yet (no status file), so lookups are unknown."));
   return x + (s.config_error ? ` · <span class="err">${esc(s.config_error)}</span>` : "");
 }
@@ -1739,15 +1765,13 @@ function gateGlobalCard(p) {
     <span>${esc(t("Carried by Parkland"))}</span><span>${p.carried ? `<code>${esc(p.carried)}</code>` : `<span class="note">${esc(t("None (this build carries no payload)"))}</span>`}</span>
     <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>`).join(" ") || none}
       <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
-    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(a.level)} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
+    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
     ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Removes the switch's entries from every app's override; config.yaml stays."))}</span></div>` : ""}</div>`;
   h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${gateProblems(p)}</div>`;
-  h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>default</b> · ${esc(t("For apps switched on without a level of their own"))}</div>
+  h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>${esc(t("What runs on the host"))}</b> <code>default</code> · ${esc(t("For apps switched on without a level of their own"))}</div>
     ${p.default === "off" ? `<div class="note warn" style="margin-bottom:8px">${esc(t("config.yaml says default: off — switching on an app without a level of its own writes the packager's level or fallback for it. Pick a level to change default."))}</div>` : ""}
     ${levelCards(p, p.default, edit)}</div>
-    <div class="pad"><div class="lists">
-    <b>shims</b><div><div class="note">${esc(t("a wrapper of that name in the sandbox: any call goes to the host"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addGate("shims") : ""}</div>
-    <b>local</b><div><div class="note">${esc(t("always in the sandbox, over forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addGate("local") : ""}</div></div></div>
+    <div class="pad">${gateList(p, "local", edit)}${gateList(p, "shims", edit)}</div>
     <div class="pad"><div class="kv">
     <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
     <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
@@ -1791,7 +1815,7 @@ function gateMessage() {
 // effectLines words a change's GateEffect (no backend text: the fields).
 function effectLines(eff, name) {
   const out = [];
-  if (eff.switched_on) out.push({ text: t("gate is on for {0} (level {1}, payload {2}); takes effect on restart.", name, eff.level, eff.version) });
+  if (eff.switched_on) out.push({ text: t("gate is on for {0}: {1}. Takes effect on restart.", name, levelName(eff.level)) });
   else if (eff.switched_off && eff.global) out.push({ text: t("gate is off for {0} apps; takes effect when they restart. config.yaml stays.", eff.apps || 0) });
   else if (eff.switched_off) out.push({ text: t("gate is off for {0}; takes effect on restart. Its settings in config.yaml stay.", name) });
   else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
@@ -1803,7 +1827,7 @@ function effectLines(eff, name) {
     else if (eff.narrower) out.push({ text: t("Saved; takes effect within about 30 seconds, or at once when {0} restarts.", who) });
     else if (eff.wider) out.push({ text: t("Saved; takes effect on {0}'s next request.", who) });
     else out.push({ text: t("Saved.") });
-    if (eff.rewrote) out.push({ text: t("The level moved into or out of full: the override's entries (home and /tmp) were updated with it.") });
+    if (eff.rewrote) out.push({ text: t("Access to your home directory and /tmp changed with it.") });
   } else if (eff.version && !eff.global) out.push({ text: t("Up to date: payload {0}.", eff.version) });
   else out.push({ text: t("No change.") });
   if (eff.global && eff.apps && !eff.switched_off) out.push({ text: t("Synced {0} apps switched on.", eff.apps) });
@@ -2804,25 +2828,24 @@ function askGate(name, pv, p) {
   for (const list of ["forward", "local", "shims"]) for (const n of s[list] || []) if (!have.has(n)) names.push([list, n]);
   return new Promise((resolve) => {
     const d = $("#dlg");
-    const opts = p.levels.map((l) => `<option value="${l.id}" ${l.id === pv.level ? "selected" : ""}>${l.id}${l.id === s.level ? " · " + t("suggested") : ""}</option>`).join("");
+    const opts = p.levels.map((l) => `<option value="${l.id}" ${l.id === pv.level ? "selected" : ""}>${esc(levelName(l.id))}${l.id === s.level ? " · " + t("suggested") : ""}</option>`).join("");
     const exposes = (id) => bt((p.levels.find((l) => l.id === id) || {}).exposes);
     const writes = () => t("Parkland writes a set of entries into {0}'s user override (the payload mounted read-only, LD_PRELOAD and other variables{1}); switching off removes them.", name,
       pv.talk ? t(", --talk-name=org.freedesktop.Flatpak") : "");
-    const full = () => t("full also writes --filesystem=home and --filesystem=/tmp (not again where the app has them): the app can read and write all your home files.");
+    const full = () => t("The app also gets --filesystem=home and --filesystem=/tmp: it can read and write all your files.");
     d.innerHTML = `<h2>${esc(t("Switch gate on for {0}?", name))}</h2>
       <p class="note warn">${GATE_EXPERIMENTAL()}</p>
       <p>${esc(GATE_RISK())}</p>
       <p>${esc(writes())}</p>
-      <label class="check">${esc(t("Level"))} <select data-dlglevel>${opts}</select></label>
+      <label class="check">${esc(t("What runs on the host"))} <select data-dlglevel>${opts}</select></label>
       <p class="note" data-dlgexp>${esc(exposes(pv.level))}</p>
       <p class="note warn" data-dlgfull ${pv.level === "full" ? "" : "hidden"}>${esc(full())}</p>
       ${s.note ? `<p class="note">${esc(t("Packager's suggestion"))}: ${esc(L(s.note))}</p>` : ""}
       ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("Also add the suggested names: {0}", names.map(([l, n]) => l + " " + n).join(", ")))}</span></label>` : ""}
       <p class="note">${esc(t("Takes effect when {0} restarts.", name))}</p>
-      <div class="row"><button class="btn" data-ans="no">${esc(t("Cancel"))}</button><button class="btn primary" data-ans="yes">${esc(t("Switch on at {0}", pv.level))}</button></div>`;
+      <div class="row"><button class="btn" data-ans="no">${esc(t("Cancel"))}</button><button class="btn primary" data-ans="yes">${esc(t("Switch on"))}</button></div>`;
     const sel = d.querySelector("[data-dlglevel]"), yes = d.querySelector('[data-ans="yes"]');
     sel.onchange = () => {
-      yes.textContent = t("Switch on at {0}", sel.value);
       d.querySelector("[data-dlgexp]").textContent = exposes(sel.value);
       d.querySelector("[data-dlgfull]").hidden = sel.value !== "full";
     };
@@ -2849,11 +2872,11 @@ async function gateConfirm(e, key, name) {
     let pv;
     try { pv = await call("PreviewGate", key, e); } catch (err) { toast(String(err.message || err), true); return false; }
     if (!(pv.fs || []).length) return true;
-    return ask(t("Move {0} to full?", name), `<p>${esc(t("full makes the app work as if installed on the host: the host's commands first, and {0} written, so the app can read and write all your home files (and /tmp).", pv.fs.map((x) => "--filesystem=" + x).join(listSeparator())))}</p>
-      <p class="note">${esc(t("Leaving full removes these entries. Takes effect when {0} restarts.", name))}</p>`, t("Move to full"));
+    return ask(t("Change {0} to \"{1}\"?", name, levelName("full")), `<p>${esc(t("The app uses the host's commands first and gets {0}: it can read and write all your files there.", pv.fs.map((x) => "--filesystem=" + x).join(listSeparator())))}</p>
+      <p class="note">${esc(t("Choosing another level takes this access away again. Takes effect when {0} restarts.", name))}</p>`, t("Change"));
   }
   if (!detail.app && e.op === "level" && e.level === "full") {
-    return ask(t("Set default to full?"), `<p>${esc(t("Every app switched on without a level of its own moves to full, with --filesystem=home and --filesystem=/tmp written."))}</p>`, t("Set to full"));
+    return ask(t("Change the default to \"{0}\"?", levelName("full")), `<p>${esc(t("Every app switched on without a level of its own gets it, with access to your home directory and /tmp."))}</p>`, t("Change"));
   }
   if (e.op === "delete-unused") {
     const rows = (detail.gate.unused || []).filter((u) => e.name === "*" || u.id === e.name);
@@ -3263,6 +3286,11 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.set) return apply({ op: "set", entry: el.dataset.set, name: el.dataset.name, value: el.value });
 });
 
+// A folded part of the Gate tab stays as it was when the page is drawn again.
+document.addEventListener("toggle", (ev) => {
+  const id = ev.target.dataset && ev.target.dataset.gfold; // [data-gfold]
+  if (id) ev.target.open ? gateOpen.add(id) : gateOpen.delete(id);
+}, true);
 document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = ev.target;
