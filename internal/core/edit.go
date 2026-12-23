@@ -23,8 +23,8 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 	p.mu.Lock()
 	remotes := p.remotes
 	p.mu.Unlock()
-	cfg := p.loadSpawn()
-	cfg.problems = p.spawnProblems()
+	cfg := p.loadGate()
+	cfg.problems = p.gateProblems()
 	row := p.row(a, remotes, running, cfg)
 	d := &Detail{Key: row.Key, App: &row, FlatpakVersion: p.version,
 		OverridePath: p.paths.UserAppOverridePath(a.ID), HasOverride: st.HasUserOverride(),
@@ -42,15 +42,15 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 		for _, c := range denied {
 			d.GlobalDenied = append(d.GlobalDenied, itemRef(c.Item))
 		}
-		d.GlobalHints = consequences(without, with, row.Spawn)
+		d.GlobalHints = consequences(without, with, row.Gate)
 	}
 	d.Portals = p.portalPanel(a.ID)
-	d.Spawn = p.spawnPanel(a, st, cfg)
+	d.Gate = p.gatePanel(a, st, cfg)
 	d.About = p.about(a)
 	if info, err := p.metainfo(a); err == nil {
 		d.Options = optionRows(info, st)
-		if d.Spawn != nil {
-			d.Spawn.Suggested = info.Spawn
+		if d.Gate != nil {
+			d.Gate.Suggested = info.Gate
 		}
 	}
 	p.remember(d)
@@ -81,7 +81,7 @@ func (p *Parkland) globalDetail() *Detail {
 	sys.Groups = buildGroups(ss, p.version, readOnly)
 	sys.Effective = string(ss.Effective().InfoText())
 	d.System = sys
-	d.Spawn = p.spawnGlobal()
+	d.Gate = p.gateGlobal()
 	p.remember(d)
 	return d
 }

@@ -17,7 +17,7 @@ func termOf(t *testing.T, idx *PermIndex, id string) *PermTerm {
 
 func TestPermissionIndex(t *testing.T) {
 	f := newFixture(t)
-	const plain, spawned, sys = "user/org.example.Plain", "user/org.example.Spawned", "system/org.example.Sys"
+	const plain, gated, sys = "user/org.example.Plain", "user/org.example.Switched", "system/org.example.Sys"
 
 	idx := f.p.PermissionIndex()
 	net := termOf(t, idx, "share:network")
@@ -30,25 +30,25 @@ func TestPermissionIndex(t *testing.T) {
 	if net.Common != 1 || net.Label == nil || *net.Label != "Network" {
 		t.Errorf("network term: %+v", net)
 	}
-	// ~/Downloads: Plain names it, Spawned reaches it through home.
+	// ~/Downloads: Plain names it, Switched reaches it through home.
 	dl := termOf(t, idx, "filesystem:other=xdg-download")
 	if h := dl.Apps[plain]; !h.Granted || h.Via != "" || h.Value != "rw" {
 		t.Errorf("download: Plain = %+v", h)
 	}
-	if h := dl.Apps[spawned]; !h.Granted || h.Via != "home" {
-		t.Errorf("download: Spawned = %+v", h)
+	if h := dl.Apps[gated]; !h.Granted || h.Via != "home" {
+		t.Errorf("download: Switched = %+v", h)
 	}
 	if dl.Path != "~/Downloads" {
 		t.Errorf("download path = %q", dl.Path)
 	}
 	// ~/.ssh is listed though no app names it.
-	if ssh := termOf(t, idx, "filesystem:other=~/.ssh"); len(ssh.Apps) != 1 || ssh.Apps[spawned].Via != "home" {
+	if ssh := termOf(t, idx, "filesystem:other=~/.ssh"); len(ssh.Apps) != 1 || ssh.Apps[gated].Via != "home" {
 		t.Errorf("ssh: %v", ssh.Apps)
 	}
 	if h := termOf(t, idx, "filesystem:other=~/Games").Apps[plain]; h.Value != "ro" {
 		t.Errorf("games: %+v", h)
 	}
-	if h := termOf(t, idx, "session-bus=org.freedesktop.Flatpak").Apps[spawned]; !h.Granted || h.Value != "talk" {
+	if h := termOf(t, idx, "session-bus=org.freedesktop.Flatpak").Apps[gated]; !h.Granted || h.Value != "talk" {
 		t.Errorf("flatpak bus: %+v", h)
 	}
 	if h := termOf(t, idx, "environment=PLAIN").Apps[plain]; !h.Granted {

@@ -16,12 +16,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/gateconf"
 
 	"github.com/flatpark/parkland/internal/core"
 	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/gatepayload"
 	"github.com/flatpark/parkland/internal/installs"
-	"github.com/flatpark/parkland/internal/spawnpayload"
 	"github.com/flatpark/parkland/locales"
 )
 
@@ -49,7 +49,7 @@ func localeCodes(t *testing.T) []string {
 }
 
 // localeTables reads one locale file: the English source → translation
-// table and spawnconf's route reasons in that language.
+// table and gateconf's route reasons in that language.
 func localeTables(t *testing.T, code string) (texts, reasons map[string]string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "locales", code+".js"))
@@ -75,15 +75,15 @@ func localeTables(t *testing.T, code string) (texts, reasons map[string]string) 
 	return split(head), split(tail)
 }
 
-// spawnReasons is every spawnconf.Reason constant (a fixed list: add to it
-// when spawnconf gains one).
-func spawnReasons() []spawnconf.Reason {
-	return []spawnconf.Reason{
-		spawnconf.ReasonEmpty, spawnconf.ReasonOff, spawnconf.ReasonRelative,
-		spawnconf.ReasonBadName, spawnconf.ReasonLocal, spawnconf.ReasonExplicit,
-		spawnconf.ReasonNotListed, spawnconf.ReasonSandboxHas, spawnconf.ReasonPrivate,
-		spawnconf.ReasonHostHas, spawnconf.ReasonHostLacks, spawnconf.ReasonExists,
-		spawnconf.ReasonSandboxOnly, spawnconf.ReasonMissing, spawnconf.ReasonCommand,
+// gateReasons is every gateconf.Reason constant (a fixed list: add to it
+// when gateconf gains one).
+func gateReasons() []gateconf.Reason {
+	return []gateconf.Reason{
+		gateconf.ReasonEmpty, gateconf.ReasonOff, gateconf.ReasonRelative,
+		gateconf.ReasonBadName, gateconf.ReasonLocal, gateconf.ReasonExplicit,
+		gateconf.ReasonNotListed, gateconf.ReasonSandboxHas, gateconf.ReasonPrivate,
+		gateconf.ReasonHostHas, gateconf.ReasonHostLacks, gateconf.ReasonExists,
+		gateconf.ReasonSandboxOnly, gateconf.ReasonMissing, gateconf.ReasonCommand,
 	}
 }
 
@@ -256,7 +256,7 @@ func requiredTexts(t *testing.T, src string) []string {
 }
 
 // TestI18n: every locales/<code>.js is a real translation file: its keys
-// exist in app.js or come from the Go backend (or spawnconf, for reasons),
+// exist in app.js or come from the Go backend (or gateconf, for reasons),
 // its placeholders match, and it has a meta.name. Chinese must be complete;
 // other languages may be partial (the page falls back to English and warns).
 func TestI18n(t *testing.T) {
@@ -278,7 +278,7 @@ func TestI18n(t *testing.T) {
 	}
 	ph := regexp.MustCompile(`\{\d+\}`)
 	knownReasons := map[string]bool{}
-	for _, r := range spawnReasons() {
+	for _, r := range gateReasons() {
 		knownReasons[string(r)] = true
 	}
 	for _, code := range localeCodes(t) {
@@ -302,7 +302,7 @@ func TestI18n(t *testing.T) {
 		}
 		for k := range reasons {
 			if !knownReasons[k] {
-				t.Errorf("%s.js: reasons has a key spawnconf does not return: %q", code, k)
+				t.Errorf("%s.js: reasons has a key gateconf does not return: %q", code, k)
 			}
 		}
 	}
@@ -329,11 +329,11 @@ func TestI18n(t *testing.T) {
 	}
 }
 
-// TestI18nReasons: the reasons table is exactly what spawnconf can put in a
+// TestI18nReasons: the reasons table is exactly what gateconf can put in a
 // Decision; zh must have all of them.
 func TestI18nReasons(t *testing.T) {
 	_, zh := localeTables(t, "zh")
-	for _, r := range spawnReasons() {
+	for _, r := range gateReasons() {
 		if _, ok := zh[string(r)]; !ok {
 			t.Errorf("no Chinese for reason %q", r)
 		}
@@ -349,7 +349,7 @@ func TestI18nCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := requiredTexts(t, string(data))
-	reasons := spawnReasons()
+	reasons := gateReasons()
 	for _, code := range localeCodes(t) {
 		texts, rs := localeTables(t, code)
 		var missing, missingR []string
@@ -567,9 +567,9 @@ func TestServiceFlow(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
+	sp := gateconf.PathsIn(filepath.Join(fp.Root, "flatpark-gate"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0")})
+		FlatpakVersion: "1.18.6", GateRoot: sp.Root, GatePayload: gatepayload.Fake("0.4.0")})
 	s := NewService(p, "test", "org.example.Icon")
 	s.ConfigDir = filepath.Join(fp.Root, "cfg")
 
@@ -619,50 +619,50 @@ func TestServiceFlow(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The flatpark-spawn switch on an app's page: on, then off again.
+	// The gate switch on an app's page: on, then off again.
 	d, _ = s.Detail(d.Key)
-	if d.Spawn == nil || d.Spawn.On || d.Spawn.Carried != "0.4.0" {
-		t.Fatalf("spawn panel: %+v", d.Spawn)
+	if d.Gate == nil || d.Gate.On || d.Gate.Carried != "0.4.0" {
+		t.Fatalf("gate panel: %+v", d.Gate)
 	}
-	if pv, err := s.PreviewSpawn(d.Key, core.SpawnEdit{Op: "on"}); err != nil || !pv.Talk || pv.Level != "fallback" {
+	if pv, err := s.PreviewGate(d.Key, core.GateEdit{Op: "on"}); err != nil || !pv.Talk || pv.Level != "fallback" {
 		t.Errorf("preview on: %+v %v", pv, err)
 	}
-	sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "on", Stamp: d.Spawn.Stamp, Revision: d.Revision})
-	if sr.Error != "" || !sr.Effect.SwitchedOn || !sr.Detail.Spawn.On || sr.Detail.Spawn.Version != "0.4.0" {
+	sr := s.SetGate(d.Key, core.GateEdit{Op: "on", Stamp: d.Gate.Stamp, Revision: d.Revision})
+	if sr.Error != "" || !sr.Effect.SwitchedOn || !sr.Detail.Gate.On || sr.Detail.Gate.Version != "0.4.0" {
 		t.Fatalf("on: %+v", sr)
 	}
-	if sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "off", Stamp: d.Spawn.Stamp, Revision: d.Revision}); sr.Code != "conflict" {
+	if sr := s.SetGate(d.Key, core.GateEdit{Op: "off", Stamp: d.Gate.Stamp, Revision: d.Revision}); sr.Code != "conflict" {
 		t.Errorf("stale off: %+v", sr)
 	}
 	d = sr.Detail
-	if sr := s.SetSpawn(d.Key, core.SpawnEdit{Op: "off", Stamp: d.Spawn.Stamp, Revision: d.Revision}); sr.Error != "" || sr.Detail.Spawn.On || sr.Detail.HasOverride {
+	if sr := s.SetGate(d.Key, core.GateEdit{Op: "off", Stamp: d.Gate.Stamp, Revision: d.Revision}); sr.Error != "" || sr.Detail.Gate.On || sr.Detail.HasOverride {
 		t.Errorf("off: %+v", sr)
 	}
 
-	// The flatpark-spawn settings on the global page (always there), and
+	// The gate settings on the global page (always there), and
 	// the codes the page words its messages by.
 	g, _ := s.Detail("global")
-	if g.Spawn == nil || g.Spawn.Root != sp.Root {
-		t.Fatalf("global spawn tab: %+v", g.Spawn)
+	if g.Gate == nil || g.Gate.Root != sp.Root {
+		t.Fatalf("global gate tab: %+v", g.Gate)
 	}
-	sr = s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "listed", Stamp: g.Spawn.Stamp})
-	if sr.Error != "" || sr.Effect == nil || !sr.Effect.Global || sr.Detail.Spawn.Default != "listed" {
+	sr = s.SetGate("global", core.GateEdit{Op: "level", Level: "listed", Stamp: g.Gate.Stamp})
+	if sr.Error != "" || sr.Effect == nil || !sr.Effect.Global || sr.Detail.Gate.Default != "listed" {
 		t.Errorf("default: %+v", sr)
 	}
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "full", Stamp: g.Spawn.Stamp}); sr.Code != "conflict" || sr.Detail == nil {
+	if sr := s.SetGate("global", core.GateEdit{Op: "level", Level: "full", Stamp: g.Gate.Stamp}); sr.Code != "conflict" || sr.Detail == nil {
 		t.Errorf("stale: %+v", sr)
 	}
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "off", Stamp: sr.Detail.Spawn.Stamp}); sr.Error == "" {
+	if sr := s.SetGate("global", core.GateEdit{Op: "level", Level: "off", Stamp: sr.Detail.Gate.Stamp}); sr.Error == "" {
 		t.Errorf("default off: %+v", sr)
 	}
 	os.WriteFile(sp.Config, []byte("default: !!str full\n"), 0o644)
 	g, _ = s.Detail("global")
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "explicit", Stamp: g.Spawn.Stamp}); sr.Code != "layout" {
+	if sr := s.SetGate("global", core.GateEdit{Op: "level", Level: "explicit", Stamp: g.Gate.Stamp}); sr.Code != "layout" {
 		t.Errorf("layout: %+v", sr)
 	}
 	os.WriteFile(sp.Config, []byte("default: [\n"), 0o644)
 	g, _ = s.Detail("global")
-	if sr := s.SetSpawn("global", core.SpawnEdit{Op: "level", Level: "explicit", Stamp: g.Spawn.Stamp}); sr.Code != "invalid" || g.Spawn.Editable {
+	if sr := s.SetGate("global", core.GateEdit{Op: "level", Level: "explicit", Stamp: g.Gate.Stamp}); sr.Code != "invalid" || g.Gate.Editable {
 		t.Errorf("invalid: %+v", sr)
 	}
 }
@@ -678,9 +678,9 @@ func TestServiceGlobalDeny(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
+	sp := gateconf.PathsIn(filepath.Join(fp.Root, "flatpark-gate"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0")})
+		FlatpakVersion: "1.18.6", GateRoot: sp.Root, GatePayload: gatepayload.Fake("0.4.0")})
 	s := NewService(p, "test", "")
 	g, _ := s.Detail(core.GlobalKey)
 	e := core.Edit{Op: "layer", Entry: "socket:x11", Value: "deny", Revision: g.Revision}
@@ -732,9 +732,9 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 	os.WriteFile(filepath.Join(data, "config", "x"), []byte("hello"), 0o644)
 	os.MkdirAll(filepath.Join(fp.Home, ".var", "app", "org.example.Gone"), 0o755)
 	var ran [][]string
-	sp := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
+	sp := gateconf.PathsIn(filepath.Join(fp.Root, "flatpark-gate"))
 	p := core.New(core.Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", SpawnRoot: sp.Root, SpawnPayload: spawnpayload.Fake("0.4.0"),
+		FlatpakVersion: "1.18.6", GateRoot: sp.Root, GatePayload: gatepayload.Fake("0.4.0"),
 		Run: func(_ context.Context, argv []string) (string, int, error) {
 			ran = append(ran, argv)
 			return "done\n", 0, nil
@@ -826,8 +826,8 @@ func TestPrefsAndRestart(t *testing.T) {
 		t.Errorf("argv %q", argv)
 	}
 	s.Spawn = func([]string) error { return os.ErrPermission }
-	s.Quit = func() { t.Error("quit after a failed spawn") }
+	s.Quit = func() { t.Error("quit after a failed gate") }
 	if s.Restart("") == nil {
-		t.Error("no error from a failed spawn")
+		t.Error("no error from a failed gate")
 	}
 }

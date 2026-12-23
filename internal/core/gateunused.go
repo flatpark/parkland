@@ -8,27 +8,27 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flatpark/flatpark-spawn/deploy"
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/deploy"
+	"github.com/flatpark/gate/gateconf"
 )
 
-// What flatpark-spawn keeps for an app that is no longer installed
-// (DESIGN, flatpark-spawn 开关): its section in config.yaml (apps.<id>),
+// What gate keeps for an app that is no longer installed
+// (DESIGN, gate 开关): its section in config.yaml (apps.<id>),
 // its directory below ROOT (apps/<id>: policy, shims) and the host
 // agent's status file (status/<id>.json). Nothing removes them when an
-// app is uninstalled some other way; the global flatpark-spawn tab lists
+// app is uninstalled some other way; the global gate tab lists
 // them, and the uninstall dialog offers to delete them with the app.
 
-// SpawnUnused is what flatpark-spawn keeps for an app no visible
+// GateUnused is what gate keeps for an app no visible
 // installation has.
-type SpawnUnused struct {
+type GateUnused struct {
 	ID string `json:"id"`
 	// Config: config.yaml has apps.<id>. Dir, Status: the paths that are
 	// there ("" not).
 	Config bool   `json:"config,omitempty"`
 	Dir    string `json:"dir,omitempty"`
 	Status string `json:"status,omitempty"`
-	// On: the app's user override still switches flatpark-spawn on;
+	// On: the app's user override still switches gate on;
 	// deleting takes the switch's entries out of it too.
 	On bool `json:"on,omitempty"`
 }
@@ -45,11 +45,11 @@ func (p *Parkland) installedIDs() map[string]bool {
 	return out
 }
 
-// spawnKept is what flatpark-spawn keeps for an app (cfg: config.yaml as
+// gateKept is what gate keeps for an app (cfg: config.yaml as
 // read), whether or not it is installed; ok false: nothing.
-func (p *Parkland) spawnKept(cfg spawnconf.Config, id string) (SpawnUnused, bool) {
-	d := p.spawnDeploy()
-	u := SpawnUnused{ID: id}
+func (p *Parkland) gateKept(cfg gateconf.Config, id string) (GateUnused, bool) {
+	d := p.gateDeploy()
+	u := GateUnused{ID: id}
 	_, u.Config = cfg.Apps[id]
 	if fi, err := os.Stat(d.AppDir(id)); err == nil && fi.IsDir() {
 		u.Dir = d.AppDir(id)
@@ -59,28 +59,28 @@ func (p *Parkland) spawnKept(cfg spawnconf.Config, id string) (SpawnUnused, bool
 			u.Status = s
 		}
 	}
-	u.On = p.spawnOn(id)
+	u.On = p.gateOn(id)
 	return u, u.Config || u.Dir != "" || u.Status != "" || u.On
 }
 
-// spawnUnused lists what flatpark-spawn keeps for apps no visible
+// gateUnused lists what gate keeps for apps no visible
 // installation has.
-func (p *Parkland) spawnUnused(cfg spawnconf.Config) []SpawnUnused {
-	d := p.spawnDeploy()
+func (p *Parkland) gateUnused(cfg gateconf.Config) []GateUnused {
+	d := p.gateDeploy()
 	ids := map[string]bool{}
 	for id := range cfg.Apps {
 		ids[id] = true
 	}
 	if es, err := os.ReadDir(filepath.Join(d.Root, "apps")); err == nil {
 		for _, e := range es {
-			if e.IsDir() && spawnconf.ValidAppID(e.Name()) {
+			if e.IsDir() && gateconf.ValidAppID(e.Name()) {
 				ids[e.Name()] = true
 			}
 		}
 	}
-	if es, err := os.ReadDir(filepath.Join(d.Paths().State, spawnconf.StatusDir)); err == nil {
+	if es, err := os.ReadDir(filepath.Join(d.Paths().State, gateconf.StatusDir)); err == nil {
 		for _, e := range es {
-			if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() && spawnconf.ValidAppID(id) {
+			if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() && gateconf.ValidAppID(id) {
 				ids[id] = true
 			}
 		}
@@ -91,42 +91,42 @@ func (p *Parkland) spawnUnused(cfg spawnconf.Config) []SpawnUnused {
 		}
 	}
 	installed := p.installedIDs()
-	var out []SpawnUnused
+	var out []GateUnused
 	for id := range ids {
 		if installed[id] || id == SelfID {
 			continue
 		}
-		if u, ok := p.spawnKept(cfg, id); ok {
+		if u, ok := p.gateKept(cfg, id); ok {
 			out = append(out, u)
 		}
 	}
-	slices.SortFunc(out, func(a, b SpawnUnused) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, func(a, b GateUnused) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
 
-// removeSpawnKept deletes what flatpark-spawn keeps for apps: the
+// removeGateKept deletes what gate keeps for apps: the
 // switch's entries in their overrides, their sections of config.yaml (in
-// one edit; stamp, when not "", is the page's SpawnPanel.Stamp), their
+// one edit; stamp, when not "", is the page's GatePanel.Stamp), their
 // directories and status files. It returns what it removed, by app.
-func (p *Parkland) removeSpawnKept(ids []string, stamp string) ([]string, error) {
-	d := p.spawnDeploy()
-	s := p.loadSpawn()
-	var ops []spawnconf.Op
+func (p *Parkland) removeGateKept(ids []string, stamp string) ([]string, error) {
+	d := p.gateDeploy()
+	s := p.loadGate()
+	var ops []gateconf.Op
 	for _, id := range ids {
 		if _, ok := s.cfg.Apps[id]; ok {
-			ops = append(ops, spawnconf.DeleteApp(id))
+			ops = append(ops, gateconf.DeleteApp(id))
 		}
 	}
 	if len(ops) > 0 {
 		// Checked before anything is removed.
-		if _, err := p.editConfig("", SpawnEdit{Stamp: stamp}, true, ops...); err != nil {
+		if _, err := p.editConfig("", GateEdit{Stamp: stamp}, true, ops...); err != nil {
 			return nil, err
 		}
 	}
 	var removed []string
 	var errs []error
 	for _, id := range ids {
-		if p.spawnOn(id) {
+		if p.gateOn(id) {
 			if _, err := p.writeSwitch(id, nil, nil, true, func(d *deploy.Deploy) error { return d.RemoveOverride(id, p.metadataOf(id)) }); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", id, err))
 				continue
@@ -149,7 +149,7 @@ func (p *Parkland) removeSpawnKept(ids []string, stamp string) ([]string, error)
 		}
 	}
 	if len(ops) > 0 {
-		if _, err := p.editConfig("", SpawnEdit{Stamp: stamp}, false, ops...); err != nil {
+		if _, err := p.editConfig("", GateEdit{Stamp: stamp}, false, ops...); err != nil {
 			errs = append(errs, err)
 		} else {
 			for _, op := range ops {
@@ -160,25 +160,25 @@ func (p *Parkland) removeSpawnKept(ids []string, stamp string) ([]string, error)
 	return removed, errors.Join(errs...)
 }
 
-// deleteSpawnUnused deletes what the global tab lists as unused, for the
+// deleteGateUnused deletes what the global tab lists as unused, for the
 // app id name ("*": all listed); an app that is installed is refused.
-func (p *Parkland) deleteSpawnUnused(name, stamp string) (*SpawnEffect, error) {
-	s := p.loadSpawn()
+func (p *Parkland) deleteGateUnused(name, stamp string) (*GateEffect, error) {
+	s := p.loadGate()
 	if s.err != nil {
 		return nil, s.err
 	}
 	var ids []string
-	for _, u := range p.spawnUnused(s.cfg) {
+	for _, u := range p.gateUnused(s.cfg) {
 		if name == "*" || u.ID == name {
 			ids = append(ids, u.ID)
 		}
 	}
 	if len(ids) == 0 {
 		if name == "*" {
-			return &SpawnEffect{Global: true}, nil
+			return &GateEffect{Global: true}, nil
 		}
 		return nil, fmt.Errorf("%s: %w", name, ErrNotListed)
 	}
-	removed, err := p.removeSpawnKept(ids, stamp)
-	return &SpawnEffect{Global: true, Deleted: len(ids), Removed: removed}, err
+	removed, err := p.removeGateKept(ids, stamp)
+	return &GateEffect{Global: true, Deleted: len(ids), Removed: removed}, err
 }

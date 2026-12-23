@@ -8,33 +8,33 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flatpark/flatpark-spawn/deploy"
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/deploy"
+	"github.com/flatpark/gate/gateconf"
 
 	"github.com/flatpark/parkland/internal/appinfo"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/perms"
 )
 
-// The flatpark-spawn panel: the switch (spawnswitch.go), what spawnconf
+// The gate panel: the switch (gateswitch.go), what gateconf
 // reads from config.yaml and the host side's status file. Changes go
-// through SetSpawn (spawnedit.go).
+// through SetGate (gatedit.go).
 
-// FlatpakTalkName is the permission flatpark-spawn needs.
+// FlatpakTalkName is the permission gate needs.
 const FlatpakTalkName = deploy.TalkName
 
-type spawnState struct {
-	cfg    spawnconf.Config
+type gateState struct {
+	cfg    gateconf.Config
 	exists bool
-	stamp  string // spawnconf.Stamp of what was read, for Edit's Expect
+	stamp  string // gateconf.Stamp of what was read, for Edit's Expect
 	err    error
 	// problems: deploy.Check's, by app (the list fills it in).
 	problems map[string][]deploy.Problem
 }
 
-func (p *Parkland) loadSpawn() spawnState {
-	c, exists, stamp, err := spawnconf.LoadStamp(p.spawnPaths().Config, p.env.Home)
-	return spawnState{cfg: c, exists: exists, stamp: stamp, err: err}
+func (p *Parkland) loadGate() gateState {
+	c, exists, stamp, err := gateconf.LoadStamp(p.gatePaths().Config, p.env.Home)
+	return gateState{cfg: c, exists: exists, stamp: stamp, err: err}
 }
 
 // hasTalkName: the app may call org.freedesktop.Flatpak (talk or own, by
@@ -61,8 +61,8 @@ func hasTalkName(c *perms.Context) bool {
 	return false
 }
 
-// SpawnName is one name of a list, with what the host found for it.
-type SpawnName struct {
+// GateName is one name of a list, with what the host found for it.
+type GateName struct {
 	Name string `json:"name"`
 	// Inherited from the global list (shown lighter); Removed: the app's
 	// "-name" drops a global entry.
@@ -74,26 +74,26 @@ type SpawnName struct {
 }
 
 // LevelInfo is one level with what it exposes of the host. Off is not
-// one: the switch is the off (flatpark-spawn README, Levels).
+// one: the switch is the off (gate README, Levels).
 type LevelInfo struct {
 	ID      string `json:"id"`
 	Exposes string `json:"exposes"`
 }
 
 // Levels are the levels to pick from while an app is switched on, each
-// with what it exposes (flatpark-spawn README, Levels: on at full the
+// with what it exposes (gate README, Levels: on at full the
 // app works as if installed on the host; the others are a smaller,
 // configurable reach). What the app's code can do is the same at every
 // level, said once by the switch: run any command on the host as you.
 var Levels = []LevelInfo{
-	{"explicit", "Only what is asked for explicitly: flatpark-spawn CMD, host-spawn, a terminal's host shell, and the shims you list."},
+	{"explicit", "Only what is asked for explicitly: gate CMD, host-spawn, a terminal's host shell, and the shims you list."},
 	{"listed", "The above, and the commands listed under forward."},
 	{"fallback", "The sandbox first, the host for what it lacks (git, node, gh), also for programs that look commands up themselves (automatic shims at the end of PATH)."},
 	{"full", "As if installed on the host: the host's commands first, also for names the sandbox has (where the preload library sees the exec; automatic shims at the end of PATH for what the sandbox lacks), and your home directory and /tmp (--filesystem=home and /tmp)."},
 }
 
-// SpawnStatus is the host agent's status file, as far as the panel uses it.
-type SpawnStatus struct {
+// GateStatus is the host agent's status file, as far as the panel uses it.
+type GateStatus struct {
 	Exists      bool   `json:"exists"`
 	Error       string `json:"error,omitempty"`
 	Version     string `json:"version,omitempty"`
@@ -102,8 +102,8 @@ type SpawnStatus struct {
 	ConfigError string `json:"config_error,omitempty"`
 }
 
-// SpawnApp is an app switched on (the global page's list).
-type SpawnApp struct {
+// GateApp is an app switched on (the global page's list).
+type GateApp struct {
 	ID string `json:"id"`
 	// Key is the app's row ("" when it is not installed).
 	Key     string `json:"key,omitempty"`
@@ -112,36 +112,36 @@ type SpawnApp struct {
 	Level   string `json:"level"`
 }
 
-// SpawnProblem is one leftover deploy.Check found: Kind is
-// deploy.Problem*, payload-missing, uninstalled, outdated, no-policy.
-type SpawnProblem struct {
+// GateProblem is one leftover deploy.Check found: Kind is
+// deploy.Problem*, payload-missing, uninstalled, outdated, no-policy, old-name.
+type GateProblem struct {
 	App  string `json:"app"`
 	Key  string `json:"key,omitempty"`
 	Kind string `json:"kind"`
 	Msg  string `json:"msg"`
 }
 
-// SpawnPanel is an app's flatpark-spawn panel (or, without App, the
+// GatePanel is an app's gate panel (or, without App, the
 // global settings).
-type SpawnPanel struct {
+type GatePanel struct {
 	App          string `json:"app,omitempty"`
 	ConfigPath   string `json:"config_path"`
 	ConfigExists bool   `json:"config_exists"`
 	// Problems: the file cannot be used (with lines); the agent then runs
 	// the defaults, or explicit when Strict. Newer: an unknown key, as a
-	// newer flatpark-spawn would write: update Parkland.
+	// newer gate would write: update Parkland.
 	Problems []string `json:"problems,omitempty"`
 	Strict   bool     `json:"strict,omitempty"`
 	Newer    bool     `json:"newer,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 	// Editable: the file was read (or is missing) and can be changed;
 	// false while it has problems (the panel is then read-only). Stamp is
-	// what was read, sent back with a change (SpawnEdit.Stamp).
+	// what was read, sent back with a change (GateEdit.Stamp).
 	Editable bool   `json:"editable"`
 	Stamp    string `json:"stamp"`
 	// Suggested is the packager's suggestion from the app's metainfo
-	// (flatpark::spawn::*), nil none.
-	Suggested *appinfo.SpawnHint `json:"suggested,omitempty"`
+	// (flatpark::gate::*), nil none.
+	Suggested *appinfo.GateHint `json:"suggested,omitempty"`
 
 	// The switch: On, with the payload Version the override names.
 	// Carried is the payload this Parkland carries ("" none; CarriedError
@@ -180,33 +180,33 @@ type SpawnPanel struct {
 	Default string      `json:"default"`
 	Levels  []LevelInfo `json:"levels"`
 
-	Forward []SpawnName `json:"forward"`
+	Forward []GateName `json:"forward"`
 	// ForwardUnused: the level does not use forward (explicit).
-	ForwardUnused bool        `json:"forward_unused,omitempty"`
-	Local         []SpawnName `json:"local"`
-	Shims         []SpawnName `json:"shims"`
+	ForwardUnused bool       `json:"forward_unused,omitempty"`
+	Local         []GateName `json:"local"`
+	Shims         []GateName `json:"shims"`
 
-	Status SpawnStatus `json:"status"`
+	Status GateStatus `json:"status"`
 
 	// The global page: the lists and paths of config.yaml, the apps with
 	// a section in it (Apps), ROOT, the payloads deployed below it, the
 	// apps switched on and what is left over.
-	UseLoginShellPath bool           `json:"use_login_shell_path,omitempty"`
-	IncludePath       []string       `json:"include_path,omitempty"`
-	ExcludePath       []string       `json:"exclude_path,omitempty"`
-	Apps              []string       `json:"apps,omitempty"`
-	Root              string         `json:"root,omitempty"`
-	Deployed          []string       `json:"deployed,omitempty"`
-	Enabled           []SpawnApp     `json:"enabled,omitempty"`
-	Leftovers         []SpawnProblem `json:"leftovers,omitempty"`
-	// Unused is what flatpark-spawn keeps for apps no visible installation
+	UseLoginShellPath bool          `json:"use_login_shell_path,omitempty"`
+	IncludePath       []string      `json:"include_path,omitempty"`
+	ExcludePath       []string      `json:"exclude_path,omitempty"`
+	Apps              []string      `json:"apps,omitempty"`
+	Root              string        `json:"root,omitempty"`
+	Deployed          []string      `json:"deployed,omitempty"`
+	Enabled           []GateApp     `json:"enabled,omitempty"`
+	Leftovers         []GateProblem `json:"leftovers,omitempty"`
+	// Unused is what gate keeps for apps no visible installation
 	// has (delete-unused).
-	Unused []SpawnUnused `json:"unused,omitempty"`
+	Unused []GateUnused `json:"unused,omitempty"`
 }
 
-func (s spawnState) fill(p *SpawnPanel) {
+func (s gateState) fill(p *GatePanel) {
 	p.ConfigExists = s.exists
-	var ce *spawnconf.Error
+	var ce *gateconf.Error
 	if errors.As(s.err, &ce) {
 		for _, pr := range ce.Problems {
 			p.Problems = append(p.Problems, ce.Format(pr))
@@ -219,7 +219,7 @@ func (s spawnState) fill(p *SpawnPanel) {
 		p.Problems = append(p.Problems, s.err.Error())
 	}
 	for _, w := range s.cfg.Warnings {
-		p.Warnings = append(p.Warnings, spawnconf.FormatProblem(p.ConfigPath, w))
+		p.Warnings = append(p.Warnings, gateconf.FormatProblem(p.ConfigPath, w))
 	}
 	p.Default = string(s.cfg.Default)
 	p.Levels = Levels
@@ -227,7 +227,7 @@ func (s spawnState) fill(p *SpawnPanel) {
 	p.Stamp = s.stamp
 }
 
-func (p *Parkland) fillCarried(panel *SpawnPanel) {
+func (p *Parkland) fillCarried(panel *GatePanel) {
 	panel.Carried = p.Carried()
 	panel.Newest = p.newestPayload()
 	if p.payloadErr != nil {
@@ -235,15 +235,15 @@ func (p *Parkland) fillCarried(panel *SpawnPanel) {
 	}
 }
 
-func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *SpawnPanel {
-	paths := p.spawnPaths()
-	panel := &SpawnPanel{App: a.ID, ConfigPath: paths.Config, AutoShims: -1}
+func (p *Parkland) gatePanel(a *installs.App, st *perms.Stack, s gateState) *GatePanel {
+	paths := p.gatePaths()
+	panel := &GatePanel{App: a.ID, ConfigPath: paths.Config, AutoShims: -1}
 	s.fill(panel)
 	p.fillCarried(panel)
 	panel.Self = a.ID == SelfID
 	sw := p.switchState(a.ID)
 	panel.On, panel.Version, panel.TalkAdded, panel.FS = sw.On, sw.Version, sw.Talk, sw.FS
-	eff := spawnconf.Resolve(s.cfg, a.ID)
+	eff := gateconf.Resolve(s.cfg, a.ID)
 	app, own := s.cfg.Apps[a.ID]
 	panel.Own = own
 	panel.Level = string(eff.Level)
@@ -252,7 +252,7 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 		panel.Source = "apps." + a.ID
 	}
 	if sw.On {
-		for _, pr := range p.spawnProblems()[a.ID] {
+		for _, pr := range p.gateProblems()[a.ID] {
 			switch pr.Kind {
 			case deploy.ProblemPayloadMissing:
 				panel.PayloadMissing = true
@@ -263,7 +263,7 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 		panel.Outdated = panel.Newest != "" && deploy.CompareVersions(panel.Newest, sw.Version) > 0
 		if !hasTalkName(st.Effective()) {
 			panel.Blocked = "user"
-			if spawnTalkReason(st, false) == "global-denied-talk" {
+			if gateTalkReason(st, false) == "global-denied-talk" {
 				panel.Blocked = "global"
 			}
 		}
@@ -273,13 +273,13 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 	status, err := paths.ReadStatus(a.ID)
 	switch {
 	case err == nil:
-		panel.Status = SpawnStatus{Exists: true, Version: status.Version, Updated: status.Updated,
+		panel.Status = GateStatus{Exists: true, Version: status.Version, Updated: status.Updated,
 			Level: string(status.Level), ConfigError: status.ConfigError}
 	case errors.Is(err, fs.ErrNotExist):
 	default:
 		panel.Status.Error = err.Error()
 	}
-	lookup := func(list []spawnconf.Lookup, n *SpawnName) {
+	lookup := func(list []gateconf.Lookup, n *GateName) {
 		n.Lookup = "unknown"
 		for _, l := range list {
 			if l.Name == n.Name {
@@ -292,14 +292,14 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 			}
 		}
 	}
-	panel.Forward = []SpawnName{}
+	panel.Forward = []GateName{}
 	for _, f := range app.Forward {
-		n := SpawnName{Name: f}
+		n := GateName{Name: f}
 		lookup(status.Forward, &n)
 		panel.Forward = append(panel.Forward, n)
 	}
 	panel.ForwardUnused = !eff.Level.Intercepts()
-	panel.Shims = merged(s.cfg.Shims, app.Shims, eff.Shims, func(n *SpawnName) { lookup(status.Shims, n) })
+	panel.Shims = merged(s.cfg.Shims, app.Shims, eff.Shims, func(n *GateName) { lookup(status.Shims, n) })
 	panel.Local = merged(s.cfg.Local, app.Local, eff.Local, nil)
 	return panel
 }
@@ -308,7 +308,7 @@ func (p *Parkland) spawnPanel(a *installs.App, st *perms.Stack, s spawnState) *S
 // carried one or the newest deployed ("" none).
 func (p *Parkland) newestPayload() string {
 	n := p.Carried()
-	if vs, err := p.spawnDeploy().Versions(); err == nil && len(vs) > 0 {
+	if vs, err := p.gateDeploy().Versions(); err == nil && len(vs) > 0 {
 		if latest := vs[len(vs)-1]; n == "" || deploy.CompareVersions(latest, n) > 0 {
 			n = latest
 		}
@@ -318,10 +318,10 @@ func (p *Parkland) newestPayload() string {
 
 // merged lists an effective list with each name's origin, then the app's
 // "-name" removals.
-func merged(global, own, eff []string, look func(*SpawnName)) []SpawnName {
-	out := []SpawnName{}
+func merged(global, own, eff []string, look func(*GateName)) []GateName {
+	out := []GateName{}
 	for _, n := range eff {
-		sn := SpawnName{Name: n, Inherited: slices.Contains(global, n) && !slices.Contains(own, n)}
+		sn := GateName{Name: n, Inherited: slices.Contains(global, n) && !slices.Contains(own, n)}
 		if look != nil {
 			look(&sn)
 		}
@@ -329,16 +329,16 @@ func merged(global, own, eff []string, look func(*SpawnName)) []SpawnName {
 	}
 	for _, n := range own {
 		if r, ok := strings.CutPrefix(n, "-"); ok {
-			out = append(out, SpawnName{Name: r, Removed: true, Inherited: true})
+			out = append(out, GateName{Name: r, Removed: true, Inherited: true})
 		}
 	}
 	return out
 }
 
-func (p *Parkland) spawnGlobal() *SpawnPanel {
-	s := p.loadSpawn()
-	d := p.spawnDeploy()
-	panel := &SpawnPanel{ConfigPath: d.Paths().Config, Root: d.Root, AutoShims: -1}
+func (p *Parkland) gateGlobal() *GatePanel {
+	s := p.loadGate()
+	d := p.gateDeploy()
+	panel := &GatePanel{ConfigPath: d.Paths().Config, Root: d.Root, AutoShims: -1}
 	s.fill(panel)
 	p.fillCarried(panel)
 	panel.Level = string(s.cfg.Default)
@@ -347,7 +347,7 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 	panel.IncludePath, panel.ExcludePath = s.cfg.IncludePath, s.cfg.ExcludePath
 	panel.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)
 	panel.Local = merged(nil, s.cfg.Local, s.cfg.Local, nil)
-	panel.Forward = []SpawnName{}
+	panel.Forward = []GateName{}
 	for id := range s.cfg.Apps {
 		panel.Apps = append(panel.Apps, id)
 	}
@@ -362,15 +362,15 @@ func (p *Parkland) spawnGlobal() *SpawnPanel {
 	enabled, _ := d.Enabled()
 	for _, a := range enabled {
 		key, name := keyOf(a.App)
-		panel.Enabled = append(panel.Enabled, SpawnApp{ID: a.App, Key: key, Name: name, Version: a.Version,
-			Level: string(spawnconf.Resolve(s.cfg, a.App).Level)})
+		panel.Enabled = append(panel.Enabled, GateApp{ID: a.App, Key: key, Name: name, Version: a.Version,
+			Level: string(gateconf.Resolve(s.cfg, a.App).Level)})
 	}
 	probs, _ := d.Check()
 	for _, pr := range probs {
 		key, _ := keyOf(pr.App)
-		panel.Leftovers = append(panel.Leftovers, SpawnProblem{App: pr.App, Key: key, Kind: pr.Kind, Msg: pr.Msg})
+		panel.Leftovers = append(panel.Leftovers, GateProblem{App: pr.App, Key: key, Kind: pr.Kind, Msg: pr.Msg})
 	}
-	panel.Unused = p.spawnUnused(s.cfg)
+	panel.Unused = p.gateUnused(s.cfg)
 	return panel
 }
 
@@ -387,7 +387,7 @@ type RouteQuery struct {
 	Level string `json:"level"`
 }
 
-// RouteResult is spawnconf.Route's decision.
+// RouteResult is gateconf.Route's decision.
 type RouteResult struct {
 	Argv       []string `json:"argv"`
 	Where      string   `json:"where"` // sandbox, host
@@ -413,10 +413,10 @@ func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
 		return RouteResult{}, err
 	}
 	argv := SplitCommand(q.Command)
-	s := p.loadSpawn()
-	eff := spawnconf.Resolve(s.cfg, a.ID)
+	s := p.loadGate()
+	eff := gateconf.Resolve(s.cfg, a.ID)
 	if q.Level != "" {
-		l, ok := spawnconf.ParseLevel(q.Level)
+		l, ok := gateconf.ParseLevel(q.Level)
 		if !ok {
 			return RouteResult{}, errors.New("unknown level " + q.Level)
 		}
@@ -424,15 +424,15 @@ func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
 			app := s.cfg.Apps[a.ID]
 			app.Level = l
 			c := s.cfg
-			c.Apps = map[string]spawnconf.App{}
+			c.Apps = map[string]gateconf.App{}
 			for k, v := range s.cfg.Apps {
 				c.Apps[k] = v
 			}
 			c.Apps[a.ID] = app
-			eff = spawnconf.Resolve(c, a.ID)
+			eff = gateconf.Resolve(c, a.ID)
 		}
 	}
-	status, _ := p.spawnPaths().ReadStatus(a.ID)
+	status, _ := p.gatePaths().ReadStatus(a.ID)
 	bin := filepath.Join(a.DeployDir, "files", "bin")
 	sandboxHas := func(name string) bool {
 		switch q.SandboxHas {
@@ -453,7 +453,7 @@ func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
 		case "no":
 			return false
 		}
-		for _, l := range append(append([]spawnconf.Lookup(nil), status.Forward...), status.Shims...) {
+		for _, l := range append(append([]gateconf.Lookup(nil), status.Forward...), status.Shims...) {
 			if l.Name == name {
 				return l.Path != ""
 			}
@@ -476,7 +476,7 @@ func (p *Parkland) Route(key string, q RouteQuery) (RouteResult, error) {
 		name := filepath.Base(argv[0])
 		res.SandboxHas, res.HostHas = sandboxHas(name), hostHas(name)
 	}
-	d := spawnconf.Route(eff, argv, cwd, spawnconf.Facts{
+	d := gateconf.Route(eff, argv, cwd, gateconf.Facts{
 		PathSearch: true, Path: "/app/bin:/usr/bin",
 		SandboxHas: sandboxHas, Missing: missing, HostHas: hostHas,
 	})

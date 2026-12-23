@@ -21,7 +21,7 @@ sockets=wayland;
 `
 
 // optMetainfo is the fixture app's metainfo: suggestions of every kind
-// the tests need, and the spawn suggestion.
+// the tests need, and the gate suggestion.
 const optMetainfo = `<?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>org.example.Options</id>
@@ -60,9 +60,9 @@ const optMetainfo = `<?xml version="1.0" encoding="UTF-8"?>
     <value key="flatpark::option::broken">--socket=telepathy</value>
     <value key="flatpark::option::broken::title">Broken</value>
     <value key="flatpark::unknown::key">ignored</value>
-    <value key="flatpark::spawn::level">listed</value>
-    <value key="flatpark::spawn::forward">git gh</value>
-    <value key="flatpark::spawn::note">Extensions run git through the host.</value>
+    <value key="flatpark::gate::level">listed</value>
+    <value key="flatpark::gate::forward">git gh</value>
+    <value key="flatpark::gate::note">Extensions run git through the host.</value>
   </custom>
 </component>
 `
@@ -119,8 +119,8 @@ func TestOptions(t *testing.T) {
 	if !d.App.HasOptions || d.App.Developer != "FlatPark Tests" || d.App.Version != "1.2.0" {
 		t.Errorf("row %+v", d.App)
 	}
-	if d.Spawn == nil || d.Spawn.On {
-		t.Errorf("every app has the switch, off: %+v", d.Spawn)
+	if d.Gate == nil || d.Gate.On {
+		t.Errorf("every app has the switch, off: %+v", d.Gate)
 	}
 
 	// On: the flag goes into the user override, as flatpak override writes it.

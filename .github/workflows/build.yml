@@ -36,14 +36,14 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: flatpark-spawn beside the repository, while go.mod replaces it
+      - name: gate beside the repository, while go.mod replaces it
         env:
-          # The branch to build against until flatpark-spawn is released and
+          # The branch to build against until gate is released and
           # go.mod requires the tag; a repository variable overrides it.
-          REF: ${{ vars.FLATPARK_SPAWN_REF || 'main' }}
+          REF: ${{ vars.FLATPARK_GATE_REF || 'main' }}
         run: |
-          if grep -q '^replace github.com/flatpark/flatpark-spawn' go.mod; then
-            git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
+          if grep -q '^replace github.com/flatpark/gate' go.mod; then
+            git clone --depth 1 --branch "$REF" https://github.com/flatpark/gate ../gate
           fi
 
       - uses: actions/setup-go@v7
@@ -75,14 +75,14 @@ jobs:
         with:
           fetch-depth: 0  # the tags, for git describe
 
-      - name: flatpark-spawn beside the repository, while go.mod replaces it
+      - name: gate beside the repository, while go.mod replaces it
         env:
-          # The branch to build against until flatpark-spawn is released and
+          # The branch to build against until gate is released and
           # go.mod requires the tag; a repository variable overrides it.
-          REF: ${{ vars.FLATPARK_SPAWN_REF || 'main' }}
+          REF: ${{ vars.FLATPARK_GATE_REF || 'main' }}
         run: |
-          if grep -q '^replace github.com/flatpark/flatpark-spawn' go.mod; then
-            git clone --depth 1 --branch "$REF" https://github.com/flatpark/flatpark-spawn ../flatpark-spawn
+          if grep -q '^replace github.com/flatpark/gate' go.mod; then
+            git clone --depth 1 --branch "$REF" https://github.com/flatpark/gate ../gate
           fi
 
       - uses: actions/setup-go@v7
@@ -97,8 +97,8 @@ jobs:
           v=${VERSION:-$(git describe --tags --always --dirty)}
           echo "VERSION=${v#v}" >> "$GITHUB_ENV"
 
-      # make gui-host first fetches the flatpark-spawn payload the window
-      # carries (internal/spawnpayload/pin.mk: version and sha256) with curl.
+      # make gui-host first fetches the gate payload the window
+      # carries (internal/gatepayload/pin.mk: version and sha256) with curl.
       - name: Build
         run: make gui-host VERSION="$VERSION"
 

@@ -15,9 +15,9 @@ type Dump struct {
 	FlatpakVersion string             `json:"flatpak_version"`
 	UserDir        string             `json:"user_dir"`
 	SystemDir      string             `json:"system_dir"`
-	SpawnRoot      string             `json:"spawn_root"`
-	SpawnConfig    string             `json:"spawn_config"`
-	SpawnCarried   string             `json:"spawn_carried,omitempty"`
+	GateRoot       string             `json:"gate_root"`
+	GateConfig     string             `json:"gate_config"`
+	GateCarried    string             `json:"gate_carried,omitempty"`
 	Installations  []DumpInstallation `json:"installations"`
 	Apps           []AppRow           `json:"apps,omitempty"`
 	// PermIndex is the list's permission filter data (with the list).
@@ -54,7 +54,7 @@ func (p *Parkland) MakeDump(app string) (*Dump, error) { return p.MakeDumpWith(a
 // MakeDumpWith is MakeDump with options.
 func (p *Parkland) MakeDumpWith(app string, o DumpOptions) (*Dump, error) {
 	d := &Dump{InSandbox: p.env.InSandbox, FlatpakVersion: p.version, UserDir: p.paths.UserDir,
-		SystemDir: p.paths.SystemDir, SpawnRoot: p.spawnDeploy().Root, SpawnConfig: p.spawnPaths().Config, SpawnCarried: p.Carried(),
+		SystemDir: p.paths.SystemDir, GateRoot: p.gateDeploy().Root, GateConfig: p.gatePaths().Config, GateCarried: p.Carried(),
 		Problems: p.Problems()}
 	if p.portalErr != nil {
 		d.PortalError = p.portalErr.Error()

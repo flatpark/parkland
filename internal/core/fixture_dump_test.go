@@ -9,7 +9,7 @@ import (
 // TestFixtureDumps writes the --dump output of one rich isolated fixture
 // to $FPM_DUMP_DIR (scripts/smoke-page.mjs): an
 // app with FlatPark suggestions and a newer release in its remote's
-// catalogue, an app with a flatpark-spawn panel and the packager's
+// catalogue, an app with a gate panel and the packager's
 // suggestion, left-over data, runtimes. Without the variable it only
 // builds the fixture.
 func TestFixtureDumps(t *testing.T) {
@@ -35,9 +35,9 @@ func TestFixtureDumps(t *testing.T) {
 <release version="1.3.0" timestamp="1796169600"><description><p>Network printers.</p><p xml:lang="zh_CN">支持网络打印机。</p></description></release>
 <release version="1.2.0" timestamp="1795651200"/></releases>
 <bundle type="flatpak">app/`+optID+`/x86_64/stable</bundle></component></components>`), 0o644)
-	os.MkdirAll(filepath.Dir(f.spawn.Config), 0o755)
-	os.WriteFile(f.spawn.Config, []byte("# my settings\ndefault: explicit\nshims: [nvim, rg]\nlocal: [python3]\napps:\n  org.example.Spawned:\n    level: listed\n    forward: [git]\n"), 0o644)
-	f.switchOn(t, "user/org.example.Spawned", "") // the app page's switch, on
+	os.MkdirAll(filepath.Dir(f.gate.Config), 0o755)
+	os.WriteFile(f.gate.Config, []byte("# my settings\ndefault: explicit\nshims: [nvim, rg]\nlocal: [python3]\napps:\n  org.example.Switched:\n    level: listed\n    forward: [git]\n"), 0o644)
+	f.switchOn(t, "user/org.example.Switched", "") // the app page's switch, on
 	// One suggestion on (speech, in the user override), one half on.
 	f.fp.Override(t, false, optID, nil, "--socket=pulseaudio")
 	f.p.Rescan()
@@ -48,7 +48,7 @@ func TestFixtureDumps(t *testing.T) {
 	if d.About == nil || len(d.About.Newer) != 1 || len(d.Options) != 5 {
 		t.Fatalf("fixture page %+v", d.About)
 	}
-	writeDumps(t, f.p, optKey, "user/org.example.Spawned", "user/org.example.Plain", "system/org.example.Sys", GlobalKey)
+	writeDumps(t, f.p, optKey, "user/org.example.Switched", "user/org.example.Plain", "system/org.example.Sys", GlobalKey)
 }
 
 // TestGlobalDenyPreview: with a global override that denies x11 and the

@@ -79,7 +79,7 @@ func sandboxedRun(t *testing.T, f *fixture, info string, run Runner) *Parkland {
 	}
 	return New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
-		FlatpakVersion: "1.18.6", Portals: f.store, SpawnRoot: f.spawn.Root, Languages: []string{"C"}, SelfInfo: path,
+		FlatpakVersion: "1.18.6", Portals: f.store, GateRoot: f.gate.Root, Languages: []string{"C"}, SelfInfo: path,
 		Run: run,
 	})
 }

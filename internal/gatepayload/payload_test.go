@@ -1,4 +1,4 @@
-package spawnpayload
+package gatepayload
 
 import (
 	"archive/tar"
@@ -20,7 +20,7 @@ func TestFromTarball(t *testing.T) {
 		tw.Write([]byte(body))
 	}
 	add(&tar.Header{Name: "bin/", Typeflag: tar.TypeDir, Mode: 0o755}, "")
-	add(&tar.Header{Name: "bin/flatpark-spawn", Typeflag: tar.TypeReg, Mode: 0o755}, "x")
+	add(&tar.Header{Name: "bin/gate", Typeflag: tar.TypeReg, Mode: 0o755}, "x")
 	add(&tar.Header{Name: "VERSION", Typeflag: tar.TypeReg, Mode: 0o644}, "0.4.0\n")
 	tw.Close()
 	zw.Close()
@@ -31,7 +31,7 @@ func TestFromTarball(t *testing.T) {
 	if Version(p) != "0.4.0" {
 		t.Errorf("version %q", Version(p))
 	}
-	if st, err := fs.Stat(p, "bin/flatpark-spawn"); err != nil || st.Mode()&0o111 == 0 {
+	if st, err := fs.Stat(p, "bin/gate"); err != nil || st.Mode()&0o111 == 0 {
 		t.Errorf("helper: %v %v", st, err)
 	}
 	if Version(Fake("1.2.3")) != "1.2.3" {

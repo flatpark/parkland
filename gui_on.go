@@ -28,10 +28,10 @@ func runGUI(app string) error {
 	}
 	p, done := newParkland()
 	defer done()
-	// flatpark-spawn: the apps switched on get their policy and shims
-	// again (flatpark-spawn sync); only the window does this, not --dump.
-	for _, err := range p.SpawnStartup() {
-		fmt.Fprintln(os.Stderr, "org.flatpark.Parkland: flatpark-spawn:", err)
+	// gate: the apps switched on get their policy and shims
+	// again (gate sync); only the window does this, not --dump.
+	for _, err := range p.GateStartup() {
+		fmt.Fprintln(os.Stderr, "org.flatpark.Parkland: gate:", err)
 	}
 	svc := gui.NewService(p, version, app)
 	title := gui.Title

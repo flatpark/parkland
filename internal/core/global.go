@@ -47,7 +47,7 @@ type ImpactChange struct {
 
 // AppImpact is what an edit does to one app. Hints are consequence codes
 // for the page to put into words: no-display, x11-session-only,
-// no-network, no-sound, no-gpu, no-home, no-spawn.
+// no-network, no-sound, no-gpu, no-home, no-gate.
 type AppImpact struct {
 	Key     string         `json:"key"`
 	ID      string         `json:"id"`
@@ -259,13 +259,13 @@ func impactChanges(cs []perms.ItemChange) []ImpactChange {
 }
 
 func (p *Parkland) impact(a *installs.App, cs []perms.ItemChange, before, after *perms.Context) AppImpact {
-	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after, p.spawnOn(a.ID))}
+	return AppImpact{Key: rowKey(a), ID: a.ID, Name: a.Name, Changes: impactChanges(cs), Hints: consequences(before, after, p.gateOn(a.ID))}
 }
 
 // consequences are the hint codes for going from effective permissions
-// before to after; spawn: flatpark-spawn is switched on for the app
-// (no-spawn means nothing to an app it is off for).
-func consequences(before, after *perms.Context, spawn bool) []string {
+// before to after; gate: gate is switched on for the app
+// (no-gate means nothing to an app it is off for).
+func consequences(before, after *perms.Context, gate bool) []string {
 	on := func(c *perms.Context, k perms.ItemKind, name string) bool {
 		return c.StateOf(perms.Item{Kind: k, Name: name}).Value == "on"
 	}
@@ -296,8 +296,8 @@ func consequences(before, after *perms.Context, spawn bool) []string {
 	lost("no-sound", func(c *perms.Context) bool { return on(c, perms.KindSocket, "pulseaudio") })
 	lost("no-gpu", gpu)
 	lost("no-home", home)
-	if spawn {
-		lost("no-spawn", hasTalkName)
+	if gate {
+		lost("no-gate", hasTalkName)
 	}
 	return out
 }
@@ -841,10 +841,10 @@ func markLayers(groups []Group, c *perms.Context) {
 	}
 }
 
-// spawnTalkReason says why an app lacks the talk-name flatpark-spawn
+// gateTalkReason says why an app lacks the talk-name gate
 // needs: global-denied-talk when the user global override takes it away,
 // "" otherwise.
-func spawnTalkReason(st *perms.Stack, talk bool) string {
+func gateTalkReason(st *perms.Stack, talk bool) string {
 	if talk || st.Layers[perms.LayerUserGlobal].Context == nil {
 		return ""
 	}

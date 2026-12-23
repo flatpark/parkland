@@ -10,8 +10,8 @@ GOFMT ?= gofmt
 #                       and installed for this user (--reinstall)
 #   make swap           make gui, then the installed (user) Parkland's binary
 #                       replaced by dist/'s in place; make unswap puts it back
-#   make payload        the flatpark-spawn payload the window carries
-#                       (internal/spawnpayload/pin.mk), fetched and checked;
+#   make payload        the gate payload the window carries
+#                       (internal/gatepayload/pin.mk), fetched and checked;
 #                       make gui and gui-host do it first
 
 APP_ID   := org.flatpark.Parkland
@@ -21,21 +21,21 @@ VERSION  ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null),dev)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 MANIFEST := packaging/flatpak/$(APP_ID).yml
 
-# While go.mod replaces github.com/flatpark/flatpark-spawn with
-# ../flatpark-spawn, or a go.work (not committed) uses it (development
-# before a flatpark-spawn release), the container gets that directory at
-# the same relative place (/flatpark-spawn next to /work); without either
+# While go.mod replaces github.com/flatpark/gate with
+# ../gate, or a go.work (not committed) uses it (development
+# before a gate release), the container gets that directory at
+# the same relative place (/gate next to /work); without either
 # nothing is mounted and the module comes from the module cache like any
 # other. The host Go toolchain is
 # static and mounted as is; the module cache is shared, the build cache is
 # the container's own (cgo flags differ).
-SPAWN    := $(abspath $(CURDIR)/../flatpark-spawn)
-SPAWN_MOUNT := $(if $(shell grep -s '^replace github.com/flatpark/flatpark-spawn' go.mod; grep -s 'flatpark-spawn' go.work),-v "$(SPAWN)":/flatpark-spawn:ro)
+GATE    := $(abspath $(CURDIR)/../gate)
+GATE_MOUNT := $(if $(shell grep -s '^replace github.com/flatpark/gate' go.mod; grep -s 'gate' go.work),-v "$(GATE)":/gate:ro)
 GOROOT   := $(shell $(GO) env GOROOT)
 MODCACHE := $(shell $(GO) env GOMODCACHE)
 PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-v "$(CURDIR)":/work -w /work \
-	$(SPAWN_MOUNT) \
+	$(GATE_MOUNT) \
 	-v "$(GOROOT)":/opt/go:ro \
 	-v "$(MODCACHE)":/go/pkg/mod \
 	-v "$(CURDIR)/.cache/go-build":/go/cache \
@@ -46,28 +46,28 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 
 all: lint test build
 
-# The flatpark-spawn payload (internal/spawnpayload): the pinned release
+# The gate payload (internal/gatepayload): the pinned release
 # tarball of this machine's architecture, checked against pin.mk's sha256,
-# or SPAWN_PAYLOAD=<a local tarball> (development:
-# ../flatpark-spawn/.build/dist/flatpark-spawn-<version>-<arch>.tar.gz).
-# go:embed carries data/flatpark-spawn.tar.gz; make build and make test do
+# or GATE_PAYLOAD=<a local tarball> (development:
+# ../gate/.build/dist/gate-<version>-<arch>.tar.gz).
+# go:embed carries data/gate.tar.gz; make build and make test do
 # without it (Parkland then says it carries no payload).
-include internal/spawnpayload/pin.mk
+include internal/gatepayload/pin.mk
 ARCH          ?= $(shell uname -m)
-SPAWN_PAYLOAD ?=
-PAYLOAD       := internal/spawnpayload/data/flatpark-spawn.tar.gz
-PAYLOAD_SHA   := $(SPAWN_SHA256_$(ARCH))
-PAYLOAD_URL   := https://github.com/flatpark/flatpark-spawn/releases/download/v$(SPAWN_VERSION)/flatpark-spawn-$(SPAWN_VERSION)-$(ARCH).tar.gz
+GATE_PAYLOAD ?=
+PAYLOAD       := internal/gatepayload/data/gate.tar.gz
+PAYLOAD_SHA   := $(GATE_SHA256_$(ARCH))
+PAYLOAD_URL   := https://github.com/flatpark/gate/releases/download/v$(GATE_VERSION)/gate-$(GATE_VERSION)-$(ARCH).tar.gz
 payload:
-	@set -e; if [ -n "$(SPAWN_PAYLOAD)" ]; then \
-		install -m644 "$(SPAWN_PAYLOAD)" $(PAYLOAD); \
-		echo "payload: $(SPAWN_PAYLOAD) (local, $$(tar xzOf $(PAYLOAD) VERSION))"; exit 0; fi; \
+	@set -e; if [ -n "$(GATE_PAYLOAD)" ]; then \
+		install -m644 "$(GATE_PAYLOAD)" $(PAYLOAD); \
+		echo "payload: $(GATE_PAYLOAD) (local, $$(tar xzOf $(PAYLOAD) VERSION))"; exit 0; fi; \
 	if [ -z "$(PAYLOAD_SHA)" ]; then echo "payload: pin.mk has no sha256 for $(ARCH)" >&2; exit 1; fi; \
 	if [ -f $(PAYLOAD) ] && echo "$(PAYLOAD_SHA)  $(PAYLOAD)" | sha256sum -c --status; then \
-		echo "payload: flatpark-spawn $(SPAWN_VERSION) $(ARCH) (already there)"; exit 0; fi; \
+		echo "payload: gate $(GATE_VERSION) $(ARCH) (already there)"; exit 0; fi; \
 	curl -fsSL -o $(PAYLOAD).tmp "$(PAYLOAD_URL)"; \
 	echo "$(PAYLOAD_SHA)  $(PAYLOAD).tmp" | sha256sum -c --status || { rm -f $(PAYLOAD).tmp; echo "payload: sha256 mismatch: $(PAYLOAD_URL)" >&2; exit 1; }; \
-	mv -f $(PAYLOAD).tmp $(PAYLOAD); echo "payload: flatpark-spawn $(SPAWN_VERSION) $(ARCH)"
+	mv -f $(PAYLOAD).tmp $(PAYLOAD); echo "payload: gate $(GATE_VERSION) $(ARCH)"
 
 # The command without the window (--dump works, the window does not).
 build:

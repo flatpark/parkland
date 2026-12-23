@@ -10,18 +10,18 @@ import (
 // card and the bug report copied from it (Cellar's internal/about has the
 // same facts). An empty value is not known.
 type About struct {
-	Version       string `json:"version"`
-	Install       string `json:"install"`    // flatpak | host
-	ConfigDir     string `json:"config_dir"` // the home directory as ~
-	Flatpak       string `json:"flatpak"`
-	FlatparkSpawn string `json:"flatpark_spawn"` // the payload this build carries
-	OS            string `json:"os"`
-	Runtime       string `json:"runtime"` // the flatpak runtime
-	Kernel        string `json:"kernel"`
-	Arch          string `json:"arch"`
-	Desktop       string `json:"desktop"`
-	Locale        string `json:"locale"`
-	Go            string `json:"go"`
+	Version      string `json:"version"`
+	Install      string `json:"install"`    // flatpak | host
+	ConfigDir    string `json:"config_dir"` // the home directory as ~
+	Flatpak      string `json:"flatpak"`
+	FlatparkGate string `json:"gate"` // the payload this build carries
+	OS           string `json:"os"`
+	Runtime      string `json:"runtime"` // the flatpak runtime
+	Kernel       string `json:"kernel"`
+	Arch         string `json:"arch"`
+	Desktop      string `json:"desktop"`
+	Locale       string `json:"locale"`
+	Go           string `json:"go"`
 }
 
 // About is read when the settings open.
@@ -33,7 +33,7 @@ func (s *Service) About() About {
 // about reads the system's files below root (tests make their own).
 func (s *Service) about(root, home string, getenv func(string) string) About {
 	a := About{Version: s.version, Install: "host", ConfigDir: tilde(s.ConfigDir, home),
-		Flatpak: s.p.FlatpakVersion(), FlatparkSpawn: s.p.Carried(),
+		Flatpak: s.p.FlatpakVersion(), FlatparkGate: s.p.Carried(),
 		Arch: runtime.GOARCH, Go: runtime.Version()}
 	a.OS = osName(root + "etc/os-release")
 	if _, err := os.Stat(root + ".flatpak-info"); err == nil {

@@ -20,8 +20,8 @@ finish-args:
   # The user installation, read and written: its overrides are what the app
   # edits, and apps, runtimes and AppStream catalogues are what it shows.
   # Writing overrides can give any app any permission, itself included, as
-  # Flatseal's grant can. flatpark-spawn's ROOT is in here too
-  # (~/.local/share/flatpak/flatpark-spawn: the payloads Parkland deploys,
+  # Flatseal's grant can. gate's ROOT is in here too
+  # (~/.local/share/flatpak/flatpark-gate: the payloads Parkland deploys,
   # config.yaml, the host side's status files), so its switch needs nothing
   # more.
   - --filesystem=xdg-data/flatpak

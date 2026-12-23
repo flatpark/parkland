@@ -1,7 +1,7 @@
 // Package core is what Parkland's window shows and the operations it
 // offers, without the window: the app list, an app's permissions with their
 // provenance, edits written straight to the user override, the global
-// override, portal permissions, the flatpark-spawn panel. The Wails service
+// override, portal permissions, the gate panel. The Wails service
 // (internal/gui) and `--dump` are thin layers over it; everything here is
 // pure Go and testable against isolated installations.
 package core
@@ -20,15 +20,15 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/flatpark/flatpark-spawn/deploy"
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/deploy"
+	"github.com/flatpark/gate/gateconf"
 	"github.com/flatpark/rpak/patches"
 
 	"github.com/flatpark/parkland/internal/diskuse"
+	"github.com/flatpark/parkland/internal/gatepayload"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/keyfile"
 	"github.com/flatpark/parkland/internal/perms"
-	"github.com/flatpark/parkland/internal/spawnpayload"
 )
 
 // GlobalKey names the global override page.
@@ -50,12 +50,12 @@ type Options struct {
 	// (PortalError says why).
 	Portals     PortalStore
 	PortalError error
-	// SpawnRoot is flatpark-spawn's ROOT (payloads, apps/, config.yaml,
-	// status/); "" spawnconf.RootPath. Tests give their own.
-	SpawnRoot string
-	// SpawnPayload is the payload switching on deploys; nil the one this
-	// build carries (spawnpayload.Embedded), if any.
-	SpawnPayload fs.FS
+	// GateRoot is gate's ROOT (payloads, apps/, config.yaml,
+	// status/); "" gateconf.RootPath. Tests give their own.
+	GateRoot string
+	// GatePayload is the payload switching on deploys; nil the one this
+	// build carries (gatepayload.Embedded), if any.
+	GatePayload fs.FS
 	// Languages is the lookup order for translated app names.
 	Languages []string
 	// Run runs host commands (uninstall); nil: ExecRunner.
@@ -76,7 +76,7 @@ type Parkland struct {
 	version   string
 	portals   PortalStore
 	portalErr error
-	spawn     *deploy.Deploy // SystemDirs set by Rescan, under mu
+	gate      *deploy.Deploy // SystemDirs set by Rescan, under mu
 	// payload is what switching on deploys (nil: none; payloadErr why).
 	payload    fs.FS
 	payloadErr error
@@ -116,16 +116,16 @@ func New(o Options) *Parkland {
 	if o.FlatpakVersion == "" {
 		o.FlatpakVersion = DetectFlatpakVersion(o.Env)
 	}
-	if o.SpawnRoot == "" {
-		o.SpawnRoot = spawnconf.RootPath(o.Env.Getenv)
+	if o.GateRoot == "" {
+		o.GateRoot = gateconf.RootPath(o.Env.Getenv)
 	}
-	spawn := &deploy.Deploy{Root: o.SpawnRoot, Home: o.Env.Home, UID: os.Getuid(), UserDir: o.Env.UserDir()}
-	payload, payloadErr := o.SpawnPayload, error(nil)
+	gate := &deploy.Deploy{Root: o.GateRoot, Home: o.Env.Home, UID: os.Getuid(), UserDir: o.Env.UserDir()}
+	payload, payloadErr := o.GatePayload, error(nil)
 	if payload == nil {
-		payload, payloadErr = spawnpayload.Embedded()
+		payload, payloadErr = gatepayload.Embedded()
 	}
 	p := &Parkland{env: o.Env, version: o.FlatpakVersion, portals: o.Portals, portalErr: o.PortalError,
-		spawn: spawn, payload: payload, payloadErr: payloadErr, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
+		gate: gate, payload: payload, payloadErr: payloadErr, langs: o.Languages, disk: diskuse.NewRunner(), run: o.Run, launch: o.Launch, selfInfo: o.SelfInfo,
 		writeFile: perms.WriteOverride}
 	p.ownData = o.DataDir
 	if p.ownData == "" {
@@ -206,10 +206,10 @@ func (p *Parkland) Rescan() {
 	probs = append(probs, pprobs...)
 	p.mu.Lock()
 	p.apps, p.allApps, p.insts, p.problems, p.remotes, p.patches = apps, all, insts, probs, remotes, pats
-	p.spawn.SystemDirs = nil
+	p.gate.SystemDirs = nil
 	for _, in := range insts {
 		if !in.IsUser() {
-			p.spawn.SystemDirs = append(p.spawn.SystemDirs, in.Path)
+			p.gate.SystemDirs = append(p.gate.SystemDirs, in.Path)
 		}
 	}
 	p.pinCache = nil
@@ -281,22 +281,22 @@ type AppRow struct {
 	// HasParked: entries the user turned off are kept for it (parked.go);
 	// it counts as configured, so the filter still finds the app.
 	HasParked bool `json:"has_parked,omitempty"`
-	// Spawn: flatpark-spawn is switched on for the app (its override has
-	// the switch's entries), at SpawnLevel.
-	Spawn      bool   `json:"spawn"`
-	SpawnLevel string `json:"spawn_level,omitempty"`
-	// SpawnActive: switched on, with the talk-name in effect and a level
+	// Gate: gate is switched on for the app (its override has
+	// the switch's entries), at GateLevel.
+	Gate      bool   `json:"gate"`
+	GateLevel string `json:"gate_level,omitempty"`
+	// GateActive: switched on, with the talk-name in effect and a level
 	// above off, so requests reach the host at all.
-	SpawnActive bool `json:"spawn_active,omitempty"`
-	Running     bool `json:"running"`
+	GateActive bool `json:"gate_active,omitempty"`
+	Running    bool `json:"running"`
 	// Warnings are short codes the list marks with ⚠ (see warning texts
-	// in the GUI): spawn-blocked, spawn-payload, spawn-config,
+	// in the GUI): gate-blocked, gate-payload, gate-config,
 	// override-error.
 	Warnings []string `json:"warnings,omitempty"`
-	// SpawnTalkReason says why spawn-blocked's talk-name is missing:
+	// GateTalkReason says why gate-blocked's talk-name is missing:
 	// global-denied-talk (the user global override takes it away), or ""
 	// (the app's own override).
-	SpawnTalkReason string `json:"spawn_talk_reason,omitempty"`
+	GateTalkReason string `json:"gate_talk_reason,omitempty"`
 	// GlobalDenied: the user global override takes something away from
 	// the app (Detail.GlobalDenied says what).
 	GlobalDenied bool `json:"global_denied,omitempty"`
@@ -324,8 +324,8 @@ func (p *Parkland) List() []AppRow {
 	remotes := p.remotes
 	p.mu.Unlock()
 	running, _ := p.runningApps()
-	cfg := p.loadSpawn()
-	cfg.problems = p.spawnProblems()
+	cfg := p.loadGate()
+	cfg.problems = p.gateProblems()
 	rows := make([]AppRow, 0, len(apps))
 	for _, a := range apps {
 		rows = append(rows, p.row(a, remotes, running, cfg))
@@ -340,7 +340,7 @@ func (p *Parkland) List() []AppRow {
 	return rows
 }
 
-func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, running map[string]bool, cfg spawnState) AppRow {
+func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, running map[string]bool, cfg gateState) AppRow {
 	r := AppRow{Key: rowKey(a), ID: a.ID, Name: a.Name, Origin: a.Origin, Installation: a.Installation.Name(),
 		Branch: a.Branch, Arch: a.Arch, Icon: a.Icon, HasIcon: a.Icon != "", Running: running[a.ID]}
 	r.FlatPark = IsFlatPark(a.Origin, remotes[a.Installation.Path][a.Origin])
@@ -357,23 +357,23 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 	if len(st.Errors()) > 0 {
 		r.Warnings = append(r.Warnings, "override-error")
 	}
-	if p.spawnOn(a.ID) {
-		r.Spawn = true
-		eff := spawnconf.Resolve(cfg.cfg, a.ID)
-		r.SpawnLevel = string(eff.Level)
+	if p.gateOn(a.ID) {
+		r.Gate = true
+		eff := gateconf.Resolve(cfg.cfg, a.ID)
+		r.GateLevel = string(eff.Level)
 		if cfg.err != nil {
-			r.Warnings = append(r.Warnings, "spawn-config")
+			r.Warnings = append(r.Warnings, "gate-config")
 		}
 		for _, pr := range cfg.problems[a.ID] {
 			if pr.Kind == deploy.ProblemPayloadMissing {
-				r.Warnings = append(r.Warnings, "spawn-payload")
+				r.Warnings = append(r.Warnings, "gate-payload")
 			}
 		}
 		talk := hasTalkName(st.Effective())
-		r.SpawnActive = talk && eff.Level != spawnconf.Off
+		r.GateActive = talk && eff.Level != gateconf.Off
 		if !talk {
-			r.Warnings = append(r.Warnings, "spawn-blocked")
-			r.SpawnTalkReason = spawnTalkReason(st, talk)
+			r.Warnings = append(r.Warnings, "gate-blocked")
+			r.GateTalkReason = gateTalkReason(st, talk)
 		}
 	}
 	denied, _, _ := globalDenied(st)

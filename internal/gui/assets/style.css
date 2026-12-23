@@ -117,8 +117,8 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .st i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 .st.run { --c: var(--ok); }
 .st.warn { --c: var(--err); }
-.st.spawn { --c: var(--sys); font-family: var(--mono); font-size: 10.5px; }
-.st.spawn.off { --c: var(--faint); }
+.st.gate { --c: var(--sys); font-family: var(--mono); font-size: 10.5px; }
+.st.gate.off { --c: var(--faint); }
 .st.mod { --c: var(--warn); }
 .st.gdeny { --c: var(--err); }
 .st.patch { --c: var(--sys); }
@@ -143,8 +143,8 @@ aside { width: 280px; min-width: 280px; background: var(--side); border-right: 1
 .badge.origin { background: var(--accent-soft); color: var(--accent); }
 .badge.mod { background: var(--warn-soft); color: var(--warn); }
 .badge.patch { font-family: var(--mono); font-size: 10.5px; }
-.badge.spawn { font-family: var(--mono); font-size: 10.5px; }
-.badge.spawn.live { background: var(--warn-soft); color: var(--warn); }
+.badge.gate { font-family: var(--mono); font-size: 10.5px; }
+.badge.gate.live { background: var(--warn-soft); color: var(--warn); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.err { background: var(--err-soft); color: var(--err); }
 /* Provenance: where an item's value comes from. */
@@ -322,7 +322,7 @@ select:disabled { opacity: .5; }
 .seg button[data-layer][data-value="deny"][aria-pressed="true"] { background: var(--err); }
 .seg button:disabled { opacity: .5; }
 
-/* ── flatpark-spawn ──────────────────────────────────────────────────── */
+/* ── gate ──────────────────────────────────────────────────── */
 .pad { padding: 12px 18px; }
 .pad + .pad { border-top: 1px solid var(--line); }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; align-items: baseline; }
@@ -358,7 +358,7 @@ select:disabled { opacity: .5; }
 pre.effective { margin: 0; padding: 12px 18px; font-family: var(--mono); font-size: 12px; overflow: auto; white-space: pre-wrap;
   -webkit-user-select: text; user-select: text; border-top: 1px solid var(--line); }
 
-.level[data-spawnlevel] { cursor: default; }
+.level[data-gatelevel] { cursor: default; }
 .level.ro { opacity: .7; }
 .level.ro:hover { border-color: var(--line); }
 .fixrow { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
@@ -404,9 +404,9 @@ h2.part + .secnav { margin-top: 6px; }
 .switch.partial span { background: color-mix(in srgb, var(--on) 45%, transparent); }
 .switch.partial span::after { transform: translateX(9px); }
 .badge.sug { background: var(--sys-soft); color: var(--sys); }
-/* The flatpark-spawn switch: the switch, what it does, the risk. */
-.spawnsw { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
-.spawnsw .note { margin-top: 2px; }
+/* The gate switch: the switch, what it does, the risk. */
+.gatesw { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+.gatesw .note { margin-top: 2px; }
 .suggest { margin-top: 10px; padding: 8px 12px; border: 1px dashed var(--sys); border-radius: 10px; font-size: 12.5px; }
 
 /* About */

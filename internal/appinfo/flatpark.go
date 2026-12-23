@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/gateconf"
 
 	"github.com/flatpark/parkland/internal/perms"
 	"github.com/flatpark/parkland/locales"
@@ -18,7 +18,7 @@ import (
 //	flatpark::option::<slug>                 flags, as `flatpak override` takes them
 //	flatpark::option::<slug>::title[::<lang>]
 //	flatpark::option::<slug>::help[::<lang>]
-//	flatpark::spawn::level|forward|local|shims|note[::<lang>]
+//	flatpark::gate::level|forward|local|shims|note[::<lang>]
 //
 // Keys Parkland does not know are ignored (a newer convention).
 
@@ -36,14 +36,14 @@ type Option struct {
 	Error string `json:"error,omitempty"`
 }
 
-// SpawnHint is the packager's flatpark-spawn suggestion.
-type SpawnHint struct {
+// GateHint is the packager's gate suggestion.
+type GateHint struct {
 	Level   string   `json:"level,omitempty"`
 	Forward []string `json:"forward,omitempty"`
 	Local   []string `json:"local,omitempty"`
 	Shims   []string `json:"shims,omitempty"`
 	Note    Text     `json:"note"`
-	// Problems are values spawnconf would not take (they are left out).
+	// Problems are values gateconf would not take (they are left out).
 	Problems []string `json:"problems,omitempty"`
 }
 
@@ -99,7 +99,7 @@ func langOf(parts []string) (rest []string, lang string) {
 	return parts, ""
 }
 
-func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
+func flatparkKeys(values []keyValue) ([]Option, *GateHint) {
 	type opt struct {
 		value       string
 		hasValue    bool
@@ -117,8 +117,8 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 		}
 		return o
 	}
-	var spawn *SpawnHint
-	spawnNote := map[string]string{}
+	var gate *GateHint
+	gateNote := map[string]string{}
 	for _, kv := range values {
 		parts := strings.Split(kv.key, "::")
 		if len(parts) < 3 || parts[0] != "flatpark" {
@@ -138,9 +138,9 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 			case len(rest) == 1 && rest[0] == "help":
 				o.help[lang] = collapse(kv.value)
 			}
-		case "spawn":
-			if spawn == nil {
-				spawn = &SpawnHint{}
+		case "gate":
+			if gate == nil {
+				gate = &GateHint{}
 			}
 			rest, lang := langOf(parts[2:])
 			if len(rest) != 1 {
@@ -149,38 +149,38 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 			v := strings.TrimSpace(kv.value)
 			switch rest[0] {
 			case "level":
-				if _, ok := spawnconf.ParseLevel(v); ok {
-					spawn.Level = v
+				if _, ok := gateconf.ParseLevel(v); ok {
+					gate.Level = v
 				} else {
-					spawn.Problems = append(spawn.Problems, fmt.Sprintf("level %q is not a flatpark-spawn level", v))
+					gate.Problems = append(gate.Problems, fmt.Sprintf("level %q is not a gate level", v))
 				}
 			case "forward", "local", "shims":
 				var names []string
 				for _, n := range strings.Fields(v) {
-					if spawnconf.ValidName(n) {
+					if gateconf.ValidName(n) {
 						names = append(names, n)
 					} else {
-						spawn.Problems = append(spawn.Problems, fmt.Sprintf("%s: %q is not a command name", rest[0], n))
+						gate.Problems = append(gate.Problems, fmt.Sprintf("%s: %q is not a command name", rest[0], n))
 					}
 				}
 				switch rest[0] {
 				case "forward":
-					spawn.Forward = names
+					gate.Forward = names
 				case "local":
-					spawn.Local = names
+					gate.Local = names
 				case "shims":
-					spawn.Shims = names
+					gate.Shims = names
 				}
 			case "note":
-				spawnNote[lang] = collapse(v)
+				gateNote[lang] = collapse(v)
 			}
 		}
 	}
-	if spawn != nil {
-		spawn.Note = pickText(spawnNote)
-		if spawn.Level == "" && spawn.Forward == nil && spawn.Local == nil && spawn.Shims == nil &&
-			spawn.Note[locales.Source] == "" && len(spawn.Problems) == 0 {
-			spawn = nil
+	if gate != nil {
+		gate.Note = pickText(gateNote)
+		if gate.Level == "" && gate.Forward == nil && gate.Local == nil && gate.Shims == nil &&
+			gate.Note[locales.Source] == "" && len(gate.Problems) == 0 {
+			gate = nil
 		}
 	}
 	var out []Option
@@ -221,5 +221,5 @@ func flatparkKeys(values []keyValue) ([]Option, *SpawnHint) {
 		}
 		out = append(out, op)
 	}
-	return out, spawn
+	return out, gate
 }

@@ -26,10 +26,10 @@ func skipsOf(a *BatchApp) []string {
 
 func TestBatch(t *testing.T) {
 	f := globalFixture(t)
-	const plain, spawned, self = "user/org.example.Plain", "user/org.example.Spawned", "user/" + SelfID
+	const plain, gated, self = "user/org.example.Plain", "user/org.example.Switched", "user/" + SelfID
 	plainOver := f.p.paths.UserAppOverridePath("org.example.Plain")
 
-	b := Batch{Apps: []string{plain, spawned, self}, Changes: []BatchChange{
+	b := Batch{Apps: []string{plain, gated, self}, Changes: []BatchChange{
 		{Term: "share:network", Op: "deny"},
 		{Term: "filesystem:other=xdg-download", Op: "deny"},
 		{Term: "persistent=.plain", Op: "deny"},
@@ -61,10 +61,10 @@ func TestBatch(t *testing.T) {
 	if s := skipsOf(pa); !slices.Contains(s, "persistent=.plain:union") || !slices.Contains(s, "environment=NEW:unsupported") || slices.Contains(s, "environment=PLAIN:unsupported") {
 		t.Errorf("Plain skips %v", s)
 	}
-	// Spawned has neither: no change, but home still reaches ~/Downloads.
-	sa := batchAppOf(pv, "org.example.Spawned")
+	// Switched has neither: no change, but home still reaches ~/Downloads.
+	sa := batchAppOf(pv, "org.example.Switched")
 	if len(sa.Changes) != 0 || len(sa.Still) != 1 || sa.Still[0].Via != "home" {
-		t.Errorf("Spawned: %+v", sa)
+		t.Errorf("Switched: %+v", sa)
 	}
 	// Parkland keeps what its manifest gives it.
 	if s := skipsOf(batchAppOf(pv, SelfID)); !slices.Contains(s, "share:ipc:self") {

@@ -10,20 +10,20 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flatpark/flatpark-spawn/deploy"
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/deploy"
+	"github.com/flatpark/gate/gateconf"
 
+	"github.com/flatpark/parkland/internal/gatepayload"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/keyfile"
 	"github.com/flatpark/parkland/internal/perms"
-	"github.com/flatpark/parkland/internal/spawnpayload"
 )
 
-// The flatpark-spawn switch (flatpark-spawn README, Switching it on): an
+// The gate switch (gate README, Switching it on): an
 // app is switched on when its user override has the entries
 // deploy.Entries lists. What those entries are, which of them belong to
 // the switch and how they combine with what the file already has is the
-// deploy package's (rpak and `flatpark-spawn enable` use the same, so "on"
+// deploy package's (rpak and `gate enable` use the same, so "on"
 // means the same everywhere); Parkland only writes the result through its
 // own override layer (perms.ApplyPlan: what `flatpak override` would
 // write, with the page's revision checked), not deploy's line editor.
@@ -32,26 +32,26 @@ import (
 
 // ErrNoPayload: neither this build nor ROOT has a payload to switch on
 // with.
-var ErrNoPayload = errors.New("no flatpark-spawn payload: this build of Parkland carries none and none is deployed")
+var ErrNoPayload = errors.New("no gate payload: this build of Parkland carries none and none is deployed")
 
-// spawnDeploy is a copy of the Deploy (Rescan fills in SystemDirs).
-func (p *Parkland) spawnDeploy() *deploy.Deploy {
+// gateDeploy is a copy of the Deploy (Rescan fills in SystemDirs).
+func (p *Parkland) gateDeploy() *deploy.Deploy {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	d := *p.spawn
-	d.SystemDirs = slices.Clone(p.spawn.SystemDirs)
+	d := *p.gate
+	d.SystemDirs = slices.Clone(p.gate.SystemDirs)
 	return &d
 }
 
-// spawnPaths are config.yaml and the status files below ROOT.
-func (p *Parkland) spawnPaths() spawnconf.Paths { return p.spawnDeploy().Paths() }
+// gatePaths are config.yaml and the status files below ROOT.
+func (p *Parkland) gatePaths() gateconf.Paths { return p.gateDeploy().Paths() }
 
 // Carried is the version of the payload this build carries ("" none).
 func (p *Parkland) Carried() string {
 	if p.payload == nil {
 		return ""
 	}
-	return spawnpayload.Version(p.payload)
+	return gatepayload.Version(p.payload)
 }
 
 // appMetadata is what deploy needs of the app's metadata.
@@ -60,21 +60,21 @@ func appMetadata(a *installs.App) deploy.Metadata {
 	return deploy.ParseMetadata(b)
 }
 
-// spawnState of an app's override (Off for a file deploy cannot read).
+// gateState of an app's override (Off for a file deploy cannot read).
 func (p *Parkland) switchState(id string) deploy.AppState {
-	st, _ := p.spawnDeploy().State(id)
+	st, _ := p.gateDeploy().State(id)
 	return st
 }
 
-// spawnOn: the app is switched on.
-func (p *Parkland) spawnOn(id string) bool { return p.switchState(id).On }
+// gateOn: the app is switched on.
+func (p *Parkland) gateOn(id string) bool { return p.switchState(id).On }
 
 // installPayload puts the carried payload below ROOT and says which
 // version to switch on with: the carried one, or a newer one already
 // deployed (rpak's, say: payloads only move up). Without a carried
 // payload the newest deployed one is used.
 func (p *Parkland) installPayload() (string, error) {
-	d := p.spawnDeploy()
+	d := p.gateDeploy()
 	v := ""
 	if p.payload != nil {
 		got, err := d.Install(p.payload)
@@ -102,12 +102,12 @@ func (p *Parkland) installPayload() (string, error) {
 // `flatpak override` with the entries' flags would write (the order a
 // GHashTable is filled in shows in the file).
 func (p *Parkland) switchPlan(app string, existing []byte, order []deploy.Entry, edit func(d *deploy.Deploy) error) (perms.Plan, error) {
-	tmp, err := os.MkdirTemp("", "parkland-spawn-")
+	tmp, err := os.MkdirTemp("", "parkland-gate-")
 	if err != nil {
 		return perms.Plan{}, err
 	}
 	defer os.RemoveAll(tmp)
-	d := p.spawnDeploy()
+	d := p.gateDeploy()
 	d.UserDir = tmp
 	file := d.OverrideFile(app)
 	if existing != nil {
@@ -269,7 +269,7 @@ func (p *Parkland) writeSwitch(app string, revision *string, order []deploy.Entr
 // entriesFor are the switch's entries for the app with the payload of
 // version at its effective level now.
 func (p *Parkland) entriesFor(id string, md deploy.Metadata, version string) ([]deploy.Entry, error) {
-	d := p.spawnDeploy()
+	d := p.gateDeploy()
 	return d.Entries(id, version, md, d.Effective(id).Level)
 }
 
@@ -284,6 +284,14 @@ func (p *Parkland) rewriteSwitch(id string, md deploy.Metadata, version string, 
 	}
 	if version == "" {
 		version = st.Version
+		if st.Old {
+			// flatpark-spawn's payload, which is not below ROOT.
+			v, err := p.installPayload()
+			if err != nil {
+				return false, err
+			}
+			version = v
+		}
 	}
 	entries, err := p.entriesFor(id, md, version)
 	if err != nil {
@@ -306,7 +314,7 @@ func (p *Parkland) switchOff(id string, md deploy.Metadata, revision *string) (b
 	if err != nil {
 		return changed, err
 	}
-	return changed, p.spawnDeploy().RemoveAppDir(id)
+	return changed, p.gateDeploy().RemoveAppDir(id)
 }
 
 // metadataOf is an installed app's metadata, Metadata{} for one that is
@@ -318,24 +326,30 @@ func (p *Parkland) metadataOf(id string) deploy.Metadata {
 	return deploy.Metadata{}
 }
 
-// SpawnStartup is what Parkland does once it has started, as
-// `flatpark-spawn sync` does, and more: every app switched on that is
+// GateStartup is what Parkland does once it has started, as
+// `gate sync` does, and more: every app switched on that is
 // installed moves up to the newest payload (the carried one, deployed
 // first, or a newer one deployed), its entries are brought in line with
 // its level and its policy and shims written again (a hand-edited
 // config.yaml, a policy that went missing). What nothing uses below ROOT
-// is cleared out first (spawnTidy), so the payloads the apps were on
+// is cleared out first (gateTidy), so the payloads the apps were on
 // before stay for this run: a running app keeps the payload it started
-// with until it restarts, and the next start clears it out. What else is
+// with until it restarts, and the next start clears it out. Switches
+// flatpark-spawn wrote (deploy.AppState.Old) are written again as gate's. What else is
 // left over (Check) is shown on the pages, not repaired here.
-func (p *Parkland) SpawnStartup() []error {
-	d := p.spawnDeploy()
+func (p *Parkland) GateStartup() []error {
+	d := p.gateDeploy()
+	var errs []error
+	// Before anything reads config.yaml: up to 0.4 gate was flatpark-spawn,
+	// with a ROOT of that name.
+	if _, err := d.AdoptOldRoot(); err != nil {
+		errs = append(errs, err)
+	}
 	apps, err := d.Enabled()
 	if err != nil {
-		return []error{err}
+		return append(errs, err)
 	}
-	var errs []error
-	if _, err := p.spawnTidy(); err != nil {
+	if _, err := p.gateTidy(); err != nil {
 		errs = append(errs, err)
 	}
 	newest := ""
@@ -349,7 +363,14 @@ func (p *Parkland) SpawnStartup() []error {
 			continue
 		}
 		version, force := "", false
-		if newest != "" && deploy.CompareVersions(newest, a.Version) > 0 {
+		if a.Old {
+			// Written again under today's name; without a payload to
+			// point it at it stays, and works, as it is.
+			if newest == "" {
+				continue
+			}
+			version = newest
+		} else if newest != "" && deploy.CompareVersions(newest, a.Version) > 0 {
 			version = newest
 			// A payload that is gone cannot be moved up from: written over.
 			_, err := os.Stat(d.Lib(a.Version))
@@ -368,16 +389,16 @@ func (p *Parkland) SpawnStartup() []error {
 	return errs
 }
 
-// spawnTidy clears out below ROOT what nothing uses any more (DESIGN,
-// flatpark-spawn 开关): the directories of apps no override switches on
-// (an app switched off by hand, or by an older flatpark-spawn), the
+// gateTidy clears out below ROOT what nothing uses any more (DESIGN,
+// gate 开关): the directories of apps no override switches on
+// (an app switched off by hand, or by an older gate), the
 // development builds (0.3.2-18-gHASH, 0.4.0-dev) no override names that a
 // release at least as new is deployed or carried for, and then what
 // deploy.GC removes (payloads nothing names but the newest two, their
 // shims, dead temporaries). It runs when the window starts and for the global page's
 // gc. It returns what it removed.
-func (p *Parkland) spawnTidy() ([]string, error) {
-	d := p.spawnDeploy()
+func (p *Parkland) gateTidy() ([]string, error) {
+	d := p.gateDeploy()
 	apps, err := d.Enabled()
 	if err != nil {
 		return nil, err
@@ -432,9 +453,9 @@ func isRelease(v string) bool {
 	return true
 }
 
-// spawnProblems are deploy.Check's findings, by app.
-func (p *Parkland) spawnProblems() map[string][]deploy.Problem {
-	probs, _ := p.spawnDeploy().Check()
+// gateProblems are deploy.Check's findings, by app.
+func (p *Parkland) gateProblems() map[string][]deploy.Problem {
+	probs, _ := p.gateDeploy().Check()
 	out := map[string][]deploy.Problem{}
 	for _, pr := range probs {
 		out[pr.App] = append(out[pr.App], pr)
@@ -445,7 +466,7 @@ func (p *Parkland) spawnProblems() map[string][]deploy.Problem {
 // autoShims counts the app's automatic shims for its payload (-1: none
 // made yet, as before the host side first answered or below fallback).
 func (p *Parkland) autoShims(id, version string) int {
-	d := p.spawnDeploy()
+	d := p.gateDeploy()
 	entries, err := os.ReadDir(filepath.Join(d.AppDir(id), "auto-"+version))
 	if err != nil {
 		return -1
