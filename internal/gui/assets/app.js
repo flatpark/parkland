@@ -1566,7 +1566,7 @@ function effectiveCard(d) {
 
 // PLACES: where a command always runs, by the list of config.yaml that
 // says so.
-const PLACES = { local: () => t("Sandbox"), forward: () => t("Host"), shims: () => t("Shim") };
+const PLACES = { forward: () => t("Run on the host"), local: () => t("Stay in the sandbox"), shims: () => t("Add a shim") };
 
 // gateNames is the lists of the panel as one: each name once, with the
 // list that decides (local wins; a shim goes to the host at every level,
@@ -1581,10 +1581,10 @@ function gateNames(p) {
 // gateCommands is that list, a row for each command: its place to pick,
 // and × (a global one is dropped for the app) or, dropped, putting it back.
 function gateCommands(p, edit) {
-  const lists = p.app ? ["local", "forward", "shims"] : ["local", "shims"]; // forward is per app
+  const lists = p.app ? ["forward", "local", "shims"] : ["local", "shims"]; // forward is per app
   const dis = edit ? "" : "disabled";
   const rows = gateNames(p).map((n) => {
-    const place = (list, inner, attr) => `<button data-gateop="place" data-list="${list}" data-name="${esc(n.name)}" ${attr}>${inner}</button>`;
+    const place = (list, inner, attr) => `<button data-gateop="place" data-list="${list}" data-name="${esc(n.name)}" ${attr} ${dis}>${inner}</button>`;
     const notes = [];
     if (n.removed) notes.push(esc(t("Not used for this app")));
     else {
@@ -1594,19 +1594,19 @@ function gateCommands(p, edit) {
       if (n.lookup === "missing") notes.push(`<span class="err">${esc(t("Not found on the host"))}</span>`);
     }
     const path = n.name.includes("/"); // only forward takes paths
-    const ctl = n.removed ? place(n.list, esc(t("Put back")), `class="btn small" ${dis}`)
-      : `<div class="seg" role="group">${lists.map((l) => place(l, esc(PLACES[l]()), `aria-pressed="${l === n.list}" ${edit && !(path && l !== "forward") ? "" : "disabled"}`)).join("")}</div>
-      ${place("", "×", `class="gx" title="${esc(t("Remove {0}", n.name))}" aria-label="${esc(t("Remove {0}", n.name))}" ${dis}`)}`;
+    const ctl = n.removed ? place(n.list, esc(t("Put back")), `class="btn small"`)
+      : `<select data-gateplace="${esc(n.name)}" aria-label="${esc(n.name)}" ${dis}>${lists.map((l) => `<option value="${l}" ${l === n.list ? "selected" : ""} ${path && l !== "forward" ? "disabled" : ""}>${esc(PLACES[l]())}</option>`).join("")}</select>
+      ${place("", "×", `class="gx" title="${esc(t("Remove {0}", n.name))}" aria-label="${esc(t("Remove {0}", n.name))}"`)}`;
     return `<div class="gcmd${n.removed ? " rm" : ""}"><code>${esc(n.name)}</code><span class="note">${notes.join(" · ")}</span>${ctl}</div>`;
   }).join("");
   return `<div class="pad"><div class="ghead"><b>${esc(t("Single commands"))}</b></div>
-    <div class="note">${esc(t("The others follow the level. Shim: on the host too, also for processes gate cannot follow, such as VS Code extensions."))}</div>
+    <div class="note">${esc(t("The others follow the level. A shim runs on the host too, also for processes gate cannot follow, such as VS Code extensions."))}</div>
     ${rows ? `<div class="gcmds">${rows}</div>` : ""}
     ${edit ? `<form class="add" data-gateadd><input placeholder="${esc(t("Command name"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
 }
 
-// addCommand adds a name where it goes to the host: Host, or Shim where
-// Host has no effect (the global page, level explicit).
+// addCommand adds a name where it goes to the host: forward, or shims where
+// forward has no effect (the global page, level explicit).
 function addCommand(name) {
   const p = detail.gate;
   if (gateNames(p).some((n) => n.name === name && !n.removed)) return toast(t("{0} is in the list already", name), true);
@@ -3105,7 +3105,6 @@ document.addEventListener("click", async (ev) => {
   if (d.unpark) return apply({ op: "unpark", entry: d.unpark, name: d.name });
   if (d.forget) return apply({ op: "forget", entry: d.forget, name: d.name });
   if (d.gatelevel) return gateSet({ op: "level", level: d.gatelevel });
-  if (d.gateop && el.ariaPressed === "true") return; // where the command is already
   if (d.gateop && el.tagName === "BUTTON") return gateSet({ op: d.gateop, list: d.list || "", name: d.name || "" });
 });
 
@@ -3290,6 +3289,7 @@ document.addEventListener("change", (ev) => {
   // The gate switch: back as it was until the change is made
   // (switching on asks first).
   if (el.dataset.gatesw !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: on ? "on" : "off" }); }
+  if (el.dataset.gateplace) return gateSet({ op: "place", list: el.value, name: el.dataset.gateplace });
   if (el.dataset.expopt) { expOpts[el.dataset.expopt] = el.checked; return loadExport(); }
   if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
   if (el.dataset.darksw !== undefined) return setPref("theme", el.checked === systemDark.matches ? "" : el.checked ? "dark" : "light");

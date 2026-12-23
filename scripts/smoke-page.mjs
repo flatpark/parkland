@@ -141,7 +141,7 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
     // The gate panel's changes (answered by the stub) and its preview.
     calls = [];
     await fire("click", { gatelevel: "full" });
-    await fire("click", { gateop: "place", list: "local", name: "git" }, { tagName: "BUTTON" });
+    await fire("change", { gateplace: "git" }, { value: "local" });
     await fire("submit", { gateadd: "" }, { input: { value: "smoke-new" } });
     await fire("submit", { route: "" }, { fields: { command: "git status", cwd: "", sandbox_has: "", host_has: "", level: "" } });
     const h = els["#main"].innerHTML;

@@ -343,6 +343,7 @@ select:disabled { opacity: .5; }
 .gcmd > code { font-size: 13px; overflow-wrap: anywhere; }
 .gcmd > .note { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gcmd.rm > code { text-decoration: line-through; color: var(--faint); }
+.gcmd select { font-size: 12.5px; }
 .gcmd .gx { border: none; background: none; padding: 2px 6px; color: var(--faint); }
 .gcmd .gx:hover:not(:disabled) { color: var(--err); }
 .gfold summary { color: var(--mute); font-size: 13px; cursor: default; }
