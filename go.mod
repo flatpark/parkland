@@ -3,6 +3,7 @@ module github.com/flatpark/parkland
 go 1.27
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/flatpark/gate v0.1.1
 	github.com/flatpark/rpak v0.5.1
 	github.com/godbus/dbus/v5 v5.2.2

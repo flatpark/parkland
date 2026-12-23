@@ -288,6 +288,61 @@ type OptionResult struct {
 	Below bool `json:"below,omitempty"`
 }
 
+// SetMise switches mise on or off for an app.
+func (s *Service) SetMise(key string, on bool, revision string) Result {
+	return result(s.p.SetMise(key, on, revision))
+}
+
+// MiseStart starts a change of an app's mise tools (management mode);
+// MiseJob follows it. Code: management, mise-off, busy.
+func (s *Service) MiseStart(key string, op core.MiseOp) MiseReply {
+	j, err := s.p.MiseStart(key, op)
+	rep := MiseReply{Job: j}
+	if err != nil {
+		rep.Error = err.Error()
+		switch {
+		case errors.Is(err, core.ErrNoManagement):
+			rep.Code = "management"
+		case errors.Is(err, core.ErrMiseOff):
+			rep.Code = "mise-off"
+		case errors.Is(err, core.ErrMiseBusy):
+			rep.Code = "busy"
+		}
+	}
+	return rep
+}
+
+// MiseReply is MiseStart's answer.
+type MiseReply struct {
+	Job   *core.MiseJob `json:"job,omitempty"`
+	Error string        `json:"error,omitempty"`
+	Code  string        `json:"code,omitempty"`
+}
+
+// MiseConfigFile reads one of an app's mise config files for the preview
+// (Code management: it is outside the sandbox's view).
+func (s *Service) MiseConfigFile(key, path string) MiseFileReply {
+	c, err := s.p.MiseConfigFile(key, path)
+	r := MiseFileReply{Content: c}
+	if err != nil {
+		r.Error = err.Error()
+		if errors.Is(err, core.ErrNoManagement) {
+			r.Code = "management"
+		}
+	}
+	return r
+}
+
+// MiseFileReply is a config file's content, or why it cannot be read.
+type MiseFileReply struct {
+	Content string `json:"content"`
+	Error   string `json:"error,omitempty"`
+	Code    string `json:"code,omitempty"`
+}
+
+// MiseJob is an app's last change of its mise tools, running or done.
+func (s *Service) MiseJob(key string) *core.MiseJob { return s.p.MiseJobOf(key) }
+
 // Reset restores an app's (or the global page's) defaults.
 func (s *Service) Reset(key string) Result { return result(s.p.Reset(key)) }
 

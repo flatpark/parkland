@@ -607,3 +607,20 @@ dialog .form input:focus { outline: none; border-color: var(--accent); }
 .tipwrap { display: inline-flex; }
 .ctl .tipwrap + .btn, .ctl .btn + .tipwrap, .ctl .tipwrap + .tipwrap { margin-left: 0; }
 .rmapps { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; max-height: 30vh; overflow: auto; }
+
+/* mise tab: an installed version, with its remove button */
+.mver { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
+.mver .gx { border: none; background: none; padding: 0 4px; color: var(--faint); cursor: pointer; }
+.mver .gx:hover:not(:disabled) { color: var(--err); }
+.mdirs { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 14px; align-items: center; }
+.mdirs > span:nth-child(3n+1) { color: var(--mute); font-size: 12.5px; }
+.mdirs .note a, .item .desc a[data-miseconf] { cursor: pointer; }
+.mjob { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mjob > code { overflow-wrap: anywhere; }
+.mjob > .btn { margin-left: auto; }
+.mjob > pre.output, .mjob > .mprog { flex-basis: 100%; }
+.mjob > pre.output { max-height: 260px; }
+.mprog { height: 4px; background: var(--soft); border-radius: 99px; overflow: hidden; position: relative; margin: 4px 0 0; }
+.mprog span { position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); border-radius: 99px; animation: mprog 1.2s ease-in-out infinite; }
+@keyframes mprog { from { left: -30%; } to { left: 100%; } }
+pre.output.tall { max-height: 60vh; }

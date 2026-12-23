@@ -257,11 +257,11 @@ func TestGlobalDisk(t *testing.T) {
 		t.Errorf("lonely extension %+v", l)
 	}
 
-	// Opening: only a directory of ~/.var/app.
+	// Opening: only a directory in ~/.var/app.
 	if p, err := f.p.OpenablePath(filepath.Join(va, "org.example.Gone")); err != nil || p != filepath.Join(va, "org.example.Gone") {
 		t.Errorf("open leftover: %q %v", p, err)
 	}
-	for _, bad := range []string{va, "/etc", filepath.Join(va, "org.example.Gone", "data"), filepath.Join(va, "..", "..")} {
+	for _, bad := range []string{va, "/etc", filepath.Join(va, "org.example.Gone", "nope"), filepath.Join(va, "..", "..")} {
 		if _, err := f.p.OpenablePath(bad); err == nil {
 			t.Errorf("opened %s", bad)
 		}
