@@ -1030,9 +1030,7 @@ function appPage(d) {
   // gate has a tab of its own on every app but Parkland.
   const gateTab = d.gate && !d.gate.self;
   if (tab === "gate" && !gateTab) tab = "perm";
-  const tabs = [["perm", t("Permissions")]];
-  if (gateTab) tabs.push(["gate", "Gate"]);
-  tabs.push(["disk", t("Disk")], ["about", t("About")]);
+  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ...(gateTab ? [["gate", "Gate"]] : []), ["about", t("About")]];
   h += tabsBar(tabs, tab);
   if (tab === "disk") return h + diskTab(d) + `</div>`;
   if (tab === "about") return h + aboutTab(d) + `</div>`;
