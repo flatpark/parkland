@@ -55,6 +55,7 @@ async function fire(type, dataset, extra = {}) {
   await new Promise((r) => setTimeout(r, 10));
 }
 globalThis.window = { addEventListener() {} };
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.MutationObserver = globalThis.ResizeObserver = class { observe() {} };
 
 let calls = [];
@@ -89,6 +90,7 @@ const Call = {
         ],
         unread: ["system"],
       };
+      case "About": return { version: "smoke", install: "flatpak", config_dir: "~/c", flatpak: "1.18.6", flatpark_spawn: "0.4.0", os: "Debian", runtime: "GNOME 51", kernel: "7.3", arch: "amd64", desktop: "GNOME wayland", locale: "en_US.UTF-8", go: "go1" };
       case "Management": return { active: false, requested: false, in_sandbox: true, revision: "" };
       case "UninstallInfo": {
         const p = pages[args[0]];
