@@ -63,11 +63,11 @@ const fixtureMeta = `<?xml version="1.0" encoding="UTF-8"?>
     <value key="flatpark::option::Upper::title">Upper</value>
     <value key="flatpark::option::speech::icon">speaker</value>
     <value key="flatpark::future::thing">whatever</value>
-    <value key="flatpark::spawn::level">listed</value>
-    <value key="flatpark::spawn::forward">git gh</value>
-    <value key="flatpark::spawn::shims">a/b nvim</value>
-    <value key="flatpark::spawn::note">Extensions run git on the host.</value>
-    <value key="flatpark::spawn::note::zh_CN">扩展在宿主上运行 git。</value>
+    <value key="flatpark::gate::level">listed</value>
+    <value key="flatpark::gate::forward">git gh</value>
+    <value key="flatpark::gate::shims">a/b nvim</value>
+    <value key="flatpark::gate::note">Extensions run git on the host.</value>
+    <value key="flatpark::gate::note::zh_CN">扩展在宿主上运行 git。</value>
   </custom>
 </component>
 `
@@ -140,11 +140,11 @@ func TestMetainfo(t *testing.T) {
 			t.Errorf("%s: valid=%v error %q, want %q", slug, o.Valid, o.Error, want)
 		}
 	}
-	s := info.Spawn
+	s := info.Gate
 	if s == nil || s.Level != "listed" || !reflect.DeepEqual(s.Forward, []string{"git", "gh"}) ||
 		!reflect.DeepEqual(s.Shims, []string{"nvim"}) || len(s.Problems) != 1 ||
 		!reflect.DeepEqual(s.Note, Text{"en": "Extensions run git on the host.", "zh": "扩展在宿主上运行 git。"}) {
-		t.Errorf("spawn %+v", s)
+		t.Errorf("gate %+v", s)
 	}
 
 	// Cached until the file changes.

@@ -2,4 +2,4 @@
 dist/
 .cache/
 .flatpak-builder/
-/internal/spawnpayload/data/*.tar.gz
+/internal/gatepayload/data/*.tar.gz

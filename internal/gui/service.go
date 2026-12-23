@@ -17,7 +17,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/gateconf"
 
 	"github.com/flatpark/parkland/internal/core"
 	"github.com/flatpark/parkland/internal/keyfile"
@@ -313,24 +313,24 @@ func (s *Service) SetPortal(key, portalID, value string) PortalResult {
 	return r
 }
 
-// SpawnResult is the page after a change of the flatpark-spawn panel, with
+// GateResult is the page after a change of the gate panel, with
 // when it takes effect. Code says what went wrong, for the page to put
 // into words: conflict (a file changed outside; reloaded, nothing written),
 // layout (config.yaml is written in a way that cannot be changed
 // automatically), invalid (config.yaml cannot be read), no-payload
 // (nothing to switch on with), or "" with Error.
-type SpawnResult struct {
-	Detail *core.Detail      `json:"detail"`
-	Effect *core.SpawnEffect `json:"effect,omitempty"`
-	Error  string            `json:"error,omitempty"`
-	Code   string            `json:"code,omitempty"`
+type GateResult struct {
+	Detail *core.Detail     `json:"detail"`
+	Effect *core.GateEffect `json:"effect,omitempty"`
+	Error  string           `json:"error,omitempty"`
+	Code   string           `json:"code,omitempty"`
 }
 
-// SetSpawn makes a change of the flatpark-spawn panel: the switch (the
+// SetGate makes a change of the gate panel: the switch (the
 // app's override), config.yaml, the payloads below ROOT.
-func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
-	d, eff, err := s.p.SetSpawn(key, e)
-	r := SpawnResult{Detail: d, Effect: eff}
+func (s *Service) SetGate(key string, e core.GateEdit) GateResult {
+	d, eff, err := s.p.SetGate(key, e)
+	r := GateResult{Detail: d, Effect: eff}
 	if err == nil {
 		return r
 	}
@@ -338,9 +338,9 @@ func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 	switch {
 	case errors.Is(err, core.ErrConflict):
 		r.Code = "conflict"
-	case errors.Is(err, spawnconf.ErrLayout):
+	case errors.Is(err, gateconf.ErrLayout):
 		r.Code = "layout"
-	case errors.Is(err, spawnconf.ErrInvalidFile):
+	case errors.Is(err, gateconf.ErrInvalidFile):
 		r.Code = "invalid"
 	case errors.Is(err, core.ErrNoPayload):
 		r.Code = "no-payload"
@@ -348,11 +348,11 @@ func (s *Service) SetSpawn(key string, e core.SpawnEdit) SpawnResult {
 	return r
 }
 
-// PreviewSpawn says what switching on or a level would add to the app's
+// PreviewGate says what switching on or a level would add to the app's
 // override (the talk-name, home and /tmp at full), which the page asks about
 // first; it writes nothing.
-func (s *Service) PreviewSpawn(key string, e core.SpawnEdit) (core.SpawnPreview, error) {
-	return s.p.PreviewSpawn(key, e)
+func (s *Service) PreviewGate(key string, e core.GateEdit) (core.GatePreview, error) {
+	return s.p.PreviewGate(key, e)
 }
 
 // Route previews where a command goes.
@@ -657,7 +657,7 @@ type UninstallReply struct {
 
 // Uninstall runs the host's flatpak uninstall (DeleteData: with
 // --delete-data), rescans, and deletes the app's user override and
-// flatpark-spawn settings when asked and it is gone everywhere.
+// gate settings when asked and it is gone everywhere.
 func (s *Service) Uninstall(key string, opt core.UninstallOptions) UninstallReply {
 	r, err := s.p.Uninstall(context.Background(), key, opt)
 	rep := UninstallReply{UninstallResult: r}

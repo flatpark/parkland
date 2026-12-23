@@ -8,7 +8,7 @@ import (
 
 // BackendTexts lists every English text the Go side hands to the page for
 // t(): Parkland's own permission catalogue and portal texts (perms,
-// portal), and core's own texts (spawn levels' exposes, completion labels,
+// portal), and core's own texts (gate levels' exposes, completion labels,
 // catalogue-less row labels). The i18n tests require a translation for each
 // of them in zh.js.
 func BackendTexts() []string {

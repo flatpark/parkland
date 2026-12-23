@@ -70,8 +70,8 @@ const Call = {
       case "Icon": return "";
       case "Focus": return { list };
       case "Route": return { argv: ["git"], where: "host", target: "git", reason: "the host has it", level: "fallback", sandbox_has: false, host_has: true };
-      case "PreviewSpawn": return { level: "fallback", talk: false, fs: [] };
-      case "SetSpawn": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
+      case "PreviewGate": return { level: "fallback", talk: false, fs: [] };
+      case "SetGate": return { detail: structuredClone(pages[args[0]]), effect: { changed: true, narrower: true } };
       case "SetOption": return { detail: structuredClone(pages[args[0]]) };
       case "AppDisk": return disks[args[0]] || { key: args[0], deploy: { path: "/x" }, data: { path: "/d" }, data_exists: false, access: [] };
       case "GlobalDisk": return { management: { active: false, in_sandbox: true }, ...(disks.global || { var_app: { path: "/v" }, apps: [], leftovers: [], runtimes: [] }) };
@@ -90,14 +90,14 @@ const Call = {
         ],
         unread: ["system"],
       };
-      case "About": return { version: "smoke", install: "flatpak", config_dir: "~/c", flatpak: "1.18.6", flatpark_spawn: "0.4.0", os: "Debian", runtime: "GNOME 51", kernel: "7.3", arch: "amd64", desktop: "GNOME wayland", locale: "en_US.UTF-8", go: "go1" };
+      case "About": return { version: "smoke", install: "flatpak", config_dir: "~/c", flatpak: "1.18.6", gate: "0.4.0", os: "Debian", runtime: "GNOME 51", kernel: "7.3", arch: "amd64", desktop: "GNOME wayland", locale: "en_US.UTF-8", go: "go1" };
       case "Management": return { active: false, requested: false, in_sandbox: true, revision: "" };
       case "UninstallInfo": {
         const p = pages[args[0]];
         return { key: args[0], id: p.app.id, name: p.app.name, ref: p.about ? p.about.ref : "app/x", installation: p.app.installation,
           install_kind: p.app.install_kind, self: p.app.id === "org.flatpark.Parkland", data_path: "/d", data_exists: true,
           data: { state: "done", size: { bytes: 1234 } }, management: { active: false }, command: [], command_delete_data: [],
-          last: true, override: "/o/" + p.app.id, spawn: { id: p.app.id, config: true, dir: "/r/apps/" + p.app.id, on: true } };
+          last: true, override: "/o/" + p.app.id, gate: { id: p.app.id, config: true, dir: "/r/apps/" + p.app.id, on: true } };
       }
     }
     return {};
@@ -125,41 +125,41 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
   els["#main"].innerHTML = "";
   selectHandler({ data: key });
   await new Promise((r) => setTimeout(r, 10));
-  const spawnTab = pages[key]?.spawn?.app && !pages[key].spawn.self;
-  if (pages[key] && !pages[key].global && els["#main"].innerHTML.includes("data-spawnsw")) { bad++; console.log("BAD spawn switch on the Permissions tab", key); }
-  if (spawnTab) {
-    // flatpark-spawn is a tab of its own.
-    await fire("click", { tab: "spawn" });
-    if (!els["#main"].innerHTML.includes("data-spawnsw") || els["#main"].innerHTML.includes('id="all-perms"')) { bad++; console.log("BAD spawn tab", key); }
+  const gateTab = pages[key]?.gate?.app && !pages[key].gate.self;
+  if (pages[key] && !pages[key].global && els["#main"].innerHTML.includes("data-gatesw")) { bad++; console.log("BAD gate switch on the Permissions tab", key); }
+  if (gateTab) {
+    // gate is a tab of its own.
+    await fire("click", { tab: "gate" });
+    if (!els["#main"].innerHTML.includes("data-gatesw") || els["#main"].innerHTML.includes('id="all-perms"')) { bad++; console.log("BAD gate tab", key); }
   }
-  if (spawnTab && !pages[key].spawn.on) {
+  if (gateTab && !pages[key].gate.on) {
     // A switched-off app: the switch and nothing else of the panel.
     const h = els["#main"].innerHTML;
-    if (h.includes("data-spawnlevel")) { bad++; console.log("BAD spawn switch", key); }
+    if (h.includes("data-gatelevel")) { bad++; console.log("BAD gate switch", key); }
   }
-  if (spawnTab && pages[key].spawn.on) {
-    // The spawn panel's changes (answered by the stub) and its preview.
+  if (gateTab && pages[key].gate.on) {
+    // The gate panel's changes (answered by the stub) and its preview.
     calls = [];
-    await fire("click", { spawnlevel: "full" });
-    await fire("click", { spawnop: "remove", list: "forward", name: "git" }, { tagName: "BUTTON" });
-    await fire("submit", { spawnadd: "shims" }, { input: { value: "nvim" } });
+    await fire("click", { gatelevel: "full" });
+    await fire("change", { gateplace: "git" }, { value: "local" });
+    await fire("submit", { gateadd: "" }, { input: { value: "smoke-new" } });
     await fire("submit", { route: "" }, { fields: { command: "git status", cwd: "", sandbox_has: "", host_has: "", level: "" } });
     const h = els["#main"].innerHTML;
-    if (calls.filter((c) => c === "SetSpawn").length !== 3 || !calls.includes("PreviewSpawn")) { bad++; console.log("BAD spawn calls", key, calls); }
-    if (!h.includes(lang === "en" ? "Saved;" : "已保存;")) { bad++; console.log("BAD spawn effect", key); }
+    if (calls.filter((c) => c === "SetGate").length !== 3 || !calls.includes("PreviewGate")) { bad++; console.log("BAD gate calls", key, calls); }
+    if (!h.includes(lang === "en" ? "Saved;" : "已保存;")) { bad++; console.log("BAD gate effect", key); }
     if (!h.includes('class="verdict"')) { bad++; console.log("BAD route preview", key); }
   }
-  if (spawnTab) await fire("click", { tab: "perm" });
-  let spawnHTML = "";
-  if (pages[key]?.global && pages[key].spawn) {
-    // The global flatpark-spawn tab.
-    await fire("click", { tab: "spawn" });
-    if (!els["#main"].innerHTML.includes('data-spawnop="gc"')) { bad++; console.log("BAD global spawn tab"); }
-    if ((pages[key].spawn.unused || []).length && !els["#main"].innerHTML.includes('data-spawnop="delete-unused"')) { bad++; console.log("BAD unused spawn card"); }
-    spawnHTML = els["#main"].innerHTML;
+  if (gateTab) await fire("click", { tab: "perm" });
+  let gateHTML = "";
+  if (pages[key]?.global && pages[key].gate) {
+    // The global gate tab.
+    await fire("click", { tab: "gate" });
+    if (!els["#main"].innerHTML.includes('data-gateop="gc"')) { bad++; console.log("BAD global gate tab"); }
+    if ((pages[key].gate.unused || []).length && !els["#main"].innerHTML.includes('data-gateop="delete-unused"')) { bad++; console.log("BAD unused gate card"); }
+    gateHTML = els["#main"].innerHTML;
     await fire("click", { tab: "perm" });
   }
-  let html = els["#main"].innerHTML + spawnHTML;
+  let html = els["#main"].innerHTML + gateHTML;
   // The other tabs (Disk, About; the global page has Disk, Runtime and Remotes), then back.
   if (pages[key]) {
     for (const tabId of pages[key].global ? ["disk", "runtime", "remote"] : ["disk", "about"]) {
@@ -185,14 +185,14 @@ for (const key of [...Object.keys(pages), "\u0000intro", "settings"]) {
       await fire("click", { act: "uninstall" });
       html += els["#dlg"].innerHTML;
       if (!els["#dlg"].innerHTML.includes("data-ans")) { bad++; console.log("BAD uninstall dialog", key); }
-      if (pages[key].app.id !== "org.flatpark.Parkland" && !(els["#dlg"].innerHTML.includes("data-delov") && els["#dlg"].innerHTML.includes("data-delspawn"))) { bad++; console.log("BAD uninstall cleanup options", key); }
+      if (pages[key].app.id !== "org.flatpark.Parkland" && !(els["#dlg"].innerHTML.includes("data-delov") && els["#dlg"].innerHTML.includes("data-delgate"))) { bad++; console.log("BAD uninstall cleanup options", key); }
     }
     await fire("click", { tab: "perm" });
   }
   n++;
   const why = !html ? "empty" : html.includes("banner err") && !pages[key]?.errors?.length ? "error banner"
     : html.includes("undefined") ? "undefined" : html.includes("[object Object]") ? "[object Object]"
-    : /flatpark-spawn set (--default|\S+\.\S+)/.test(html) ? "flatpark-spawn set" : "";
+    : /gate set (--default|\S+\.\S+)/.test(html) ? "gate set" : "";
   if (why) {
     bad++;
     const i = Math.max(0, html.indexOf(why === "error banner" ? "banner err" : why) - 150);

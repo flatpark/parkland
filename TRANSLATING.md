@@ -36,7 +36,7 @@ other file changes.
   English key, in any order.
 - Do not end a label in an ellipsis (`…` or `...`).
 - Do not translate technical terms and names: `override`, `manifest`,
-  `flatpark-spawn`, `rpak`, permission names
+  `gate`, `rpak`, permission names
   (`--socket=x11`, `org.freedesktop.Flatpak`, …), and product names.
   `remote` and `runtime` stay too unless the language has settled words
   for them (`zh.js` has 软件源 and 运行时).

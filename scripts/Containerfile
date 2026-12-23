@@ -1,8 +1,8 @@
 # Build environment of the window (make gui): the GTK 4 and WebKitGTK 6
 # development packages stay off the host. Nothing is copied in: the
-# repository, ../flatpark-spawn and the Go toolchain are mounted at run time
+# repository, ../gate and the Go toolchain are mounted at run time
 # (see the Makefile), so the image only changes with these packages. The
-# flatpark-spawn payload the window embeds is fetched on the host first
+# gate payload the window embeds is fetched on the host first
 # (make payload, a prerequisite of make gui) into the mounted repository.
 #
 # Debian sid follows the same upstream versions as org.gnome.Platform//51

@@ -113,7 +113,7 @@ func TestPreviewGlobal(t *testing.T) {
 		t.Errorf("related %+v", pv.Related)
 	}
 
-	// Network, the session bus name flatpark-spawn needs.
+	// Network, the session bus name gate needs.
 	pv, err = f.p.PreviewGlobal(layer("share:network", "deny", ""))
 	if err != nil {
 		t.Fatal(err)
@@ -121,13 +121,13 @@ func TestPreviewGlobal(t *testing.T) {
 	if a := impactOf(pv.Affected, "org.example.Plain"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-network"}) {
 		t.Errorf("network: %+v", pv.Affected)
 	}
-	// no-spawn only for an app flatpark-spawn is switched on for.
-	f.switchOn(t, "user/org.example.Spawned", "")
+	// no-gate only for an app gate is switched on for.
+	f.switchOn(t, "user/org.example.Switched", "")
 	pv, err = f.p.PreviewGlobal(Edit{Op: "layer", Entry: "session-bus", Name: FlatpakTalkName, Value: "deny"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := impactOf(pv.Affected, "org.example.Spawned"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-spawn"}) || len(pv.Affected) != 1 {
+	if a := impactOf(pv.Affected, "org.example.Switched"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-gate"}) || len(pv.Affected) != 1 {
 		t.Errorf("talk-name: %+v", pv.Affected)
 	}
 	if !reflect.DeepEqual(pv.Flags, []string{"--no-talk-name=org.freedesktop.Flatpak"}) {
@@ -137,12 +137,12 @@ func TestPreviewGlobal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := impactOf(pv.Affected, "org.example.Spawned"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-home"}) {
+	if a := impactOf(pv.Affected, "org.example.Switched"); a == nil || !reflect.DeepEqual(a.Hints, []string{"no-home"}) {
 		t.Errorf("home: %+v", pv.Affected)
 	}
 
 	// A path no app has as such: no app is affected, but Plain's
-	// xdg-download is the same directory and Spawned's home holds it.
+	// xdg-download is the same directory and Switched's home holds it.
 	pv, err = f.p.PreviewGlobal(Edit{Op: "layer", Entry: "filesystem:other", Name: "~/Downloads", Value: "deny"})
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestPreviewGlobal(t *testing.T) {
 	}
 	dl := filepath.Join(f.fp.Home, "Downloads")
 	want := []RelatedEntry{ // by name, as the list sorts
-		{Key: "user/org.example.Spawned", ID: "org.example.Spawned", Name: "Spawned", Entry: "home", Resolved: f.fp.Home},
+		{Key: "user/org.example.Switched", ID: "org.example.Switched", Name: "Switched", Entry: "home", Resolved: f.fp.Home},
 		{Key: "user/org.example.Plain", ID: "org.example.Plain", Name: "普通应用", Entry: "xdg-download", Resolved: dl},
 	}
 	if !reflect.DeepEqual(pv.Related, want) {
@@ -498,25 +498,25 @@ func TestResetSelfKeepsGlobalDenied(t *testing.T) {
 // manifest gives it (the switch then writes none of its own, which would
 // win over the global override): the switch stays on, the row and the
 // panel say the global settings block it.
-func TestSpawnReasonGlobalDenied(t *testing.T) {
+func TestGateReasonGlobalDenied(t *testing.T) {
 	f := globalFixture(t)
-	const id = "org.example.Spawned"
+	const id = "org.example.Switched"
 	f.switchOn(t, "user/"+id, "listed")
 	r := rowOf(f.p.List(), id)
-	if !r.Spawn || !r.SpawnActive || slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "" {
+	if !r.Gate || !r.GateActive || slices.Contains(r.Warnings, "gate-blocked") || r.GateTalkReason != "" {
 		t.Fatalf("before: %+v", r)
 	}
 	f.fp.Override(t, false, "", nil, "--no-talk-name="+FlatpakTalkName)
 	r = rowOf(f.p.List(), id)
-	if !r.Spawn || r.SpawnActive || !slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "global-denied-talk" || !r.GlobalDenied {
+	if !r.Gate || r.GateActive || !slices.Contains(r.Warnings, "gate-blocked") || r.GateTalkReason != "global-denied-talk" || !r.GlobalDenied {
 		t.Errorf("row %+v", r)
 	}
 	d, err := f.p.Detail(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.Spawn.On || d.Spawn.Blocked != "global" || !reflect.DeepEqual(d.GlobalHints, []string{"no-spawn"}) {
-		t.Errorf("panel on %v blocked %q hints %v", d.Spawn.On, d.Spawn.Blocked, d.GlobalHints)
+	if !d.Gate.On || d.Gate.Blocked != "global" || !reflect.DeepEqual(d.GlobalHints, []string{"no-gate"}) {
+		t.Errorf("panel on %v blocked %q hints %v", d.Gate.On, d.Gate.Blocked, d.GlobalHints)
 	}
 	// The app's own override taking it away is not the global's doing.
 	os.Remove(f.globalPath())
@@ -524,18 +524,18 @@ func TestSpawnReasonGlobalDenied(t *testing.T) {
 	cur, _ := os.ReadFile(over)
 	f.fp.Override(t, false, id, cur, "--no-talk-name="+FlatpakTalkName)
 	r = rowOf(f.p.List(), id)
-	if !r.Spawn || !slices.Contains(r.Warnings, "spawn-blocked") || r.SpawnTalkReason != "" {
+	if !r.Gate || !slices.Contains(r.Warnings, "gate-blocked") || r.GateTalkReason != "" {
 		t.Errorf("own override: %+v", r)
 	}
-	if d, _ = f.p.Detail(id); d.Spawn.Blocked != "user" {
-		t.Errorf("own override: blocked %q", d.Spawn.Blocked)
+	if d, _ = f.p.Detail(id); d.Gate.Blocked != "user" {
+		t.Errorf("own override: blocked %q", d.Gate.Blocked)
 	}
 	// Plain's manifest has no talk-name: the switch writes it into Plain's
 	// own override, which a global deny does not reach.
 	f.switchOn(t, "user/org.example.Plain", "")
 	f.fp.Override(t, false, "", nil, "--no-talk-name="+FlatpakTalkName)
-	if d, _ = f.p.Detail("org.example.Plain"); d.Spawn.Blocked != "" || !d.App.SpawnActive {
-		t.Errorf("plain under a global deny: %+v", d.Spawn)
+	if d, _ = f.p.Detail("org.example.Plain"); d.Gate.Blocked != "" || !d.App.GateActive {
+		t.Errorf("plain under a global deny: %+v", d.Gate)
 	}
 }
 
@@ -563,7 +563,7 @@ func BenchmarkGlobal300(b *testing.B) {
 		env[k] = v
 	}
 	p := New(Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", SpawnRoot: filepath.Join(fp.Root, "spawn-root"), Languages: []string{"C"}})
+		FlatpakVersion: "1.18.6", GateRoot: filepath.Join(fp.Root, "flatpark-gate"), Languages: []string{"C"}})
 	if n := len(p.List()); n < 300 {
 		b.Fatalf("%d rows", n)
 	}

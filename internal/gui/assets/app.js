@@ -29,7 +29,7 @@ const DOCS = {
   override: { zh: "https://flatpark.org/zh-Hans/docs/users/override/", en: "https://flatpark.org/docs/users/override/" },
   store: { zh: "https://flatpark.org/zh-Hans/docs/users/permission-store/", en: "https://flatpark.org/docs/users/permission-store/" },
   trust: { zh: "https://flatpark.org/zh-Hans/docs/project/trust/", en: "https://flatpark.org/docs/project/trust/" },
-  spawn: { zh: "https://github.com/flatpark/flatpark-spawn#levels", en: "https://github.com/flatpark/flatpark-spawn#levels" },
+  gate: { zh: "https://github.com/flatpark/gate#levels", en: "https://github.com/flatpark/gate#levels" },
 };
 
 let env = {};
@@ -63,8 +63,10 @@ const icons = new Map(); // key → data URL ("" none), loaded lazily
 let busy = false;
 const edited = new Set(); // pages changed in this session
 const restarted = new Set(); // apps restarted from their page (their running banner is gone until the next edit)
-// The spawn panel's "where would a command go" form.
+// The gate panel's "where would a command go" form.
 let routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
+// gateOpen: the folded parts of the Gate tab that are open ("route").
+let gateOpen = new Set();
 
 // ---------- helpers ----------
 
@@ -166,8 +168,8 @@ const GROUPS = {
 // STATUS are the status filters: label and test.
 const STATUS = {
   changed: { label: "Configured", test: (a) => a.has_override || a.has_parked },
-  // flatpark-spawn switched on (the app's override has the switch).
-  spawn: { label: "spawn on", test: (a) => a.spawn },
+  // gate switched on (the app's override has the switch).
+  gate: { label: "gate on", test: (a) => a.gate },
   patch: { label: "rpak patch", test: (a) => !!a.patch },
   options: { label: "has FlatPark suggestions", test: (a) => a.has_options },
   warn: { label: "has ⚠", test: (a) => (a.warnings || []).length > 0 },
@@ -404,7 +406,7 @@ function choices(field) {
   if (field === "remote") return counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
   if (field === "runtime") return counts(runtimeKey).map(([r, c]) => [r, r, c]);
   return Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length])
-    .filter(([k, , c]) => (k !== "spawn" && k !== "patch") || c > 0);
+    .filter(([k, , c]) => (k !== "gate" && k !== "patch") || c > 0);
 }
 function advTerms(c, i) {
   const list = termsFor(adv.q);
@@ -765,29 +767,31 @@ function counts(key, first) {
 }
 
 const WARN = {
-  "spawn-blocked": "flatpark-spawn is on, but the app's override takes org.freedesktop.Flatpak away: it does nothing",
-  "spawn-payload": "flatpark-spawn's payload is gone: every process of the app prints an ld.so error line",
-  "spawn-config": "flatpark-spawn's config.yaml has an error",
+  "gate-blocked": "gate is on, but the app's override takes org.freedesktop.Flatpak away: it does nothing",
+  "gate-payload": "gate's payload is gone: every process of the app prints an ld.so error line",
+  "gate-config": "gate's config.yaml has an error",
   "override-error": "The override file has an error; flatpak will refuse to run the app",
   "rpak-patch-lost": "The rpak patch is gone (updated or reinstalled with plain flatpak?); run rpak update to apply it again",
 };
-// warnText is a warning code of an app in words; flatpark-spawn blocked
+// warnText is a warning code of an app in words; gate blocked
 // by the global override says so, so it is not taken for this app's fault.
-const warnText = (a, w) => (w === "spawn-blocked" && a.spawn_talk_reason === "global-denied-talk"
-  ? t("flatpark-spawn is blocked by the global settings: the global override denies org.freedesktop.Flatpak")
+const warnText = (a, w) => (w === "gate-blocked" && a.gate_talk_reason === "global-denied-talk"
+  ? t("gate is blocked by the global settings: the global override denies org.freedesktop.Flatpak")
   : t(WARN[w] || w));
 const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 
-// appMarks are an app's state marks as badges: running, ⚠, spawn level,
+// appMarks are an app's state marks as badges: running, ⚠, gate,
 // configured; the pinned title uses them (a list row has listStates). The remote has its own badge
 // (originBadge), styled the same for every remote.
 const modTitle = (a) => a.has_override ? t("Has a user override") : t("Only turned-off entries");
 const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
+// gateTitle: the mark itself only says gate; a level's name means nothing there.
+const gateTitle = (a) => (a.gate_active ? t("gate is on: {0}", levelName(a.gate_level)) : t("gate blocked"));
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("Running"))}"></span>`);
   if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(warnTitle(a))}">⚠</span>`);
-  if (a.spawn) marks.push(`<span class="badge spawn${a.spawn_active ? " live" : ""}" title="flatpark-spawn">${esc(a.spawn_active ? a.spawn_level : t("spawn blocked"))}</span>`);
+  if (a.gate) marks.push(`<span class="badge gate${a.gate_active ? " live" : ""}" title="${esc(gateTitle(a))}">${esc(a.gate_active ? "gate" : t("gate blocked"))}</span>`);
   if (a.has_override || a.has_parked) marks.push(`<span class="badge mod" title="${esc(modTitle(a))}">${esc(t("configured"))}</span>`);
   if (a.patch) marks.push(`<span class="badge patch" title="${esc(patchTitle(a.patch))}">${esc(t("rpak patch"))}</span>`);
   return marks.join("");
@@ -801,7 +805,7 @@ function listStates(a) {
   if (a.running) out.push(st("run", t("running"), t("Running")));
   if (a.warnings && a.warnings.length) out.push(st("warn", t("warning"), warnTitle(a)));
   if (a.global_denied) out.push(st("gdeny", t("denied globally"), t("The global settings take some of this app's permissions away")));
-  if (a.spawn) out.push(st(a.spawn_active ? "spawn" : "spawn off", a.spawn_active ? a.spawn_level : t("spawn blocked"), "flatpark-spawn"));
+  if (a.gate) out.push(st(a.gate_active ? "gate" : "gate off", a.gate_active ? "gate" : t("gate blocked"), gateTitle(a)));
   if (a.has_override || a.has_parked) out.push(st("mod", t("configured"), modTitle(a)));
   if (a.patch) out.push(st("patch", t("rpak patch"), patchTitle(a.patch)));
   return out.join("");
@@ -826,7 +830,7 @@ function fitStates() {
 }
 
 // A list row is the name with the remote at the right end and, below it when
-// there is any, the states (running, ⚠, spawn level, configured) and, when
+// there is any, the states (running, ⚠, gate, configured) and, when
 // the same id is installed twice, the installation; a row with no second
 // line has its name centred beside the icon.
 function renderList() {
@@ -883,7 +887,7 @@ async function select(key) {
   if (key === INTRO && sel !== INTRO) introBack = env.intro_seen ? sel : null;
   if (sel !== key) { disk = null; diskKey = null; openHelp.clear(); }
   sel = key;
-  spawnMsg = null; routeRes = null;
+  gateMsg = null; routeRes = null; gateOpen = new Set();
   routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" };
   renderList();
   const row = document.querySelector("#list .row.sel");
@@ -1012,7 +1016,7 @@ function restartAppBtn(a) {
 }
 
 // restartBanner says a change takes effect when the app starts again,
-// with the restart button (the Permissions and flatpark-spawn tabs).
+// with the restart button (the Permissions and gate tabs).
 function restartBanner(d) {
   const a = d.app;
   if (a.running && (!restarted.has(d.key) || edited.has(d.key))) return `<div class="banner withbtn"><div class="grow"><b>${esc(t("Restart {0} for changes to take effect", a.name))}</b><div class="note">${esc(t("The app is running; its permissions were fixed at start-up."))}</div></div>${restartAppBtn(a)}</div>`;
@@ -1023,17 +1027,15 @@ function restartBanner(d) {
 function appPage(d) {
   const a = d.app;
   let h = `<div class="page">` + appFacts(d);
-  // flatpark-spawn has a tab of its own on every app but Parkland.
-  const spawnTab = d.spawn && !d.spawn.self;
-  if (tab === "spawn" && !spawnTab) tab = "perm";
-  const tabs = [["perm", t("Permissions")]];
-  if (spawnTab) tabs.push(["spawn", "flatpark-spawn"]);
-  tabs.push(["disk", t("Disk")], ["about", t("About")]);
+  // gate has a tab of its own on every app but Parkland.
+  const gateTab = d.gate && !d.gate.self;
+  if (tab === "gate" && !gateTab) tab = "perm";
+  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ...(gateTab ? [["gate", "Gate"]] : []), ["about", t("About")]];
   h += tabsBar(tabs, tab);
   if (tab === "disk") return h + diskTab(d) + `</div>`;
   if (tab === "about") return h + aboutTab(d) + `</div>`;
   h += restartBanner(d);
-  if (tab === "spawn") return h + spawnCard(d.spawn, a) + `</div>`;
+  if (tab === "gate") return h + gateCard(d.gate, a) + `</div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak cannot read this file, and the app will not start:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("This app also has a system override (set by an administrator, read-only here); your settings win over it."))}</div>`;
   h += globalDeniedBanner(d);
@@ -1049,14 +1051,14 @@ function appPage(d) {
 function globalPage(d) {
   let h = `<div class="page"><div class="meta facts">${esc(t("Your global override, for every app; an app's own settings win over it."))} <code>${esc(d.override_path)}</code></div>`;
   const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ["runtime", t("Runtime")], ["remote", t("Remotes")]];
-  if (d.spawn) tabs.push(["spawn", "flatpark-spawn"]);
+  if (d.gate) tabs.push(["gate", "Gate"]);
   tabs.push(["export", t("Export")]);
 
   h += tabsBar(tabs, gtab);
   if (gtab === "disk") return h + globalDiskTab() + `</div>`;
   if (gtab === "runtime") return h + runtimeTab() + `</div>`;
   if (gtab === "remote") return h + remoteTab() + `</div>`;
-  if (gtab === "spawn") return h + spawnGlobalCard(d.spawn) + spawnUnusedCard(d.spawn) + `</div>`;
+  if (gtab === "gate") return h + gateGlobalCard(d.gate) + gateUnusedCard(d.gate) + `</div>`;
   if (gtab === "export") return h + exportTab() + `</div>`;
   for (const e of d.errors || []) {
     h += `<div class="banner err fixrow"><span><b>${esc(t("flatpak cannot read the global override: no app will start."))}</b>
@@ -1218,7 +1220,7 @@ const HINTS = {
   "no-sound": "may have no sound",
   "no-gpu": "no graphics acceleration: may be slow or crash",
   "no-home": "cannot reach the files in your home folder",
-  "no-spawn": "flatpark-spawn stops working: no commands run on the host",
+  "no-gate": "gate stops working: no commands run on the host",
 };
 const hintText = (hs) => (hs || []).map((h) => t(HINTS[h] || h)).join("; ");
 const refName = (r) => r.name || r.entry;
@@ -1558,32 +1560,64 @@ function effectiveCard(d) {
     `<pre class="effective">${esc(d.effective || t("(none)"))}</pre>`);
 }
 
-// ---------- flatpark-spawn ----------
+// ---------- gate ----------
 
-const LOOKUP = { found: ["ok", "✓"], missing: ["no", "✗"], unknown: ["unk", "?"] };
+// PLACES: where a command always runs, by the list of config.yaml that
+// says so.
+const PLACES = { forward: () => t("Run on the host"), local: () => t("Stay in the sandbox"), shims: () => t("Add a shim") };
 
-// tags is a list of the panel, each name with what the host found for it;
-// edit adds × (take it out: an inherited one is dropped with -name) and,
-// on a dropped one, + (put it back).
-function tags(list, kind, p, edit) {
-  if (!list || !list.length) return `<span class="note">${esc(t("(empty)"))}</span>`;
-  return `<div class="tags">${list.map((n) => {
-    const lk = n.lookup ? LOOKUP[n.lookup] : null;
-    const tip = n.removed ? t("Removed from the global list (-{0})", n.name) : n.inherited ? t("Inherited from the global list") :
-      n.lookup === "found" ? t("On the host: {0}", n.path) : n.lookup === "missing" ? t("Not found on the host") : n.lookup === "unknown" ? t("Not run yet: unknown whether the host has it") : "";
-    let btn = "";
-    if (edit && n.removed) btn = `<button data-spawnop="add" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(t("Put {0} back", n.name))}" ${busy ? "disabled" : ""}>+</button>`;
-    else if (edit) btn = `<button data-spawnop="remove" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(n.inherited ? t("Drop it for this app (writes -{0})", n.name) : t("Remove {0}", n.name))}" ${busy ? "disabled" : ""}>×</button>`;
-    return `<span class="tag${n.inherited ? " inh" : ""}${n.removed ? " rm" : ""}" title="${esc(tip)}">${lk ? `<span class="${lk[0]}">${lk[1]}</span>` : ""}${esc(n.name)}${btn}</span>`;
-  }).join("")}</div>`;
+// gateNames is the lists of the panel as one: each name once, with the
+// list that decides (local wins; a shim goes to the host at every level,
+// forward not), then the global names the app dropped.
+function gateNames(p) {
+  const m = new Map();
+  for (const list of ["local", "shims", "forward"]) for (const n of p[list] || []) if (!n.removed && !m.has(n.name)) m.set(n.name, { ...n, list });
+  for (const list of ["local", "shims"]) for (const n of p[list] || []) if (n.removed && !m.has(n.name)) m.set(n.name, { ...n, list });
+  return [...m.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
-// spawnProblems: the file cannot be used (the panel is then read-only),
+// gateCommands is that list, a row for each command: its place to pick,
+// and × (a global one is dropped for the app) or, dropped, putting it back.
+function gateCommands(p, edit) {
+  const lists = p.app ? ["forward", "local", "shims"] : ["local", "shims"]; // forward is per app
+  const dis = edit ? "" : "disabled";
+  const rows = gateNames(p).map((n) => {
+    const place = (list, inner, attr) => `<button data-gateop="place" data-list="${list}" data-name="${esc(n.name)}" ${attr} ${dis}>${inner}</button>`;
+    const notes = [];
+    if (n.removed) notes.push(esc(t("Not used for this app")));
+    else {
+      if (n.inherited) notes.push(esc(t("From the global settings")));
+      if (n.list === "forward" && p.forward_unused) notes.push(`<span class="note warn">${esc(t("Not used with \"{0}\"", levelName(p.level)))}</span>`);
+      if (n.lookup === "found" && n.path !== n.name) notes.push(`<code>${esc(n.path)}</code>`);
+      if (n.lookup === "missing") notes.push(`<span class="err">${esc(t("Not found on the host"))}</span>`);
+    }
+    const path = n.name.includes("/"); // only forward takes paths
+    const ctl = n.removed ? place(n.list, esc(t("Put back")), `class="btn small"`)
+      : `<select data-gateplace="${esc(n.name)}" aria-label="${esc(n.name)}" ${dis}>${lists.map((l) => `<option value="${l}" ${l === n.list ? "selected" : ""} ${path && l !== "forward" ? "disabled" : ""}>${esc(PLACES[l]())}</option>`).join("")}</select>
+      ${place("", "×", `class="gx" title="${esc(t("Remove {0}", n.name))}" aria-label="${esc(t("Remove {0}", n.name))}"`)}`;
+    return `<div class="gcmd${n.removed ? " rm" : ""}"><code>${esc(n.name)}</code><span class="note">${notes.join(" · ")}</span>${ctl}</div>`;
+  }).join("");
+  return `<div class="pad"><div class="ghead"><b>${esc(t("Command rules"))}</b></div>
+    <div class="note">${esc(t("Set where single commands run. Shims also work in processes gate cannot follow, such as VS Code extensions."))}</div>
+    ${rows ? `<div class="gcmds">${rows}</div>` : ""}
+    ${edit ? `<form class="add" data-gateadd><input placeholder="${esc(t("Command name"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
+}
+
+// addCommand adds a name where it goes to the host: forward, or shims where
+// forward has no effect (the global page, level explicit).
+function addCommand(name) {
+  const p = detail.gate;
+  if (gateNames(p).some((n) => n.name === name && !n.removed)) return toast(t("{0} is in the list already", name), true);
+  const host = p.app && (!p.forward_unused || name.includes("/"));
+  return gateSet({ op: "place", list: host ? "forward" : "shims", name });
+}
+
+// gateProblems: the file cannot be used (the panel is then read-only),
 // or has warnings.
-function spawnProblems(p) {
+function gateProblems(p) {
   let h = "";
   if (!p.editable) {
-    h += `<div class="banner">${esc(p.newer ? t("config.yaml has keys this version does not know, probably from a newer flatpark-spawn; update Parkland.")
+    h += `<div class="banner">${esc(p.newer ? t("config.yaml has keys this version does not know, probably from a newer gate; update Parkland.")
       : t("config.yaml has errors, so this is read-only; fix the file and come back to reload it."))}
       ${(p.problems || []).map((x) => `<div class="note err">${esc(x)}</div>`).join("")}
       ${!p.newer && (p.problems || []).length ? `<div class="note">${esc(p.strict ? t("The file has an error; the host side runs at level explicit.") : t("The file has an error; the host side runs with the defaults."))}</div>` : ""}</div>`;
@@ -1592,56 +1626,64 @@ function spawnProblems(p) {
   return h;
 }
 
+// LEVEL_NAMES say what a level sends to the host; its id is config.yaml's.
+const LEVEL_NAMES = {
+  explicit: () => t("Explicit calls"),
+  listed: () => t("Chosen commands"),
+  fallback: () => t("Missing commands"),
+  full: () => t("Host first"),
+};
+const levelName = (id) => (LEVEL_NAMES[id] ? LEVEL_NAMES[id]() : id || "");
+
 // levelCards are the four levels to pick from (off is the switch, not a
 // level), each with what it exposes; picking one makes the change.
 function levelCards(p, current, edit) {
-  return `<div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === current ? " cur" : ""}${edit ? "" : " ro"}" ${edit && l.id !== current ? `data-spawnlevel="${l.id}"` : ""} role="radio" aria-checked="${l.id === current}" aria-disabled="${!edit}">
-    <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}><div class="lname">${l.id}</div>
-    <div class="lines"><div>${esc(t("Exposes:"))} ${esc(bt(l.exposes))}</div></div>
-    ${p.suggested && p.suggested.level === l.id ? `<span class="badge sug" title="${esc(t("The level the packager suggests"))}">${esc(t("suggested"))}</span>` : ""}
-    ${l.id === current ? `<span class="badge fp">${esc(t("current"))}</span>` : ""}</div>`).join("")}</div>`;
+  return `<div class="levels" role="radiogroup">${p.levels.map((l) => `<div class="level${l.id === current ? " cur" : ""}${edit ? "" : " ro"}" ${edit && l.id !== current ? `data-gatelevel="${l.id}"` : ""} role="radio" aria-checked="${l.id === current}" aria-disabled="${!edit}">
+    <input type="radio" tabindex="-1" ${l.id === current ? "checked" : ""} ${edit ? "" : "disabled"}>
+    <div class="lines"><div><b>${esc(levelName(l.id))}</b> <code>${l.id}</code></div><div class="m">${esc(bt(l.exposes))}</div></div>
+    ${p.suggested && p.suggested.level === l.id ? `<span class="badge sug" title="${esc(t("The level the packager suggests"))}">${esc(t("suggested"))}</span>` : ""}</div>`).join("")}</div>`;
 }
 
-// spawnSuggestion is the packager's flatpark-spawn suggestion from the
-// app's metainfo (flatpark::spawn::*); switching on starts from it.
-function spawnSuggestion(p) {
+// gateSuggestion is the packager's gate suggestion from the
+// app's metainfo (flatpark::gate::*); switching on starts from it.
+function gateSuggestion(p) {
   const s = p.suggested;
   if (!s) return "";
-  const lists = [["forward", s.forward], ["local", s.local], ["shims", s.shims]].filter(([, v]) => v && v.length)
-    .map(([k, v]) => `<b>${k}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
+  const lists = [["local", s.local], ["forward", s.forward], ["shims", s.shims]].filter(([, v]) => v && v.length)
+    .map(([k, v]) => `<b>${esc(PLACES[k]())}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
   const note = L(s.note);
-  return `<div class="suggest"><div><span class="badge sug">${esc(t("Packager's suggestion"))}</span>${s.level ? ` ${esc(t("Level"))} <code><b>${esc(s.level)}</b></code>` : ""}${lists ? " · " + lists : ""}</div>
+  return `<div class="suggest"><div><span class="badge sug">${esc(t("Packager's suggestion"))}</span>${s.level ? ` ${esc(t("Level"))} <b>${esc(levelName(s.level))}</b>` : ""}${lists ? " · " + lists : ""}</div>
     ${note ? `<div class="note">${esc(note)}</div>` : ""}${(s.problems || []).map((x) => `<div class="note warn">${esc(x)}</div>`).join("")}</div>`;
 }
 
-const SPAWN_RISK = () => t("Once on, any code in the app (plugins included) can run any command on the host as you; the level only decides how much of the app's normal work runs on the host, it is not a security boundary.");
+const GATE_RISK = () => t("Grants talk to org.freedesktop.Flatpak: processes in the sandbox can run commands on the host through flatpak-spawn.");
 
-// SPAWN_EXPERIMENTAL says flatpark-spawn is experimental, by the switch
+// GATE_EXPERIMENTAL says gate is experimental, by the switch
 // and in the question before switching on: switch it off to compare, and
-// report to flatpark-spawn rather than to the app's upstream.
-const SPAWN_ISSUES = "https://github.com/flatpark/flatpark-spawn/issues";
-const SPAWN_EXPERIMENTAL = () => `${esc(t("flatpark-spawn is experimental: once on, the app may misbehave in odd ways. If something goes wrong, switch spawn off first and compare; report it to flatpark-spawn first, not to the app's upstream."))}
-  <a data-url="${SPAWN_ISSUES}" title="${SPAWN_ISSUES}">${esc(t("Report a flatpark-spawn problem"))}</a>`;
+// report to gate rather than to the app's upstream.
+const GATE_ISSUES = "https://github.com/flatpark/gate/issues";
+const GATE_EXPERIMENTAL = () => `${esc(t("Experimental: if the app misbehaves, report it to gate first; we will rule gate out before anything else."))}
+  <a data-url="${GATE_ISSUES}" title="${GATE_ISSUES}">${esc(t("Report a gate problem"))}</a>`;
 
-// spawnSwitch is the switch row of an app's card.
-function spawnSwitch(p) {
+// gateSwitch is the switch row of an app's card.
+function gateSwitch(p) {
   const can = !p.self && (p.on || p.newest) && !busy;
   const state = p.self ? t("Parkland itself has no switch.")
-    : p.on ? t("On · level {0} · payload {1}", p.level, p.version)
-    : p.newest ? t("Off") : t("Off; this Parkland carries no flatpark-spawn and none is deployed on this machine, so it cannot be switched on.");
-  return `<div class="spawnsw"><label class="switch"><input type="checkbox" data-spawnsw ${p.on ? "checked" : ""} ${can ? "" : "disabled"}><span></span></label>
-    <div class="grow"><b>${esc(state)}</b><div class="note">${esc(SPAWN_RISK())}</div>
-    ${p.self ? "" : `<div class="note warn">${SPAWN_EXPERIMENTAL()}</div>`}</div></div>`;
+    : p.on ? t("On")
+    : p.newest ? t("Off") : t("Off; this Parkland carries no gate and none is deployed on this machine, so it cannot be switched on.");
+  return `<div class="gatesw"><label class="switch"><input type="checkbox" data-gatesw ${p.on ? "checked" : ""} ${can ? "" : "disabled"}><span></span></label>
+    <div class="grow"><b>${esc(state)}</b>${p.on ? gateStatus(p) : ""}<div class="note">${esc(GATE_RISK())}</div>
+    ${p.self ? "" : `<div class="note warn">${GATE_EXPERIMENTAL()}</div>`}</div></div>`;
 }
 
-// spawnBanners are what is wrong with an app switched on, each with its
+// gateBanners are what is wrong with an app switched on, each with its
 // one-click repair where there is one.
-function spawnBanners(p, edit) {
+function gateBanners(p, edit) {
   let h = "";
   const b = (text, btn) => `<div class="banner fixrow"><span>⚠ ${esc(text)}</span>${btn || ""}</div>`;
-  const op = (o, label) => `<button class="btn small" data-spawnop="${o}" ${edit ? "" : "disabled"}>${esc(label)}</button>`;
-  if (p.blocked === "global") h += b(t("Blocked by the global settings: the global override denies org.freedesktop.Flatpak, so flatpark-spawn does nothing. Change it back in the global settings, or grant it to this app alone under All permissions below."));
-  else if (p.blocked === "user") h += b(t("The app's override takes org.freedesktop.Flatpak away (the switch leaves your own entries alone), so flatpark-spawn does nothing."));
+  const op = (o, label) => `<button class="btn small" data-gateop="${o}" ${edit ? "" : "disabled"}>${esc(label)}</button>`;
+  if (p.blocked === "global") h += b(t("Blocked by the global settings: the global override denies org.freedesktop.Flatpak, so gate does nothing. Change it back in the global settings, or grant it to this app alone on the Permissions tab."));
+  else if (p.blocked === "user") h += b(t("The app's override takes org.freedesktop.Flatpak away (the switch leaves your own entries alone), so gate does nothing."));
   if (p.payload_missing) h += b(t("Payload {0} is gone: every process of the app prints an ld.so error line.", p.version), op("repair", t("Deploy again")));
   else if (p.outdated) h += `<div class="banner info fixrow"><span>${esc(t("A newer payload is available: {0} (now {1}).", p.newest, p.version))}</span>${op("upgrade", t("Upgrade"))}</div>`;
   if (p.level === "off") h += b(t("config.yaml gives the app level off: the switch is on, but nothing goes to the host. Pick a level."));
@@ -1654,61 +1696,54 @@ function tabCard(id, title, body, extra = "") {
   return `<section class="card" id="sec-${esc(id)}"><h2><span class="grow">${title}</span>${extra}</h2><div class="body">${body}</div></section>`;
 }
 
-function spawnCard(p, a) {
+function gateCard(p, a) {
   const edit = p.editable && !busy;
-  const doc = `<a data-open="spawn">${esc(t("Documentation"))}</a>`;
-  let h = `<div class="pad">${spawnSwitch(p)}${spawnMessage()}`;
+  const doc = `<a data-open="gate">${esc(t("Documentation"))}</a>`;
+  let h = `<div class="pad">${gateSwitch(p)}${gateMessage()}`;
   if (!p.on) {
-    h += spawnSuggestion(p) + `</div>`;
-    return tabCard("spawn", "flatpark-spawn", h, doc);
+    h += gateSuggestion(p) + `</div>`;
+    return tabCard("gate", "Gate", h, doc);
   }
-  h += spawnBanners(p, edit) + spawnProblems(p);
-  const extra = [];
-  if ((p.fs || []).length) extra.push(t("full added {0}", p.fs.map((x) => "--filesystem=" + x).join(listSeparator())));
-  if (p.talk_added) extra.push(t("the switch added --talk-name=org.freedesktop.Flatpak"));
-  h += `<div class="kv">
-    <span>${esc(t("Level in force"))}</span><span><code><b>${esc(p.level)}</b></code> ${p.source === "default" ? `<span class="note">${esc(t("not configured for this app: the global default"))}</span>` : `<span class="badge o-user-changed">${esc(p.source)}</span>`}</span>
-    <span>${esc(t("Host side"))}</span><span class="note">${st(p.status)}</span>
-    <span>${esc(t("Automatic shims"))}</span><span class="note">${p.auto_shims >= 0 ? esc(t("{0}", p.auto_shims)) : esc(t("None yet (fallback and full get them once the host side first answers)"))}</span>
-    ${extra.length ? `<span>override</span><span class="note">${esc(extra.join("; "))}</span>` : ""}</div>`;
-  h += spawnSuggestion(p) + `</div>`;
+  h += gateBanners(p, edit) + gateProblems(p) + gateSuggestion(p) + `</div>`;
 
-  h += `<div class="pad">${levelCards(p, p.level, edit)}
-    ${p.own ? `<div class="btnrow"><button class="btn small" data-spawnop="follow-global" ${edit ? "" : "disabled"}>${esc(t("Clear the app's settings, follow the global ones"))}</button>
-      <span class="note">${esc(t("Deletes the app's settings (level and lists) from config.yaml and uses the global settings; the switch stays as it is."))}</span></div>` : ""}</div>`;
+  h += `<div class="pad"><div class="ghead"><b>${esc(t("Forwarding level"))}</b></div>
+    ${levelCards(p, p.level, edit)}</div>`;
 
-  h += `<div class="pad"><div class="lists">
-    <b>forward</b><div><div class="note">${esc(t("always to the host (the sandbox's when the host lacks it)"))}</div>${p.forward_unused ? `<div class="note warn">${esc(t("Level {0} does not use this list.", p.level))}</div>` : ""}${tags(p.forward, "forward", p, edit)}${edit ? addSpawn("forward") : ""}</div>
-    <b>local</b><div><div class="note">${esc(t("always in the sandbox, over forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addSpawn("local") : ""}</div>
-    <b>shims</b><div><div class="note">${esc(t("a wrapper of that name in the sandbox: any call goes to the host"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addSpawn("shims") : ""}</div></div>
-    <div class="legend">${esc(t("✓ found on host · ✗ not found · ? not run yet · dashed: inherited from the global list"))}</div></div>`;
+  h += gateCommands(p, edit);
 
-  h += `<div class="pad"><b>${esc(t("Where a command goes"))}</b>
-    <form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false">
-    <select name="level"><option value="">${esc(t("current level"))}</option>${p.levels.map((l) => `<option ${routeQ.level === l.id ? "selected" : ""}>${l.id}</option>`).join("")}</select>
-    <input name="cwd" placeholder="${esc(t("working directory (default: home)"))}" value="${esc(routeQ.cwd)}" spellcheck="false">
-    <select name="sandbox_has">${[["", t("sandbox has it: guess")], ["yes", t("sandbox has it")], ["no", t("sandbox lacks it")]].map(([v, l]) => `<option value="${v}" ${routeQ.sandbox_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <select name="host_has">${[["", t("host has it: guess")], ["yes", t("host has it")], ["no", t("host lacks it")]].map(([v, l]) => `<option value="${v}" ${routeQ.host_has === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <button class="btn small" style="grid-column: 3">${esc(t("Preview"))}</button></form>`;
+  const sel = (name, opts) => `<select name="${name}">${opts.map(([v, l]) => `<option value="${v}" ${routeQ[name] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  let route = `<form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false"><button class="btn small">${esc(t("Preview"))}</button>
+    <div class="assume">${sel("level", [["", t("current level")], ...p.levels.map((l) => [l.id, levelName(l.id)])])}
+    ${sel("sandbox_has", [["", t("sandbox has it: guess")], ["yes", t("sandbox has it")], ["no", t("sandbox lacks it")]])}
+    ${sel("host_has", [["", t("host has it: guess")], ["yes", t("host has it")], ["no", t("host lacks it")]])}
+    <input name="cwd" placeholder="${esc(t("working directory (default: home)"))}" value="${esc(routeQ.cwd)}" spellcheck="false"></div></form>`;
   if (routeRes) {
     const r = routeRes;
-    h += `<div class="verdict">${r.error ? esc(r.error) : `→ <b class="${r.where}">${esc(r.where === "host" ? t("host") : t("sandbox"))}</b>${r.target ? ` <code>${esc(r.target)}</code>` : ""} · ${esc(reason(r.reason))}
-      <div class="note">${esc(t("Level {0}; assuming the sandbox {1} it and the host {2} it.", r.level, r.sandbox_has ? t("has") : t("lacks"), r.host_has ? t("has") : t("lacks")))}${r.asked_host ? " " + esc(t("This step asks the host.")) : ""}</div>`}</div>`;
+    route += `<div class="verdict">${r.error ? esc(r.error) : `→ <b class="${r.where}">${esc(r.where === "host" ? t("host") : t("sandbox"))}</b>${r.target ? ` <code>${esc(r.target)}</code>` : ""} · ${esc(reason(r.reason))}
+      <div class="note">${esc(t("Level {0}; assuming the sandbox {1} it and the host {2} it.", levelName(r.level), r.sandbox_has ? t("has") : t("lacks"), r.host_has ? t("has") : t("lacks")))}${r.asked_host ? " " + esc(t("This step asks the host.")) : ""}</div>`}</div>`;
   }
-  h += `</div>`;
-  return tabCard("spawn", "flatpark-spawn", h, doc);
+  h += gateFold("route", t("Where a command goes"), route, !!routeRes);
+
+  return tabCard("gate", "Gate", h, doc);
 }
 
-// st is the host side's status file in a line.
-function st(s) {
-  if (s.error) return esc(s.error);
-  const x = s.exists ? esc(t("Host side last ran: {0} (flatpark-spawn {1}, level {2})", s.updated, s.version, s.level))
-    : esc(t("The host side has not run for this app yet (no status file), so lookups are unknown."));
-  return x + (s.config_error ? ` · <span class="err">${esc(s.config_error)}</span>` : "");
+// gateFold is a part of the tab that is folded until opened (or open: it
+// has something to show).
+function gateFold(id, title, body, open) {
+  return `<details class="pad gfold" data-gfold="${id}" ${open || gateOpen.has(id) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
 }
 
-function addSpawn(kind) {
-  return `<form class="add" data-spawnadd="${kind}"><input placeholder="${esc(t("name"))}" spellcheck="false" ${busy ? "disabled" : ""}><button class="btn small" ${busy ? "disabled" : ""}>${esc(t("Add"))}</button></form>`;
+// gateStatus is the state of a switched-on app, below its switch.
+function gateStatus(p) {
+  const s = p.status;
+  const parts = [`payload ${esc(p.version)}`];
+  if (!s.error) parts.push(esc(s.exists ? t("last ran {0}", s.updated) : t("not run yet")));
+  if (p.auto_shims >= 0) parts.push(esc(t("{0} automatic shims", p.auto_shims)));
+  const added = (p.fs || []).map((x) => "--filesystem=" + x);
+  if (p.talk_added) added.push("--talk-name=org.freedesktop.Flatpak");
+  return `<div class="note">${parts.join(" · ")}</div>
+    ${added.length ? `<div class="note">${esc(t("Permissions added"))}: ${added.map((x) => `<code>${esc(x)}</code>`).join(" ")}</div>` : ""}
+    ${[s.error, s.config_error].filter(Boolean).map((x) => `<div class="note err">${esc(x)}</div>`).join("")}`;
 }
 
 // LEFTOVER words a leftover deploy.Check found, with its repair.
@@ -1717,90 +1752,103 @@ const LEFTOVER = {
   uninstalled: [() => t("the app is uninstalled, its override still has the switch's entries"), () => t("Remove the entries")],
   outdated: [() => t("uses an older payload"), () => t("Upgrade")],
   "no-policy": [() => t("no policy file"), () => t("Write it")],
+  "old-name": [() => t("still switched on under the old name, flatpark-spawn"), () => t("Upgrade")],
 };
 
-// spawnGlobalCard is the global flatpark-spawn tab: the payloads, the apps
+// gateGlobalCard is the global gate tab: the payloads, the apps
 // switched on, what is left over, and config.yaml's global settings.
-function spawnGlobalCard(p) {
+function gateGlobalCard(p) {
   const edit = p.editable && !busy;
   const none = `<span class="note">${esc(t("(empty)"))}</span>`;
-  let h = `<div class="pad">${spawnMessage()}`;
+  let h = `<div class="pad">${gateMessage()}`;
   for (const l of p.leftovers || []) {
     const [what, fix] = LEFTOVER[l.kind] || [() => l.msg, () => t("Repair")];
-    const who = l.key ? `<a data-key="${esc(l.key)}" data-tabto="spawn">${esc(l.app)}</a>` : `<code>${esc(l.app)}</code>`;
-    h += `<div class="banner fixrow"><span>⚠ ${who}: ${esc(what())}</span><button class="btn small" data-spawnop="repair" data-name="${esc(l.app)}" ${busy ? "disabled" : ""}>${esc(fix())}</button></div>`;
+    const who = l.key ? `<a data-key="${esc(l.key)}" data-tabto="gate">${esc(l.app)}</a>` : `<code>${esc(l.app)}</code>`;
+    h += `<div class="banner fixrow"><span>⚠ ${who}: ${esc(what())}</span><button class="btn small" data-gateop="repair" data-name="${esc(l.app)}" ${busy ? "disabled" : ""}>${esc(fix())}</button></div>`;
   }
   const en = p.enabled || [];
   h += `<div class="kv">
     <span>ROOT</span><span><code>${esc(p.root)}</code></span>
     <span>${esc(t("Carried by Parkland"))}</span><span>${p.carried ? `<code>${esc(p.carried)}</code>` : `<span class="note">${esc(t("None (this build carries no payload)"))}</span>`}</span>
     <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>`).join(" ") || none}
-      <button class="btn small" data-spawnop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
-    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="spawn">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(a.level)} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
-    ${en.length ? `<div class="btnrow"><button class="btn small" data-spawnop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Removes the switch's entries from every app's override; config.yaml stays."))}</span></div>` : ""}</div>`;
-  h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${spawnProblems(p)}</div>`;
-  h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>default</b> · ${esc(t("For apps switched on without a level of their own"))}</div>
-    ${p.default === "off" ? `<div class="note warn" style="margin-bottom:8px">${esc(t("config.yaml says default: off — switching on an app without a level of its own writes the packager's level or fallback for it. Pick a level to change default."))}</div>` : ""}
-    ${levelCards(p, p.default, edit)}</div>
-    <div class="pad"><div class="lists">
-    <b>shims</b><div><div class="note">${esc(t("a wrapper of that name in the sandbox: any call goes to the host"))}</div>${tags(p.shims, "shims", p, edit)}${edit ? addSpawn("shims") : ""}</div>
-    <b>local</b><div><div class="note">${esc(t("always in the sandbox, over forward"))}</div>${tags(p.local, "local", p, edit)}${edit ? addSpawn("local") : ""}</div></div></div>
-    <div class="pad"><div class="kv">
-    <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
-    <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>${esc(t("Apps with an entry:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(none)"))}</span></div>
-    <div class="note">${esc(t("The search paths are edited in config.yaml by hand; reopening Parkland syncs the apps switched on."))}</div></div>`;
-  return card("gspawn", esc(t("flatpark-spawn global settings")), h, `<a data-open="spawn">${esc(t("Documentation"))}</a>`);
+      <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
+    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
+    ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Command rules are kept."))}</span></div>` : ""}</div>`;
+  h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${gateProblems(p)}</div>`;
+  h += `
+    ${gateCommands(p, edit)}
+    ${gateSearch(p, edit)}`;
+  return card("ggate", esc(t("Gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
 }
 
-// spawnKeptDesc words what flatpark-spawn keeps for an app (SpawnUnused).
-function spawnKeptDesc(u) {
+// DIRS: what a directory of the search path is there for.
+const DIRS = { include_path: () => t("Look here"), exclude_path: () => t("Skip") };
+
+// gateSearch is where the host side looks for a command: the login shell's
+// PATH, then the directories to look in, never in those to skip.
+function gateSearch(p, edit) {
+  const dis = edit ? "" : "disabled";
+  const dirs = new Map();
+  for (const list of ["exclude_path", "include_path"]) for (const d of p[list] || []) if (!dirs.has(d)) dirs.set(d, list); // skipping wins
+  const rows = [...dirs].sort((a, b) => (a[1] === b[1] ? 0 : a[1] === "include_path" ? -1 : 1)).map(([d, list]) => `<div class="gcmd"><code>${esc(d)}</code><span class="note"></span>
+      <select data-gateplace="${esc(d)}" aria-label="${esc(d)}" ${dis}>${Object.keys(DIRS).map((l) => `<option value="${l}" ${l === list ? "selected" : ""}>${esc(DIRS[l]())}</option>`).join("")}</select>
+      <button data-gateop="place" data-list="" data-name="${esc(d)}" class="gx" title="${esc(t("Remove {0}", d))}" aria-label="${esc(t("Remove {0}", d))}" ${dis}>×</button></div>`).join("");
+  return `<div class="pad"><div class="ghead"><b>${esc(t("Search path"))}</b></div>
+    <div class="gcmds"><div class="gcmd"><span>${esc(t("The login shell's PATH"))}</span><span class="note">${esc(t("Looked in first"))}</span>
+      <label class="switch"><input type="checkbox" data-gatelogin aria-label="${esc(t("The login shell's PATH"))}" ${p.use_login_shell_path ? "checked" : ""} ${dis}><span></span></label></div>${rows}</div>
+    ${edit ? `<form class="add" data-gatedir><input placeholder="${esc(t("Directory, such as /opt/tools/bin or ~/bin"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
+}
+
+// gateKeptDesc words what gate keeps for an app (GateUnused).
+function gateKeptDesc(u) {
   const out = [];
-  if (u.config) out.push("config.yaml: apps." + u.id);
+  if (u.config) out.push("config.yaml: " + (u.settings || "apps." + u.id));
   if (u.dir) out.push(t("directory {0}", u.dir));
   if (u.status) out.push(t("status file {0}", u.status));
   if (u.on) out.push(t("the switch's entries in its override"));
   return out;
 }
 
-// spawnUnusedCard lists what flatpark-spawn keeps for apps that are no
-// longer installed, to delete.
-function spawnUnusedCard(p) {
+// gateUnusedCard lists what gate keeps for apps that are no longer
+// installed or are switched off, to delete.
+function gateUnusedCard(p) {
   const un = p.unused || [];
-  let h = `<div class="pad note">${esc(t("flatpark-spawn settings left by apps no visible installation has: their section of config.yaml, their directory below ROOT and their status file. Deleting them affects no other app."))}</div>`;
-  if (!un.length) h += `<div class="pad note">${esc(t("No unused flatpark-spawn settings."))}</div>`;
-  h += un.map((u) => `<div class="item"><div class="txt"><div class="label"><code>${esc(u.id)}</code></div>
-    <div class="desc">${spawnKeptDesc(u).map((x) => esc(x)).join("<br>")}</div></div>
-    <div class="ctl"><button class="btn small danger" data-spawnop="delete-unused" data-name="${esc(u.id)}" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete"))}</button></div></div>`).join("");
-  if (un.length > 1) h += `<div class="btnrow right"><button class="btn small danger" data-spawnop="delete-unused" data-name="*" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete all"))}</button></div>`;
-  return card("gspawn-unused", esc(t("Unused flatpark-spawn settings")), h, un.length ? `<span class="badge mod n">${un.length}</span>` : "");
+  let h = `<div class="pad note">${esc(t("Left by apps that are uninstalled or have gate off. No longer in effect."))}</div>`;
+  if (!un.length) h += `<div class="pad note">${esc(t("No unused gate settings."))}</div>`;
+  h += un.map((u) => `<div class="item"><div class="txt"><div class="label">${u.key ? `<a data-key="${esc(u.key)}" data-tabto="gate" title="${esc(u.id)}">${esc(u.name)}</a>` : `<code>${esc(u.id)}</code>`} <span class="badge">${esc(u.name ? t("switched off") : t("uninstalled"))}</span></div>
+    <div class="desc">${gateKeptDesc(u).map((x) => esc(x)).join("<br>")}</div></div>
+    <div class="ctl"><button class="btn small danger" data-gateop="delete-unused" data-name="${esc(u.id)}" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete"))}</button></div></div>`).join("");
+  if (un.length > 1) h += `<div class="pad btnrow right"><button class="btn small danger" data-gateop="delete-unused" data-name="*" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete all"))}</button></div>`;
+  return card("ggate-unused", esc(t("Unused gate settings")), h, un.length ? `<span class="badge mod n">${un.length}</span>` : "");
 }
 
-// spawnMsg is what the last change of the panel said: when it takes
+// gateMsg is what the last change of the panel said: when it takes
 // effect, or why it was not made. It stays until another page is opened.
-let spawnMsg = null;
-function spawnMessage() {
-  if (!spawnMsg) return "";
-  return `<div class="banner${spawnMsg.err ? " err" : " info"}">${spawnMsg.lines.map((l, i) => i ? `<div class="note${l.warn ? " warn" : ""}">${esc(l.text)}</div>` : `<b>${esc(l.text)}</b>`).join("")}</div>`;
+let gateMsg = null;
+function gateMessage() {
+  if (!gateMsg) return "";
+  return `<div class="banner${gateMsg.err ? " err" : " info"}">${gateMsg.lines.map((l, i) => i ? `<div class="note${l.warn ? " warn" : ""}">${esc(l.text)}</div>` : `<b>${esc(l.text)}</b>`).join("")}</div>`;
 }
 
-// effectLines words a change's SpawnEffect (no backend text: the fields).
+// effectLines words a change's GateEffect (no backend text: the fields).
 function effectLines(eff, name) {
   const out = [];
-  if (eff.switched_on) out.push({ text: t("flatpark-spawn is on for {0} (level {1}, payload {2}); takes effect on restart.", name, eff.level, eff.version) });
-  else if (eff.switched_off && eff.global) out.push({ text: t("flatpark-spawn is off for {0} apps; takes effect when they restart. config.yaml stays.", eff.apps || 0) });
-  else if (eff.switched_off) out.push({ text: t("flatpark-spawn is off for {0}; takes effect on restart. Its settings in config.yaml stay.", name) });
-  else if (eff.deleted) out.push({ text: t("Deleted the flatpark-spawn settings of {0} apps.", eff.deleted) });
+  if (eff.switched_on) out.push({ text: t("gate is on for {0}: {1}. Takes effect on restart.", name, levelName(eff.level)) });
+  else if (eff.switched_off && eff.global) out.push({ text: t("gate is off for {0} apps; takes effect when they restart.", eff.apps || 0) });
+  else if (eff.switched_off) {
+    out.push({ text: t("gate is off for {0}; takes effect on restart.", name) });
+    if (eff.kept) out.push({ text: t("Its command rules are kept.") });
+  }
+  else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
   else if (eff.removed) out.push({ text: eff.removed.length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
   else if (eff.rewrote && !eff.changed) out.push({ text: t("The override's entries were updated (payload {0}); takes effect when {1} restarts.", eff.version || "", name || t("these apps")) });
   else if (eff.changed) {
-    const who = eff.global ? t("apps that follow the global settings") : name;
+    const who = eff.global ? t("the apps switched on") : name;
     if (eff.restart) out.push({ text: t("Saved; restart {0} for it to take effect.", who) });
     else if (eff.narrower) out.push({ text: t("Saved; takes effect within about 30 seconds, or at once when {0} restarts.", who) });
     else if (eff.wider) out.push({ text: t("Saved; takes effect on {0}'s next request.", who) });
     else out.push({ text: t("Saved.") });
-    if (eff.rewrote) out.push({ text: t("The level moved into or out of full: the override's entries (home and /tmp) were updated with it.") });
+    if (eff.rewrote) out.push({ text: t("Access to your home directory and /tmp changed with it.") });
   } else if (eff.version && !eff.global) out.push({ text: t("Up to date: payload {0}.", eff.version) });
   else out.push({ text: t("No change.") });
   if (eff.global && eff.apps && !eff.switched_off) out.push({ text: t("Synced {0} apps switched on.", eff.apps) });
@@ -2298,7 +2346,7 @@ let uninst = null; // { info, deleteData, running, result }
 async function openUninstall() {
   if (!detail || !detail.app) return;
   try {
-    uninst = { info: await call("UninstallInfo", detail.key), deleteData: false, deleteOverride: false, deleteSpawn: false, running: false, result: null };
+    uninst = { info: await call("UninstallInfo", detail.key), deleteData: false, deleteOverride: false, deleteGate: false, running: false, result: null };
   } catch (e) { toast(String(e.message || e), true); return; }
   renderUninstall();
   const d = $("#dlg");
@@ -2338,7 +2386,7 @@ function renderUninstall() {
     h += `<div class="banner ${r.ok ? "info" : "err"}"><b>${esc(r.ok ? t("Uninstalled.") : t("Uninstall failed (exit code {0})", r.code))}</b>${r.error && !r.ok ? `<div class="note">${esc(r.error)}</div>` : ""}</div>
       <pre class="output">${esc("$ " + (r.command || []).join(" ") + "\n" + (r.output || ""))}</pre>
       ${r.removed.length ? `<p class="note">${esc(t("Deleted:"))}</p><pre class="output">${esc(r.removed.join("\n"))}</pre>` : ""}
-      ${r.kept ? `<p class="note">${esc(t("The app is still installed elsewhere; its permission override and flatpark-spawn settings stay."))}</p>` : ""}
+      ${r.kept ? `<p class="note">${esc(t("The app is still installed elsewhere; its permission override and gate settings stay."))}</p>` : ""}
       ${r.cleanError ? `<p class="note warn">${esc(t("Deleting its settings failed: {0}", r.cleanError))}</p>` : ""}
       ${r.ok && i.running ? `<p class="note">${esc(t("{0} is running; it is really gone once it quits.", i.name))}</p>` : ""}
       <div class="row"><button class="btn primary" data-ans="done">${esc(t("Close"))}</button></div>`;
@@ -2352,9 +2400,9 @@ function renderUninstall() {
   if (i.last) {
     if (i.override) h += `<label class="check"><input type="checkbox" data-delov ${u.deleteOverride ? "checked" : ""} ${u.running ? "disabled" : ""}>
       <span>${esc(t("Delete its permission override"))} <span class="note"><code>${esc(i.override)}</code></span></span></label>`;
-    if (i.spawn) h += `<label class="check"><input type="checkbox" data-delspawn ${u.deleteSpawn ? "checked" : ""} ${u.running ? "disabled" : ""}>
-      <span>${esc(t("Delete its flatpark-spawn settings"))} <span class="note">${esc(spawnKeptDesc(i.spawn).join("; "))}</span></span></label>`;
-  } else if (i.override || i.spawn) h += `<p class="note">${esc(t("Another installation or branch still has this app; its permission override and flatpark-spawn settings stay."))}</p>`;
+    if (i.gate) h += `<label class="check"><input type="checkbox" data-delgate ${u.deleteGate ? "checked" : ""} ${u.running ? "disabled" : ""}>
+      <span>${esc(t("Delete its gate settings"))} <span class="note">${esc(gateKeptDesc(i.gate).join("; "))}</span></span></label>`;
+  } else if (i.override || i.gate) h += `<p class="note">${esc(t("Another installation or branch still has this app; its permission override and gate settings stay."))}</p>`;
   if (i.install_kind === "system") h += `<p class="note">${esc(t("System installation: the host asks for an administrator's password."))}</p>`;
   if (i.running) h += `<p class="note">${esc(t("{0} is running; flatpak uninstalls it anyway, and it is gone once it quits.", i.name))}</p>`;
   if (!m.active) {
@@ -2374,7 +2422,7 @@ async function runUninstall() {
   u.running = true;
   renderUninstall();
   let r;
-  try { r = await call("Uninstall", u.info.key, { delete_data: u.deleteData, delete_override: u.deleteOverride, delete_spawn: u.deleteSpawn }); } catch (e) { r = { error: String(e.message || e), code: -1 }; }
+  try { r = await call("Uninstall", u.info.key, { delete_data: u.deleteData, delete_override: u.deleteOverride, delete_gate: u.deleteGate }); } catch (e) { r = { error: String(e.message || e), code: -1 }; }
   u.running = false;
   u.result = { ok: !!r.ok, code: r.code ?? -1, output: r.output || "", command: r.command || [], error: r.error || "",
     removed: r.removed || [], cleanError: r.clean_error || "", kept: !!r.kept };
@@ -2525,9 +2573,9 @@ function renderIntro() {
   </div>
   <h2>${esc(t("What really leaves the sandbox"))}</h2>
   <ul>
-    <li>${esc(t("Permissions that run commands on the host: --talk-name=org.freedesktop.Flatpak (flatpark-spawn's switch writes it) and --socket=session-bus. With either, any code in the app (plugins included) can do anything as you."))}</li>
+    <li>${esc(t("Permissions that run commands on the host: --talk-name=org.freedesktop.Flatpak (gate's switch writes it) and --socket=session-bus. With either, any code in the app (plugins included) can do anything as you."))}</li>
     <li>${esc(t("Access to overrides: this app (like Flatseal) writes user overrides, so it can itself give any app, itself included, every permission."))}</li>
-    <li>${esc(t("flatpark-spawn's levels (explicit to full) only decide how much of normal operation runs on the host; only switching it off is a security boundary."))}</li>
+    <li>${esc(t("gate's levels (explicit to full) only decide how much of normal operation runs on the host; only switching it off is a security boundary."))}</li>
   </ul>
   <h2>${esc(t("How to use it"))}</h2>
   <ul>
@@ -2539,7 +2587,7 @@ function renderIntro() {
   <ul>
     <li><a data-open="override">${esc(t("flatpak override and common cases"))}</a></li>
     <li><a data-open="store">${esc(t("Portal permissions (permission store)"))}</a></li>
-    <li><a data-open="spawn">${esc(t("flatpark-spawn's levels"))}</a></li>
+    <li><a data-open="gate">${esc(t("gate's levels"))}</a></li>
     <li><a data-open="trust">${esc(t("Trust and security"))}</a></li>
   </ul>
   </div>`;
@@ -2560,7 +2608,7 @@ systemDark.addEventListener("change", () => { if (sel === SETTINGS) renderSettin
 
 // aboutRows are the About card's facts, [label, value]; aboutText is what
 // its button copies (labels in English, for a bug report).
-const ABOUT_NAMES = new Set(["flatpak", "flatpark-spawn", "Go"]); // not translated
+const ABOUT_NAMES = new Set(["flatpak", "gate", "Go"]); // not translated
 let about = null; // gui.About, read when the settings open
 function aboutRows() {
   const a = about || { version: env.version, flatpak: env.flatpak_version };
@@ -2568,7 +2616,7 @@ function aboutRows() {
     ["Version", a.version],
     ["Install method", a.install === "flatpak" ? "Flatpak" : a.install ? t("Outside Flatpak") : ""],
     ["Settings directory", a.config_dir],
-    ["flatpak", a.flatpak], ["flatpark-spawn", a.flatpark_spawn],
+    ["flatpak", a.flatpak], ["gate", a.gate],
     ["Operating system", a.os], ...(a.install === "host" ? [] : [["Flatpak runtime", a.runtime]]),
     ["Kernel", [a.kernel, a.arch].filter(Boolean).join(" · ")],
     ["Desktop environment", a.desktop], ["Locale", a.locale], ["Go", a.go], ["License", "MIT"],
@@ -2600,7 +2648,7 @@ function renderSettings() {
   rows += mg;
 
   const doc = (k, label) => `<a data-open="${k}">${esc(label)}</a>`;
-  rows += setItem(t("Help"), `<div class="links"><a data-act="intro">${esc(t("Guide"))}</a>${doc("override", t("flatpak override and common cases"))}${doc("store", t("Portal permissions (permission store)"))}${doc("spawn", t("flatpark-spawn's levels"))}${doc("trust", t("Trust and security"))}</div>`);
+  rows += setItem(t("Help"), `<div class="links"><a data-act="intro">${esc(t("Guide"))}</a>${doc("override", t("flatpak override and common cases"))}${doc("store", t("Portal permissions (permission store)"))}${doc("gate", t("gate's levels"))}${doc("trust", t("Trust and security"))}</div>`);
   h += `<section class="card"><div class="body">${rows}</div></section>`;
 
   const site = SITE[getLang()] || SITE.en;
@@ -2790,36 +2838,35 @@ function ask(title, body, ok) {
   });
 }
 
-// askSpawn is the question before switching flatpark-spawn on, prefilled
+// askGate is the question before switching gate on, prefilled
 // with the packager's suggestion (level, and names to add) when the app's
-// metainfo makes one. pv is PreviewSpawn's answer for the level it starts
+// metainfo makes one. pv is PreviewGate's answer for the level it starts
 // at. Resolves {level, add: [[list, name]…]} or null.
-function askSpawn(name, pv, p) {
+function askGate(name, pv, p) {
   const s = p.suggested || {};
   const have = new Set([...(p.forward || []), ...(p.local || []), ...(p.shims || [])].filter((n) => !n.removed).map((n) => n.name));
   const names = [];
-  for (const list of ["forward", "local", "shims"]) for (const n of s[list] || []) if (!have.has(n)) names.push([list, n]);
+  for (const list of ["local", "shims", "forward"]) for (const n of s[list] || []) if (!have.has(n)) { have.add(n); names.push([list, n]); }
   return new Promise((resolve) => {
     const d = $("#dlg");
-    const opts = p.levels.map((l) => `<option value="${l.id}" ${l.id === pv.level ? "selected" : ""}>${l.id}${l.id === s.level ? " · " + t("suggested") : ""}</option>`).join("");
+    const opts = p.levels.map((l) => `<option value="${l.id}" ${l.id === pv.level ? "selected" : ""}>${esc(levelName(l.id))}${l.id === s.level ? " · " + t("suggested") : ""}</option>`).join("");
     const exposes = (id) => bt((p.levels.find((l) => l.id === id) || {}).exposes);
     const writes = () => t("Parkland writes a set of entries into {0}'s user override (the payload mounted read-only, LD_PRELOAD and other variables{1}); switching off removes them.", name,
       pv.talk ? t(", --talk-name=org.freedesktop.Flatpak") : "");
-    const full = () => t("full also writes --filesystem=home and --filesystem=/tmp (not again where the app has them): the app can read and write all your home files.");
-    d.innerHTML = `<h2>${esc(t("Switch flatpark-spawn on for {0}?", name))}</h2>
-      <p class="note warn">${SPAWN_EXPERIMENTAL()}</p>
-      <p>${esc(SPAWN_RISK())}</p>
+    const full = () => t("The app also gets --filesystem=home and --filesystem=/tmp: it can read and write all your files.");
+    d.innerHTML = `<h2>${esc(t("Switch gate on for {0}?", name))}</h2>
+      <p class="note warn">${GATE_EXPERIMENTAL()}</p>
+      <p>${esc(GATE_RISK())}</p>
       <p>${esc(writes())}</p>
-      <label class="check">${esc(t("Level"))} <select data-dlglevel>${opts}</select></label>
+      <label class="check">${esc(t("Forwarding level"))} <select data-dlglevel>${opts}</select></label>
       <p class="note" data-dlgexp>${esc(exposes(pv.level))}</p>
       <p class="note warn" data-dlgfull ${pv.level === "full" ? "" : "hidden"}>${esc(full())}</p>
       ${s.note ? `<p class="note">${esc(t("Packager's suggestion"))}: ${esc(L(s.note))}</p>` : ""}
-      ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("Also add the suggested names: {0}", names.map(([l, n]) => l + " " + n).join(", ")))}</span></label>` : ""}
+      ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("Also add the suggested names: {0}", names.map(([l, n]) => `${n} (${PLACES[l]()})`).join(listSeparator())))}</span></label>` : ""}
       <p class="note">${esc(t("Takes effect when {0} restarts.", name))}</p>
-      <div class="row"><button class="btn" data-ans="no">${esc(t("Cancel"))}</button><button class="btn primary" data-ans="yes">${esc(t("Switch on at {0}", pv.level))}</button></div>`;
+      <div class="row"><button class="btn" data-ans="no">${esc(t("Cancel"))}</button><button class="btn primary" data-ans="yes">${esc(t("Switch on"))}</button></div>`;
     const sel = d.querySelector("[data-dlglevel]"), yes = d.querySelector('[data-ans="yes"]');
     sel.onchange = () => {
-      yes.textContent = t("Switch on at {0}", sel.value);
       d.querySelector("[data-dlgexp]").textContent = exposes(sel.value);
       d.querySelector("[data-dlgfull]").hidden = sel.value !== "full";
     };
@@ -2832,62 +2879,59 @@ function askSpawn(name, pv, p) {
   });
 }
 
-const SPAWN_ERR = {
+const GATE_ERR = {
   conflict: () => t("config.yaml or the override changed outside; reloaded from disk, and this change was not made."),
   layout: () => t("This part of config.yaml cannot be changed automatically; edit it by hand."),
   invalid: () => t("config.yaml has errors and cannot be changed; fix the file first."),
-  "no-payload": () => t("This Parkland carries no flatpark-spawn and none is deployed on this machine: it cannot be switched on."),
+  "no-payload": () => t("This Parkland carries no gate and none is deployed on this machine: it cannot be switched on."),
 };
 
-// spawnConfirm asks before a change that exposes more than the switch
-// already did: full's host files, default full, switching every app off.
-async function spawnConfirm(e, key, name) {
+// gateConfirm asks before a change that exposes more than the switch
+// already did: full's host files, switching every app off.
+async function gateConfirm(e, key, name) {
   if (detail.app && e.op === "level" && e.level === "full") {
     let pv;
-    try { pv = await call("PreviewSpawn", key, e); } catch (err) { toast(String(err.message || err), true); return false; }
+    try { pv = await call("PreviewGate", key, e); } catch (err) { toast(String(err.message || err), true); return false; }
     if (!(pv.fs || []).length) return true;
-    return ask(t("Move {0} to full?", name), `<p>${esc(t("full makes the app work as if installed on the host: the host's commands first, and {0} written, so the app can read and write all your home files (and /tmp).", pv.fs.map((x) => "--filesystem=" + x).join(listSeparator())))}</p>
-      <p class="note">${esc(t("Leaving full removes these entries. Takes effect when {0} restarts.", name))}</p>`, t("Move to full"));
-  }
-  if (!detail.app && e.op === "level" && e.level === "full") {
-    return ask(t("Set default to full?"), `<p>${esc(t("Every app switched on without a level of its own moves to full, with --filesystem=home and --filesystem=/tmp written."))}</p>`, t("Set to full"));
+    return ask(t("Change {0} to \"{1}\"?", name, levelName("full")), `<p>${esc(t("The app uses the host's commands first and gets {0}: it can read and write all your files there.", pv.fs.map((x) => "--filesystem=" + x).join(listSeparator())))}</p>
+      <p class="note">${esc(t("Choosing another level takes this access away again. Takes effect when {0} restarts.", name))}</p>`, t("Change"));
   }
   if (e.op === "delete-unused") {
-    const rows = (detail.spawn.unused || []).filter((u) => e.name === "*" || u.id === e.name);
+    const rows = (detail.gate.unused || []).filter((u) => e.name === "*" || u.id === e.name);
     if (!rows.length) return false;
-    const body = rows.map((u) => `<div><code>${esc(u.id)}</code></div><ul>${spawnKeptDesc(u).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") +
-      `<p class="note">${esc(t("Installed and switched on again, these apps follow the global settings."))}</p>`;
-    return ask(rows.length === 1 ? t("Delete the flatpark-spawn settings of {0}?", rows[0].id) : t("Delete the flatpark-spawn settings of {0} apps?", rows.length), body, t("Delete"));
+    const body = rows.map((u) => `<div><code>${esc(u.id)}</code></div><ul>${gateKeptDesc(u).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") +
+      `<p class="note">${esc(t("Switched on again, these apps start without these settings."))}</p>`;
+    return ask(rows.length === 1 ? t("Delete the gate settings of {0}?", rows[0].id) : t("Delete the gate settings of {0} apps?", rows.length), body, t("Delete"));
   }
   if (e.op === "off-all") {
-    const n = (detail.spawn.enabled || []).length;
-    return ask(t("Switch flatpark-spawn off for all {0} apps?", n), `<p>${esc(t("Removes the switch's entries from these apps' overrides and their directories below ROOT; their settings in config.yaml stay for when they are switched on again. Takes effect when they restart."))}</p>`, t("Switch all off"));
+    const n = (detail.gate.enabled || []).length;
+    return ask(t("Switch gate off for all {0} apps?", n), `<p>${esc(t("Command rules are kept. Takes effect when the apps restart."))}</p>`, t("Switch all off"));
   }
   return true;
 }
 
-// spawnSet makes a change of the flatpark-spawn panel. Switching on asks
+// gateSet makes a change of the gate panel. Switching on asks
 // first (that, not the level, is what leaves the sandbox), and so do the
-// changes spawnConfirm names.
-async function spawnSet(e) {
-  if (!detail || !detail.spawn || busy) return;
-  e.stamp = detail.spawn.stamp;
+// changes gateConfirm names.
+async function gateSet(e) {
+  if (!detail || !detail.gate || busy) return;
+  e.stamp = detail.gate.stamp;
   e.revision = detail.revision || "";
   const key = detail.key, name = detail.app ? detail.app.name : "";
   let extra = [];
   if (detail.app && e.op === "on") {
     let pv;
-    try { pv = await call("PreviewSpawn", key, e); } catch (err) { toast(String(err.message || err), true); return; }
-    const got = await askSpawn(name, pv, detail.spawn);
+    try { pv = await call("PreviewGate", key, e); } catch (err) { toast(String(err.message || err), true); return; }
+    const got = await askGate(name, pv, detail.gate);
     if (!got) return;
     e.level = got.level;
     extra = got.add;
-  } else if (!(await spawnConfirm(e, key, name))) return;
+  } else if (!(await gateConfirm(e, key, name))) return;
   busy = true;
   renderDetail();
   let r;
   try {
-    r = await call("SetSpawn", key, e);
+    r = await call("SetGate", key, e);
   } catch (err) {
     r = { error: String(err.message || err) };
   } finally {
@@ -2895,15 +2939,15 @@ async function spawnSet(e) {
   }
   if (r.detail && sel === key) detail = r.detail;
   if (r.error) {
-    const text = SPAWN_ERR[r.code] ? SPAWN_ERR[r.code]() : t("Not changed: {0}", r.error);
-    spawnMsg = { err: true, lines: [{ text }] };
+    const text = GATE_ERR[r.code] ? GATE_ERR[r.code]() : t("Not changed: {0}", r.error);
+    gateMsg = { err: true, lines: [{ text }] };
     toast(text, true);
   } else if (r.effect) {
-    spawnMsg = { err: false, lines: effectLines(r.effect, name) };
+    gateMsg = { err: false, lines: effectLines(r.effect, name) };
   }
   // The packager's suggested names, when the confirmation asked for them.
   for (const [list, n] of r.error ? [] : extra) {
-    try { r = await call("SetSpawn", key, { op: "add", list, name: n, stamp: r.detail.spawn.stamp, revision: r.detail.revision || "" }); } catch { break; }
+    try { r = await call("SetGate", key, { op: "place", list, name: n, stamp: r.detail.gate.stamp, revision: r.detail.revision || "" }); } catch { break; }
     if (r.detail && sel === key) detail = r.detail;
     if (r.error) { toast(t("Not changed: {0}", r.error), true); break; }
   }
@@ -2967,7 +3011,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-exptool],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-gatelevel],[data-gateop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-exptool],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -3067,8 +3111,8 @@ document.addEventListener("click", async (ev) => {
   if (d.park) return apply({ op: "park", entry: d.park, name: d.name });
   if (d.unpark) return apply({ op: "unpark", entry: d.unpark, name: d.name });
   if (d.forget) return apply({ op: "forget", entry: d.forget, name: d.name });
-  if (d.spawnlevel) return spawnSet({ op: "level", level: d.spawnlevel });
-  if (d.spawnop && el.tagName === "BUTTON") return spawnSet({ op: d.spawnop, list: d.list || "", name: d.name || "" });
+  if (d.gatelevel) return gateSet({ op: "level", level: d.gatelevel });
+  if (d.gateop && el.tagName === "BUTTON") return gateSet({ op: d.gateop, list: d.list || "", name: d.name || "" });
 });
 
 // ---------- completion ----------
@@ -3247,11 +3291,13 @@ document.addEventListener("change", (ev) => {
   }
   if (el.dataset.deldata !== undefined && uninst) { uninst.deleteData = el.checked; renderUninstall(); return; }
   if (el.dataset.delov !== undefined && uninst) { uninst.deleteOverride = el.checked; renderUninstall(); return; }
-  if (el.dataset.delspawn !== undefined && uninst) { uninst.deleteSpawn = el.checked; renderUninstall(); return; }
+  if (el.dataset.delgate !== undefined && uninst) { uninst.deleteGate = el.checked; renderUninstall(); return; }
   if (el.dataset.option) return setOption(el.dataset.option, el.checked);
-  // The flatpark-spawn switch: back as it was until the change is made
+  // The gate switch: back as it was until the change is made
   // (switching on asks first).
-  if (el.dataset.spawnsw !== undefined) { const on = el.checked; el.checked = !on; return spawnSet({ op: on ? "on" : "off" }); }
+  if (el.dataset.gatesw !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: on ? "on" : "off" }); }
+  if (el.dataset.gatelogin !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: "use-login", on }); }
+  if (el.dataset.gateplace) return gateSet({ op: "place", list: el.value, name: el.dataset.gateplace });
   if (el.dataset.expopt) { expOpts[el.dataset.expopt] = el.checked; return loadExport(); }
   if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
   if (el.dataset.darksw !== undefined) return setPref("theme", el.checked === systemDark.matches ? "" : el.checked ? "dark" : "light");
@@ -3260,6 +3306,11 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.set) return apply({ op: "set", entry: el.dataset.set, name: el.dataset.name, value: el.value });
 });
 
+// A folded part of the Gate tab stays as it was when the page is drawn again.
+document.addEventListener("toggle", (ev) => {
+  const id = ev.target.dataset && ev.target.dataset.gfold; // [data-gfold]
+  if (id) ev.target.open ? gateOpen.add(id) : gateOpen.delete(id);
+}, true);
 document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const f = ev.target;
@@ -3267,9 +3318,11 @@ document.addEventListener("submit", (ev) => {
   const input = f.querySelector("input");
   const v = input.value;
   if (!v.trim()) return;
-  if (f.dataset.spawnadd && detail && detail.spawn) {
-    return spawnSet({ op: "add", list: f.dataset.spawnadd, name: v.trim() });
+  if (f.dataset.gatedir !== undefined && detail && detail.gate) {
+    if (!/^(\/|~\/)/.test(v.trim())) return toast(t("Enter a path that starts with / or ~/"), true);
+    return gateSet({ op: "place", list: "include_path", name: v.trim() });
   }
+  if (f.dataset.gateadd !== undefined && detail && detail.gate) return addCommand(v.trim());
   if (f.dataset.add && detail && detail.global) {
     // The global page writes its layer as is: an entry to allow, or a
     // deny (asked first, with which apps lose it).

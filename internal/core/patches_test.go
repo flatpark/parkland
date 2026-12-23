@@ -37,13 +37,13 @@ func TestPatches(t *testing.T) {
 	f := newFixture(t)
 	arch := rowByKey(t, f.p.List(), "user/org.example.Plain").Arch
 	ref := func(id string) string { return "app/" + id + "/" + arch + "/stable" }
-	// Plain is patched in place and runs on the record's runtime; Spawned's
+	// Plain is patched in place and runs on the record's runtime; Switched's
 	// record says 27.08 but 26.08 is deployed (updated with flatpak); Gone
 	// is no longer installed; the system Sys is not the user's record.
 	f.writePatches(t, `{"version": 1, "apps": {
   "`+ref("org.example.Plain")+`": {"force-runtime": {"target": "", "remote": "flathub", "method": "patch",
     "original_runtime": "org.freedesktop.Platform/x86_64/25.08", "runtime": "org.freedesktop.Platform/x86_64/26.08"}},
-  "`+ref("org.example.Spawned")+`": {"force-runtime": {"remote": "flathub", "method": "patch",
+  "`+ref("org.example.Switched")+`": {"force-runtime": {"remote": "flathub", "method": "patch",
     "original_runtime": "org.freedesktop.Platform/x86_64/26.08", "runtime": "org.freedesktop.Platform/x86_64/27.08"},
     "future": {}},
   "`+ref("org.example.Gone")+`": {"force-runtime": {"remote": "flathub", "method": "patch"}}
@@ -60,12 +60,12 @@ func TestPatches(t *testing.T) {
 		t.Errorf("plain warns: %v", plain.Warnings)
 	}
 
-	sp := rowByKey(t, rows, "user/org.example.Spawned")
+	sp := rowByKey(t, rows, "user/org.example.Switched")
 	if sp.Patch == nil || !sp.Patch.Lost || !slices.Equal(sp.Patch.Kinds, []string{"force-runtime", "future"}) {
-		t.Errorf("spawned: %+v", sp.Patch)
+		t.Errorf("gated: %+v", sp.Patch)
 	}
 	if !slices.Contains(sp.Warnings, "rpak-patch-lost") {
-		t.Errorf("spawned: no rpak-patch-lost in %v", sp.Warnings)
+		t.Errorf("gated: no rpak-patch-lost in %v", sp.Warnings)
 	}
 
 	for _, k := range []string{"system/org.example.Sys", "user/org.example.Sys"} {

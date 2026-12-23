@@ -72,7 +72,7 @@ func TestExport(t *testing.T) {
 	f.writePatches(t, `{"version": 1, "apps": {
   "`+ref("org.example.Plain")+`": {"force-runtime": {"target": "", "remote": "flathub", "method": "patch",
     "original_runtime": "org.freedesktop.Platform/x86_64/25.08", "runtime": "org.freedesktop.Platform/x86_64/26.08"}},
-  "`+ref("org.example.Spawned")+`": {"extra-data": {"remote": "flatpark", "upstream_commit": "abc",
+  "`+ref("org.example.Switched")+`": {"extra-data": {"remote": "flatpark", "upstream_commit": "abc",
     "sources": [{"name": "app.deb", "url": "https://example.com/app 2.deb", "sha256": "00", "size": 1}]}}
 }}`)
 	f.p.Rescan()
@@ -169,7 +169,7 @@ func TestExport(t *testing.T) {
 		"rpak install --user -y --noninteractive --or-update flathub " + ref("org.example.Sys"),
 		"rpak install --system -y --noninteractive --or-update test " + ref("org.example.Sys"),
 		"rpak install --user -y --noninteractive --or-update --force-runtime flathub " + ref("org.example.Plain"),
-		"rpak install --user -y --noninteractive --or-update --extra-data=app.deb=https://example.com/app 2.deb flatpark " + ref("org.example.Spawned"),
+		"rpak install --user -y --noninteractive --or-update --extra-data=app.deb=https://example.com/app 2.deb flatpark " + ref("org.example.Switched"),
 	}
 	if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s\nscript:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), r.Script)

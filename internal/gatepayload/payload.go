@@ -1,9 +1,9 @@
-// Package spawnpayload is the flatpark-spawn payload Parkland carries: the
+// Package gatepayload is the gate payload Parkland carries: the
 // release tarball of the version pin.mk names, fetched by `make payload`
-// into data/ and embedded. Parkland installs it below flatpark-spawn's
+// into data/ and embedded. Parkland installs it below gate's
 // ROOT (deploy.Install) when an app is switched on. A build without the
 // tarball (go build without make payload, the tests) carries none.
-package spawnpayload
+package gatepayload
 
 import (
 	"archive/tar"
@@ -24,10 +24,10 @@ import (
 var data embed.FS
 
 // File is the tarball's name in data/.
-const File = "flatpark-spawn.tar.gz"
+const File = "gate.tar.gz"
 
 // ErrNone: this build carries no payload.
-var ErrNone = errors.New("this build of Parkland carries no flatpark-spawn payload")
+var ErrNone = errors.New("this build of Parkland carries no gate payload")
 
 // Embedded is the carried payload as a file tree (bin/, lib/, share/,
 // VERSION), or ErrNone.
@@ -94,9 +94,9 @@ func Version(p fs.FS) string {
 func Fake(version string) fs.FS {
 	now := time.Unix(0, 0)
 	return fstest.MapFS{
-		"VERSION":                  {Data: []byte(version + "\n"), Mode: 0o644, ModTime: now},
-		"bin/flatpark-spawn":       {Data: []byte("#!/bin/sh\n# " + version + "\n"), Mode: 0o755, ModTime: now},
-		"lib/libflatpark-spawn.so": {Data: []byte("not a library " + version), Mode: 0o755, ModTime: now},
+		"VERSION":        {Data: []byte(version + "\n"), Mode: 0o644, ModTime: now},
+		"bin/gate":       {Data: []byte("#!/bin/sh\n# " + version + "\n"), Mode: 0o755, ModTime: now},
+		"lib/libgate.so": {Data: []byte("not a library " + version), Mode: 0o755, ModTime: now},
 		"share/fish/vendor_functions.d/fish_command_not_found.fish": {Data: []byte("# fish\n"), Mode: 0o644, ModTime: now},
 	}
 }

@@ -31,16 +31,16 @@ Uninstalling and deleting data run `flatpak` on your system, so they need
 
 - **Suggested permissions**: optional permissions of FlatPark apps as
   switches, each with what it is for.
-- **flatpark-spawn**: a switch on every app that lets it run the host's
+- **gate**: a switch on every app that lets it run the host's
   toolchain (compilers, `git`, language servers, SDKs) directly from inside
   the sandbox, as if they were installed in it. Parkland deploys
-  [flatpark-spawn](https://github.com/flatpark/flatpark-spawn) and turns it
+  [gate](https://github.com/flatpark/gate) and turns it
   on or off with the app's override; nothing in the package is needed.
 
   An app with it on can run any command on your system as you. It is
   experimental: if an app misbehaves, switch it off to compare, and report
   problems to
-  [flatpark-spawn](https://github.com/flatpark/flatpark-spawn/issues) rather
+  [gate](https://github.com/flatpark/gate/issues) rather
   than to the app's upstream.
 
 ## Install

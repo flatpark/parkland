@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flatpark/flatpark-spawn/spawnconf"
+	"github.com/flatpark/gate/gateconf"
 
 	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/gatepayload"
 	"github.com/flatpark/parkland/internal/installs"
 	"github.com/flatpark/parkland/internal/perms"
 	"github.com/flatpark/parkland/internal/portal"
-	"github.com/flatpark/parkland/internal/spawnpayload"
 )
 
 const plainMeta = `[Application]
@@ -37,8 +37,8 @@ org.kde.StatusNotifierWatcher=talk
 PLAIN=1
 `
 
-const spawnMeta = `[Application]
-name=org.example.Spawned
+const gateMeta = `[Application]
+name=org.example.Switched
 runtime=org.freedesktop.Platform/x86_64/26.08
 
 [Context]
@@ -49,15 +49,15 @@ filesystems=home;
 org.freedesktop.Flatpak=talk
 `
 
-// spawnMetainfo carries the packager's flatpark-spawn suggestion.
-const spawnMetainfo = `<component type="desktop-application"><id>org.example.Spawned</id><name>Spawned</name>
+// gateMetainfo carries the packager's gate suggestion.
+const gateMetainfo = `<component type="desktop-application"><id>org.example.Switched</id><name>Switched</name>
 <summary>An editor that runs tools on the host</summary>
 <custom>
-  <value key="flatpark::spawn::level">listed</value>
-  <value key="flatpark::spawn::forward">git gh node</value>
-  <value key="flatpark::spawn::shims">nvim</value>
-  <value key="flatpark::spawn::note">Extensions run git through the host so credential helpers work.</value>
-  <value key="flatpark::spawn::note::zh_CN">扩展经宿主运行 git, 凭据助手才能用。</value>
+  <value key="flatpark::gate::level">listed</value>
+  <value key="flatpark::gate::forward">git gh node</value>
+  <value key="flatpark::gate::shims">nvim</value>
+  <value key="flatpark::gate::note">Extensions run git through the host so credential helpers work.</value>
+  <value key="flatpark::gate::note::zh_CN">扩展经宿主运行 git, 凭据助手才能用。</value>
 </custom></component>`
 
 const sysMeta = `[Application]
@@ -95,7 +95,7 @@ const testPayload = "0.4.0"
 type fixture struct {
 	fp    *flatpaktest.Env
 	p     *Parkland
-	spawn spawnconf.Paths
+	gate  gateconf.Paths
 	store *mapStore
 }
 
@@ -105,23 +105,23 @@ func newFixture(t *testing.T) *fixture {
 	fp := flatpaktest.New(t)
 	fp.Install(t, flatpaktest.App{ID: "org.example.Plain", Metadata: plainMeta,
 		Desktop: "[Desktop Entry]\nType=Application\nName=Plain App\nName[zh_CN]=普通应用\nIcon=org.example.Plain\n"}, false)
-	fp.Install(t, flatpaktest.App{ID: "org.example.Spawned", Metadata: spawnMeta,
-		Files: map[string]string{"files/share/metainfo/org.example.Spawned.metainfo.xml": spawnMetainfo}}, false)
+	fp.Install(t, flatpaktest.App{ID: "org.example.Switched", Metadata: gateMeta,
+		Files: map[string]string{"files/share/metainfo/org.example.Switched.metainfo.xml": gateMetainfo}}, false)
 	fp.Install(t, flatpaktest.App{ID: "org.example.Sys", Metadata: sysMeta}, true)
 	env := map[string]string{}
 	for _, kv := range fp.Environ() {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
 	}
-	// flatpark-spawn's ROOT of the test, never the user's.
-	spawn := spawnconf.PathsIn(filepath.Join(fp.Root, "spawn-root"))
+	// gate's ROOT of the test, never the user's.
+	gate := gateconf.PathsIn(filepath.Join(fp.Root, "flatpark-gate"))
 	store := &mapStore{m: map[string]map[string][]string{}}
 	p := New(Options{
 		Env:            installs.Env{Getenv: func(k string) string { return env[k] }, Home: fp.Home},
-		FlatpakVersion: "1.18.6", Portals: store, SpawnRoot: spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload),
+		FlatpakVersion: "1.18.6", Portals: store, GateRoot: gate.Root, GatePayload: gatepayload.Fake(testPayload),
 		Languages: []string{"zh_CN", "zh", "C"},
 	})
-	return &fixture{fp: fp, p: p, spawn: spawn, store: store}
+	return &fixture{fp: fp, p: p, gate: gate, store: store}
 }
 
 // check compares a page's effective permissions with flatpak's.
@@ -164,7 +164,7 @@ func TestList(t *testing.T) {
 	for _, r := range rows {
 		keys = append(keys, r.Key)
 	}
-	want := []string{"user/org.example.Plain", "user/org.example.Spawned", "system/org.example.Sys", "user/org.example.Sys"}
+	want := []string{"user/org.example.Plain", "user/org.example.Switched", "system/org.example.Sys", "user/org.example.Sys"}
 	slices.Sort(keys)
 	slices.Sort(want)
 	if !reflect.DeepEqual(keys, want) {
@@ -176,13 +176,13 @@ func TestList(t *testing.T) {
 			if r.Name != "普通应用" {
 				t.Errorf("name %q", r.Name)
 			}
-			if r.Spawn || r.HasOverride {
+			if r.Gate || r.HasOverride {
 				t.Errorf("plain: %+v", r)
 			}
-		case "user/org.example.Spawned":
+		case "user/org.example.Switched":
 			// Switched off until the user switches it on.
-			if r.Spawn || r.SpawnLevel != "" || r.SpawnActive {
-				t.Errorf("spawned: %+v", r)
+			if r.Gate || r.GateLevel != "" || r.GateActive {
+				t.Errorf("gated: %+v", r)
 			}
 		}
 		if r.Origin == "" {
@@ -495,7 +495,7 @@ func TestSandboxUserDirs(t *testing.T) {
 	hostCfg := filepath.Join(f.fp.Root, "hostcfg")
 	env := map[string]string{"XDG_CONFIG_HOME": appCfg, "HOST_XDG_CONFIG_HOME": hostCfg}
 	p := New(Options{Env: installs.Env{Getenv: func(k string) string { return env[k] }, Home: f.fp.Home, InSandbox: true},
-		FlatpakVersion: "1.18.6", Portals: f.store, SpawnRoot: f.spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload)})
+		FlatpakVersion: "1.18.6", Portals: f.store, GateRoot: f.gate.Root, GatePayload: gatepayload.Fake(testPayload)})
 	h := p.host()
 	if !h.UserDirsPartial {
 		t.Fatalf("app copy not partial: %+v", h)
@@ -633,7 +633,7 @@ func TestPortalPanel(t *testing.T) {
 	if err != nil || panel.Rows[5].State.Value != portal.Yes {
 		t.Errorf("location: %+v %v", panel, err)
 	}
-	p := New(Options{Env: f.p.env, FlatpakVersion: "1.18.6", SpawnRoot: f.spawn.Root, SpawnPayload: spawnpayload.Fake(testPayload), PortalError: errors.New("down")})
+	p := New(Options{Env: f.p.env, FlatpakVersion: "1.18.6", GateRoot: f.gate.Root, GatePayload: gatepayload.Fake(testPayload), PortalError: errors.New("down")})
 	d, _ = p.Detail("user/org.example.Plain")
 	if d.Portals.Error != "down" {
 		t.Errorf("portal error: %+v", d.Portals)
@@ -674,7 +674,7 @@ func TestDump(t *testing.T) {
 }
 
 // writeDumps writes --dump output of the fixture to $FPM_DUMP_DIR, for
-// scripts/smoke-page.mjs (pages the host may not have, such as a spawn
+// scripts/smoke-page.mjs (pages the host may not have, such as a gate
 // panel).
 func writeDumps(t *testing.T, p *Parkland, keys ...string) {
 	dir := os.Getenv("FPM_DUMP_DIR")

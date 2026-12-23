@@ -2,12 +2,12 @@
 // returns it in the current language. {0}, {1}… are filled from the
 // arguments, so a sentence stays one key. Backend data from apps (metainfo
 // names, descriptions, packager suggestions) is a map keyed by UI language
-// code, picked with L(); spawnconf's route reasons are English and
+// code, picked with L(); gateconf's route reasons are English and
 // reason() gives them in the current language.
 //
 // One language is one file under locales/: a default export
 // { "English": "translation", … }, an `export const reasons` for
-// spawnconf's route reasons, and an `export const meta = { name: "…" }`
+// gateconf's route reasons, and an `export const meta = { name: "…" }`
 // (the language's own name; optionally listSeparator, sentenceSpace).
 // To add a language, copy locales/zh.js to locales/<code>.js and translate
 // it: nothing else needs changing (Go reads the list from these files; see
@@ -80,7 +80,7 @@ export function t(s, ...args) {
   return fill(out, args);
 }
 
-// reason is a spawnconf.Reason in the page's language.
+// reason is a gateconf.Reason in the page's language.
 export function reason(r) {
   if (!reasonsTable) return r;
   if (Object.hasOwn(reasonsTable, r)) return reasonsTable[r];

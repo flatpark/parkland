@@ -187,8 +187,8 @@ func TestAppDisk(t *testing.T) {
 	}
 
 	// An app that never ran has no data directory.
-	if d, _ := f.p.AppDisk("user/org.example.Spawned", true); d.DataExists {
-		t.Error("Spawned has no data")
+	if d, _ := f.p.AppDisk("user/org.example.Switched", true); d.DataExists {
+		t.Error("Switched has no data")
 	}
 
 	dump, err := f.p.MakeDumpWith(key, DumpOptions{Disk: true})
@@ -237,7 +237,7 @@ func TestGlobalDisk(t *testing.T) {
 	for _, r := range g.Runtimes {
 		rts[r.Ref] = r
 	}
-	if p := rts["org.freedesktop.Platform/x86_64/26.08"]; p.Unused || strings.Join(p.UsedBy, " ") != "org.example.Plain org.example.Spawned org.example.Sys" ||
+	if p := rts["org.freedesktop.Platform/x86_64/26.08"]; p.Unused || strings.Join(p.UsedBy, " ") != "org.example.Plain org.example.Switched org.example.Sys" ||
 		p.State != "done" || p.Size.Bytes < 20000 {
 		t.Errorf("platform %+v", p)
 	}
@@ -322,7 +322,7 @@ func TestGlobalDiskSkipsOwnMounts(t *testing.T) {
 	put(t, self, map[string]string{
 		"config/parkland.ini":       strings.Repeat("o", 100),
 		"data/flatpak/repo/objects": strings.Repeat("F", 90000), // the user installation, mounted
-		"config/flatpark spawn/a":   strings.Repeat("S", 5000),  // xdg-config/…, mounted
+		"config/flatpark gate/a":    strings.Repeat("S", 5000),  // xdg-config/…, mounted
 	})
 	mi := filepath.Join(f.fp.Root, "mountinfo")
 	if err := os.WriteFile(mi, []byte(
@@ -330,7 +330,7 @@ func TestGlobalDiskSkipsOwnMounts(t *testing.T) {
 			"2 1 0:1 /@home"+va+" "+va+" ro - btrfs /dev/x rw\n"+
 			"3 2 0:1 /@home"+self+" "+self+" rw - btrfs /dev/x rw\n"+
 			"4 3 0:1 /@home/u/.local/share/flatpak "+self+"/data/flatpak rw - btrfs /dev/x rw\n"+
-			"5 3 0:1 /@home/u/.config/flatpark\\040spawn "+self+"/config/flatpark\\040spawn rw - btrfs /dev/x rw\n"), 0o644); err != nil {
+			"5 3 0:1 /@home/u/.config/flatpark\\040gate "+self+"/config/flatpark\\040gate rw - btrfs /dev/x rw\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	old := mountinfo

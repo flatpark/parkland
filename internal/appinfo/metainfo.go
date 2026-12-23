@@ -1,6 +1,6 @@
 // Package appinfo reads what an installed app says about itself — its
 // AppStream metainfo: name, description, developer, links, releases, and
-// FlatPark's flatpark:: keys (suggested permissions, flatpark-spawn
+// FlatPark's flatpark:: keys (suggested permissions, gate
 // suggestions) — and what the remote's AppStream catalogue knows of newer
 // releases.
 //
@@ -72,8 +72,8 @@ type Info struct {
 	Releases       []Release `json:"releases,omitempty"`
 	// Options are the flatpark::option::<slug> suggestions, in file order.
 	Options []Option `json:"options,omitempty"`
-	// Spawn is the flatpark::spawn::* suggestion (nil: none).
-	Spawn *SpawnHint `json:"spawn,omitempty"`
+	// Gate is the flatpark::gate::* suggestion (nil: none).
+	Gate *GateHint `json:"gate,omitempty"`
 }
 
 // Version is the newest release's version ("" none).
@@ -346,7 +346,7 @@ func fromComponent(c *node) *Info {
 			}
 		}
 	}
-	info.Options, info.Spawn = flatparkKeys(values)
+	info.Options, info.Gate = flatparkKeys(values)
 	return info
 }
 
