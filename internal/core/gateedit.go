@@ -45,6 +45,8 @@ import (
 //	level         default: (picking it for apps switched on)
 //	add, remove, place
 //	              Name in the global List (local, shims)
+//	              or a directory in include_path or exclude_path
+//	use-login     On: use_login_shell_path
 //	off-all       switch every app off
 //	gc            remove what nothing uses below ROOT (gateTidy)
 //	delete-unused Name: the app id of what gate keeps for an app
@@ -62,6 +64,7 @@ type GateEdit struct {
 	Level    string `json:"level,omitempty"`
 	List     string `json:"list,omitempty"`
 	Name     string `json:"name,omitempty"`
+	On       bool   `json:"on,omitempty"`
 	Stamp    string `json:"stamp"`
 	Revision string `json:"revision"`
 }
@@ -131,6 +134,11 @@ func gateOps(app string, e GateEdit) ([]gateconf.Op, error) {
 		return []gateconf.Op{gateconf.Remove(app, e.List, e.Name)}, nil
 	case "place":
 		return placeOps(app, e.List, e.Name)
+	case "use-login":
+		if app != "" {
+			return nil, errors.New("use_login_shell_path is global")
+		}
+		return []gateconf.Op{gateconf.UseLogin(e.On)}, nil
 	case "follow-global":
 		if app == "" {
 			return nil, errors.New("the global settings have no app to delete")
@@ -149,8 +157,21 @@ func gateOps(app string, e GateEdit) ([]gateconf.Op, error) {
 
 // placeOps puts name in list and takes it out of the others ("": out of
 // all). The add comes first, so that apps.<id> is never empty in between.
+// On the global page a path is a directory of the search path: it is in
+// include_path or exclude_path.
 func placeOps(app, list, name string) ([]gateconf.Op, error) {
 	var ops []gateconf.Op
+	if dir := list == gateconf.KeyInclude || list == gateconf.KeyExclude; app == "" && (dir || list == "" && strings.Contains(name, "/")) {
+		if dir {
+			ops = append(ops, gateconf.Add("", list, name))
+		}
+		for _, l := range []string{gateconf.KeyInclude, gateconf.KeyExclude} {
+			if l != list {
+				ops = append(ops, gateconf.Remove("", l, name))
+			}
+		}
+		return ops, nil
+	}
 	switch list {
 	case "":
 	case gateconf.KeyForward, gateconf.KeyLocal, gateconf.KeyShims:
@@ -353,7 +374,9 @@ func (p *Parkland) setGateApp(a *installs.App, e GateEdit) (*GateEffect, error) 
 		}
 		eff := &GateEffect{SwitchedOn: true, Restart: true, Level: string(level)}
 		var lops []gateconf.Op
-		if gateconf.Resolve(s.cfg, a.ID).Level != level {
+		// The app's own, also when default: says the same: what was picked
+		// here does not move with it.
+		if s.cfg.Apps[a.ID].Level != level {
 			lops = append(lops, gateconf.SetLevel(a.ID, level))
 			// Checked before anything is written.
 			if _, err := p.editConfig(a.ID, e, true, lops...); err != nil {

@@ -5,6 +5,6 @@
 # the window is built; GATE_PAYLOAD=<tarball> uses a local one instead
 # (development: ../gate/.build/dist/...). Keep the version the
 # same as go.mod's github.com/flatpark/gate.
-GATE_VERSION := 0.1.0
-GATE_SHA256_x86_64 := 229c2bc0a08463a7a688e0f8ea1a635dc013a19f929d79b5f024081cdb135101
-GATE_SHA256_aarch64 := 884c8159f075d8155ca4da90535cdd35a62fda9b292216c8c90dd35b318a59f3
+GATE_VERSION := 0.1.1
+GATE_SHA256_x86_64 := fa7366a9c60e9bcf520b95425ee13b9ba3bc55ce26afe36e539a7fc9cb080efc
+GATE_SHA256_aarch64 := 3183f84db76560ef1238fe6826712cd23de328a8df5d88854e3d496e795712cb

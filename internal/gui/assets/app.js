@@ -786,7 +786,7 @@ const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 const modTitle = (a) => a.has_override ? t("Has a user override") : t("Only turned-off entries");
 const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
 // gateTitle: the mark itself only says gate; a level's name means nothing there.
-const gateTitle = (a) => (a.gate_active ? t("Runs commands on the host through gate: {0}", levelName(a.gate_level)) : t("gate blocked"));
+const gateTitle = (a) => (a.gate_active ? t("gate is on: {0}", levelName(a.gate_level)) : t("gate blocked"));
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("Running"))}"></span>`);
@@ -1597,8 +1597,8 @@ function gateCommands(p, edit) {
       ${place("", "×", `class="gx" title="${esc(t("Remove {0}", n.name))}" aria-label="${esc(t("Remove {0}", n.name))}"`)}`;
     return `<div class="gcmd${n.removed ? " rm" : ""}"><code>${esc(n.name)}</code><span class="note">${notes.join(" · ")}</span>${ctl}</div>`;
   }).join("");
-  return `<div class="pad"><div class="ghead"><b>${esc(t("Single commands"))}</b></div>
-    <div class="note">${esc(t("The others follow the level. A shim runs on the host too, also for processes gate cannot follow, such as VS Code extensions."))}</div>
+  return `<div class="pad"><div class="ghead"><b>${esc(t("Command rules"))}</b></div>
+    <div class="note">${esc(t("Set where single commands run. Shims also work in processes gate cannot follow, such as VS Code extensions."))}</div>
     ${rows ? `<div class="gcmds">${rows}</div>` : ""}
     ${edit ? `<form class="add" data-gateadd><input placeholder="${esc(t("Command name"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
 }
@@ -1628,10 +1628,10 @@ function gateProblems(p) {
 
 // LEVEL_NAMES say what a level sends to the host; its id is config.yaml's.
 const LEVEL_NAMES = {
-  explicit: () => t("On request only"),
-  listed: () => t("Listed commands"),
-  fallback: () => t("Commands the sandbox lacks"),
-  full: () => t("All host commands"),
+  explicit: () => t("Explicit calls"),
+  listed: () => t("Chosen commands"),
+  fallback: () => t("Missing commands"),
+  full: () => t("Host first"),
 };
 const levelName = (id) => (LEVEL_NAMES[id] ? LEVEL_NAMES[id]() : id || "");
 
@@ -1656,13 +1656,13 @@ function gateSuggestion(p) {
     ${note ? `<div class="note">${esc(note)}</div>` : ""}${(s.problems || []).map((x) => `<div class="note warn">${esc(x)}</div>`).join("")}</div>`;
 }
 
-const GATE_RISK = () => t("Any code in the app (plugins included) can then run any command on the host as you, whatever the level.");
+const GATE_RISK = () => t("Grants talk to org.freedesktop.Flatpak: processes in the sandbox can run commands on the host through flatpak-spawn.");
 
 // GATE_EXPERIMENTAL says gate is experimental, by the switch
 // and in the question before switching on: switch it off to compare, and
 // report to gate rather than to the app's upstream.
 const GATE_ISSUES = "https://github.com/flatpark/gate/issues";
-const GATE_EXPERIMENTAL = () => `${esc(t("Experimental: if the app misbehaves, try it with gate off first, and report problems to gate, not to the app."))}
+const GATE_EXPERIMENTAL = () => `${esc(t("Experimental: if the app misbehaves, report it to gate first; we will rule gate out before anything else."))}
   <a data-url="${GATE_ISSUES}" title="${GATE_ISSUES}">${esc(t("Report a gate problem"))}</a>`;
 
 // gateSwitch is the switch row of an app's card.
@@ -1706,9 +1706,7 @@ function gateCard(p, a) {
   }
   h += gateBanners(p, edit) + gateProblems(p) + gateSuggestion(p) + `</div>`;
 
-  h += `<div class="pad"><div class="ghead"><b>${esc(t("What runs on the host"))}</b>${p.own
-    ? `<button class="btn small" data-gateop="follow-global" title="${esc(t("Deletes the app's level and lists from config.yaml; the switch stays as it is."))}" ${edit ? "" : "disabled"}>${esc(t("Use the global settings"))}</button>`
-    : `<span class="note">${esc(t("Follows the global settings"))}</span>`}</div>
+  h += `<div class="pad"><div class="ghead"><b>${esc(t("Forwarding level"))}</b></div>
     ${levelCards(p, p.level, edit)}</div>`;
 
   h += gateCommands(p, edit);
@@ -1775,18 +1773,30 @@ function gateGlobalCard(p) {
     <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>`).join(" ") || none}
       <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
     <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
-    ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Removes the switch's entries from every app's override; settings for single commands are kept."))}</span></div>` : ""}</div>`;
+    ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Command rules are kept."))}</span></div>` : ""}</div>`;
   h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${gateProblems(p)}</div>`;
-  h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>${esc(t("What runs on the host"))}</b> <code>default</code> · ${esc(t("For apps switched on without a level of their own"))}</div>
-    ${p.default === "off" ? `<div class="note warn" style="margin-bottom:8px">${esc(t("config.yaml says default: off — switching on an app without a level of its own writes the packager's level or fallback for it. Pick a level to change default."))}</div>` : ""}
-    ${levelCards(p, p.default, edit)}</div>
+  h += `
     ${gateCommands(p, edit)}
-    <div class="pad"><div class="kv">
-    <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
-    <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span></div>
-    <div class="note">${esc(t("The search paths are edited in config.yaml by hand; reopening Parkland syncs the apps switched on."))}</div></div>`;
+    ${gateSearch(p, edit)}`;
   return card("ggate", esc(t("Gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
+}
+
+// DIRS: what a directory of the search path is there for.
+const DIRS = { include_path: () => t("Look here"), exclude_path: () => t("Skip") };
+
+// gateSearch is where the host side looks for a command: the login shell's
+// PATH, then the directories to look in, never in those to skip.
+function gateSearch(p, edit) {
+  const dis = edit ? "" : "disabled";
+  const dirs = new Map();
+  for (const list of ["exclude_path", "include_path"]) for (const d of p[list] || []) if (!dirs.has(d)) dirs.set(d, list); // skipping wins
+  const rows = [...dirs].sort((a, b) => (a[1] === b[1] ? 0 : a[1] === "include_path" ? -1 : 1)).map(([d, list]) => `<div class="gcmd"><code>${esc(d)}</code><span class="note"></span>
+      <select data-gateplace="${esc(d)}" aria-label="${esc(d)}" ${dis}>${Object.keys(DIRS).map((l) => `<option value="${l}" ${l === list ? "selected" : ""}>${esc(DIRS[l]())}</option>`).join("")}</select>
+      <button data-gateop="place" data-list="" data-name="${esc(d)}" class="gx" title="${esc(t("Remove {0}", d))}" aria-label="${esc(t("Remove {0}", d))}" ${dis}>×</button></div>`).join("");
+  return `<div class="pad"><div class="ghead"><b>${esc(t("Search path"))}</b></div>
+    <div class="gcmds"><div class="gcmd"><span>${esc(t("The login shell's PATH"))}</span><span class="note">${esc(t("Looked in first"))}</span>
+      <label class="switch"><input type="checkbox" data-gatelogin aria-label="${esc(t("The login shell's PATH"))}" ${p.use_login_shell_path ? "checked" : ""} ${dis}><span></span></label></div>${rows}</div>
+    ${edit ? `<form class="add" data-gatedir><input placeholder="${esc(t("Directory, such as /opt/tools/bin or ~/bin"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
 }
 
 // gateKeptDesc words what gate keeps for an app (GateUnused).
@@ -1803,7 +1813,7 @@ function gateKeptDesc(u) {
 // installed or are switched off, to delete.
 function gateUnusedCard(p) {
   const un = p.unused || [];
-  let h = `<div class="pad note">${esc(t("Settings of apps that are uninstalled or have gate switched off. They do nothing now; without them, an app switched on again follows the global settings."))}</div>`;
+  let h = `<div class="pad note">${esc(t("Left by apps that are uninstalled or have gate off. No longer in effect."))}</div>`;
   if (!un.length) h += `<div class="pad note">${esc(t("No unused gate settings."))}</div>`;
   h += un.map((u) => `<div class="item"><div class="txt"><div class="label">${u.key ? `<a data-key="${esc(u.key)}" data-tabto="gate" title="${esc(u.id)}">${esc(u.name)}</a>` : `<code>${esc(u.id)}</code>`} <span class="badge">${esc(u.name ? t("switched off") : t("uninstalled"))}</span></div>
     <div class="desc">${gateKeptDesc(u).map((x) => esc(x)).join("<br>")}</div></div>
@@ -1827,13 +1837,13 @@ function effectLines(eff, name) {
   else if (eff.switched_off && eff.global) out.push({ text: t("gate is off for {0} apps; takes effect when they restart.", eff.apps || 0) });
   else if (eff.switched_off) {
     out.push({ text: t("gate is off for {0}; takes effect on restart.", name) });
-    if (eff.kept) out.push({ text: t("Its settings for single commands are kept.") });
+    if (eff.kept) out.push({ text: t("Its command rules are kept.") });
   }
   else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
   else if (eff.removed) out.push({ text: eff.removed.length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
   else if (eff.rewrote && !eff.changed) out.push({ text: t("The override's entries were updated (payload {0}); takes effect when {1} restarts.", eff.version || "", name || t("these apps")) });
   else if (eff.changed) {
-    const who = eff.global ? t("apps that follow the global settings") : name;
+    const who = eff.global ? t("the apps switched on") : name;
     if (eff.restart) out.push({ text: t("Saved; restart {0} for it to take effect.", who) });
     else if (eff.narrower) out.push({ text: t("Saved; takes effect within about 30 seconds, or at once when {0} restarts.", who) });
     else if (eff.wider) out.push({ text: t("Saved; takes effect on {0}'s next request.", who) });
@@ -2848,7 +2858,7 @@ function askGate(name, pv, p) {
       <p class="note warn">${GATE_EXPERIMENTAL()}</p>
       <p>${esc(GATE_RISK())}</p>
       <p>${esc(writes())}</p>
-      <label class="check">${esc(t("What runs on the host"))} <select data-dlglevel>${opts}</select></label>
+      <label class="check">${esc(t("Forwarding level"))} <select data-dlglevel>${opts}</select></label>
       <p class="note" data-dlgexp>${esc(exposes(pv.level))}</p>
       <p class="note warn" data-dlgfull ${pv.level === "full" ? "" : "hidden"}>${esc(full())}</p>
       ${s.note ? `<p class="note">${esc(t("Packager's suggestion"))}: ${esc(L(s.note))}</p>` : ""}
@@ -2877,7 +2887,7 @@ const GATE_ERR = {
 };
 
 // gateConfirm asks before a change that exposes more than the switch
-// already did: full's host files, default full, switching every app off.
+// already did: full's host files, switching every app off.
 async function gateConfirm(e, key, name) {
   if (detail.app && e.op === "level" && e.level === "full") {
     let pv;
@@ -2886,19 +2896,16 @@ async function gateConfirm(e, key, name) {
     return ask(t("Change {0} to \"{1}\"?", name, levelName("full")), `<p>${esc(t("The app uses the host's commands first and gets {0}: it can read and write all your files there.", pv.fs.map((x) => "--filesystem=" + x).join(listSeparator())))}</p>
       <p class="note">${esc(t("Choosing another level takes this access away again. Takes effect when {0} restarts.", name))}</p>`, t("Change"));
   }
-  if (!detail.app && e.op === "level" && e.level === "full") {
-    return ask(t("Change the default to \"{0}\"?", levelName("full")), `<p>${esc(t("Every app switched on without a level of its own gets it, with access to your home directory and /tmp."))}</p>`, t("Change"));
-  }
   if (e.op === "delete-unused") {
     const rows = (detail.gate.unused || []).filter((u) => e.name === "*" || u.id === e.name);
     if (!rows.length) return false;
     const body = rows.map((u) => `<div><code>${esc(u.id)}</code></div><ul>${gateKeptDesc(u).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") +
-      `<p class="note">${esc(t("Switched on again, these apps follow the global settings."))}</p>`;
+      `<p class="note">${esc(t("Switched on again, these apps start without these settings."))}</p>`;
     return ask(rows.length === 1 ? t("Delete the gate settings of {0}?", rows[0].id) : t("Delete the gate settings of {0} apps?", rows.length), body, t("Delete"));
   }
   if (e.op === "off-all") {
     const n = (detail.gate.enabled || []).length;
-    return ask(t("Switch gate off for all {0} apps?", n), `<p>${esc(t("Removes the switch's entries from these apps' overrides and their directories below ROOT; settings for single commands are kept for when they are switched on again. Takes effect when they restart."))}</p>`, t("Switch all off"));
+    return ask(t("Switch gate off for all {0} apps?", n), `<p>${esc(t("Command rules are kept. Takes effect when the apps restart."))}</p>`, t("Switch all off"));
   }
   return true;
 }
@@ -3289,6 +3296,7 @@ document.addEventListener("change", (ev) => {
   // The gate switch: back as it was until the change is made
   // (switching on asks first).
   if (el.dataset.gatesw !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: on ? "on" : "off" }); }
+  if (el.dataset.gatelogin !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: "use-login", on }); }
   if (el.dataset.gateplace) return gateSet({ op: "place", list: el.value, name: el.dataset.gateplace });
   if (el.dataset.expopt) { expOpts[el.dataset.expopt] = el.checked; return loadExport(); }
   if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
@@ -3310,6 +3318,10 @@ document.addEventListener("submit", (ev) => {
   const input = f.querySelector("input");
   const v = input.value;
   if (!v.trim()) return;
+  if (f.dataset.gatedir !== undefined && detail && detail.gate) {
+    if (!/^(\/|~\/)/.test(v.trim())) return toast(t("Enter a path that starts with / or ~/"), true);
+    return gateSet({ op: "place", list: "include_path", name: v.trim() });
+  }
   if (f.dataset.gateadd !== undefined && detail && detail.gate) return addCommand(v.trim());
   if (f.dataset.add && detail && detail.global) {
     // The global page writes its layer as is: an entry to allow, or a

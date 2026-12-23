@@ -116,10 +116,9 @@ func TestGateSwitchRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.deploy().AppDir(plainID), "policy")); err != nil {
 		t.Errorf("no policy: %v", err)
 	}
-	// Switching on at an effective level of fallback writes nothing to
-	// config.yaml.
-	if _, err := os.Stat(f.gate.Config); err == nil {
-		t.Errorf("config.yaml written: %s", f.read(t, f.gate.Config))
+	// Switching on writes the level as the app's own, the default one too.
+	if !d.Gate.Own || !strings.Contains(f.read(t, f.gate.Config), "level: fallback") {
+		t.Errorf("the level is not the app's own: %+v", d.Gate)
 	}
 
 	// full: the host's files come in, and go again.
@@ -562,6 +561,8 @@ func TestGateGlobalSync(t *testing.T) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
+	// default: is for apps whose level was taken out by hand.
+	f.gateSet(t, plainKey, GateEdit{Op: "clear-level"})
 	_, eff = f.gateSet(t, GlobalKey, GateEdit{Op: "level", Level: "full"})
 	if !eff.Rewrote || eff.Apps != 2 {
 		t.Errorf("default full: %+v", eff)
@@ -743,6 +744,37 @@ apps:
 		e.Stamp = g.Gate.Stamp
 		if _, _, err := f.p.SetGate(GlobalKey, e); err == nil {
 			t.Errorf("global %+v: no error", e)
+		}
+	}
+}
+
+// The search path on the global page: a directory is looked in or skipped.
+func TestGateSearchPath(t *testing.T) {
+	f := newFixture(t)
+	f.writeConfig(t, "# mine\nexclude_path: [/snap/bin]\n")
+	for _, c := range []struct {
+		e                GateEdit
+		include, exclude string
+	}{
+		{GateEdit{Op: "place", List: "include_path", Name: "/opt/a"}, "/opt/a", "/snap/bin"},
+		{GateEdit{Op: "place", List: "include_path", Name: "/snap/bin"}, "/opt/a /snap/bin", ""},
+		{GateEdit{Op: "place", List: "exclude_path", Name: "/opt/a"}, "/snap/bin", "/opt/a"},
+		{GateEdit{Op: "place", Name: "/snap/bin"}, "", "/opt/a"},
+		{GateEdit{Op: "use-login"}, "", "/opt/a"},
+	} {
+		g, _ := f.gateSet(t, GlobalKey, c.e)
+		if in, ex := strings.Join(g.Gate.IncludePath, " "), strings.Join(g.Gate.ExcludePath, " "); in != c.include || ex != c.exclude {
+			t.Errorf("%+v: include %q, exclude %q", c.e, in, ex)
+		}
+	}
+	g, _ := f.p.Detail(GlobalKey)
+	if g.Gate.UseLoginShellPath || !strings.Contains(f.read(t, f.gate.Config), "# mine") {
+		t.Errorf("use-login:\n%s", f.read(t, f.gate.Config))
+	}
+	for _, e := range []GateEdit{{Op: "place", List: "include_path", Name: "bin"}, {Op: "place", List: "nope", Name: "/opt"}} {
+		e.Stamp = g.Gate.Stamp
+		if _, _, err := f.p.SetGate(GlobalKey, e); err == nil {
+			t.Errorf("%+v: no error", e)
 		}
 	}
 }

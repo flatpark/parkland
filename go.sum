@@ -4,8 +4,8 @@ github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/flatpark/gate v0.1.0 h1:YKIeBOAlwSXOCsWEUh5RHC/v23nN23WJupqW+ZW7w4g=
-github.com/flatpark/gate v0.1.0/go.mod h1:qvKBgp1+ZxXthe4cL7zTmB2H/rvG6z+GQ99A0nMBCVk=
+github.com/flatpark/gate v0.1.1 h1:AshKkXe6uyZm4pSNU1MtTwgvbkNCpzxiKDCnoPSDAAU=
+github.com/flatpark/gate v0.1.1/go.mod h1:qvKBgp1+ZxXthe4cL7zTmB2H/rvG6z+GQ99A0nMBCVk=
 github.com/flatpark/rpak v0.5.1 h1:3FXE/cXZ/69k+Nf2TSl7MKFyA3DPxgzOxtgKIW/l0/0=
 github.com/flatpark/rpak v0.5.1/go.mod h1:gANrYf3rldCNu0wDmWaI+HDbGrne/Va0x4EXaeZ74zs=
 github.com/go-json-experiment/json v0.0.0-20251027170946-4849db3c2f7e h1:Lf/gRkoycfOBPa42vU2bbgPurFong6zXeFtPoxholzU=

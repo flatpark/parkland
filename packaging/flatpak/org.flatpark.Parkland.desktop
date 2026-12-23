@@ -9,5 +9,5 @@ Icon=org.flatpark.Parkland
 Terminal=false
 Categories=System;Security;
 Keywords=Flatpak;permissions;override;sandbox;Flatseal;
-Keywords[zh_CN]=Flatpak;权限;沙箱;override;
+Keywords[zh_CN]=Flatpak;权限;沙盒;沙箱;override;
 StartupNotify=true
