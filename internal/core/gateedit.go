@@ -32,6 +32,8 @@ import (
 //	clear-level   drop the app's own level (it inherits default:)
 //	add, remove   Name in List (forward, local, shims); removing a name the
 //	              app inherits writes -name, adding one back drops it
+//	place         Name in List and in no other list, in one change: a
+//	              command has one place. List "" takes it out of all
 //	follow-global delete apps.<id>: the app follows the global settings
 //	upgrade       move the app to the newest payload (the carried one)
 //	repair        deploy the payload again and point the app at it (its
@@ -40,7 +42,8 @@ import (
 // on the global page:
 //
 //	level         default: (picking it for apps switched on)
-//	add, remove   Name in the global List (local, shims)
+//	add, remove, place
+//	              Name in the global List (local, shims)
 //	off-all       switch every app off
 //	gc            remove what nothing uses below ROOT (gateTidy)
 //	delete-unused Name: the app id of what gate keeps for an app
@@ -123,6 +126,8 @@ func gateOps(app string, e GateEdit) ([]gateconf.Op, error) {
 			return []gateconf.Op{gateconf.Add(app, e.List, e.Name)}, nil
 		}
 		return []gateconf.Op{gateconf.Remove(app, e.List, e.Name)}, nil
+	case "place":
+		return placeOps(app, e.List, e.Name)
 	case "follow-global":
 		if app == "" {
 			return nil, errors.New("the global settings have no app to delete")
@@ -137,6 +142,27 @@ func gateOps(app string, e GateEdit) ([]gateconf.Op, error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown change %q", e.Op)
+}
+
+// placeOps puts name in list and takes it out of the others ("": out of
+// all). The add comes first, so that apps.<id> is never empty in between.
+func placeOps(app, list, name string) ([]gateconf.Op, error) {
+	var ops []gateconf.Op
+	switch list {
+	case "":
+	case gateconf.KeyForward, gateconf.KeyLocal, gateconf.KeyShims:
+		ops = append(ops, gateconf.Add(app, list, name))
+	default:
+		return nil, fmt.Errorf("unknown list %q", list)
+	}
+	for _, l := range []string{gateconf.KeyForward, gateconf.KeyLocal, gateconf.KeyShims} {
+		// forward is per app, and the only list that takes paths.
+		if l == list || (l == gateconf.KeyForward && app == "") || (l != gateconf.KeyForward && !gateconf.ValidName(name)) {
+			continue
+		}
+		ops = append(ops, gateconf.Remove(app, l, name))
+	}
+	return ops, nil
 }
 
 // GatePreview is what switching on, or a change of the level, would

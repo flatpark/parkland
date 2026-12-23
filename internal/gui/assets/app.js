@@ -65,7 +65,7 @@ const edited = new Set(); // pages changed in this session
 const restarted = new Set(); // apps restarted from their page (their running banner is gone until the next edit)
 // The gate panel's "where would a command go" form.
 let routeQ = { command: "", cwd: "", sandbox_has: "", host_has: "", level: "" }, routeRes = null;
-// gateOpen: the folded parts of the Gate tab that are open ("route", "status").
+// gateOpen: the folded parts of the Gate tab that are open ("route").
 let gateOpen = new Set();
 
 // ---------- helpers ----------
@@ -1564,22 +1564,54 @@ function effectiveCard(d) {
 
 // ---------- gate ----------
 
-const LOOKUP = { found: ["ok", "✓"], missing: ["no", "✗"], unknown: ["unk", "?"] };
+// PLACES: where a command always runs, by the list of config.yaml that
+// says so.
+const PLACES = { local: () => t("Sandbox"), forward: () => t("Host"), shims: () => t("Shim") };
 
-// tags is a list of the panel, each name with what the host found for it;
-// edit adds × (take it out: an inherited one is dropped with -name) and,
-// on a dropped one, + (put it back).
-function tags(list, kind, p, edit) {
-  if (!list || !list.length) return `<span class="note">${esc(t("(empty)"))}</span>`;
-  return `<div class="tags">${list.map((n) => {
-    const lk = n.lookup ? LOOKUP[n.lookup] : null;
-    const tip = n.removed ? t("Removed from the global list (-{0})", n.name) : n.inherited ? t("Inherited from the global list") :
-      n.lookup === "found" ? t("On the host: {0}", n.path) : n.lookup === "missing" ? t("Not found on the host") : n.lookup === "unknown" ? t("Not run yet: unknown whether the host has it") : "";
-    let btn = "";
-    if (edit && n.removed) btn = `<button data-gateop="add" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(t("Put {0} back", n.name))}" ${busy ? "disabled" : ""}>+</button>`;
-    else if (edit) btn = `<button data-gateop="remove" data-list="${kind}" data-name="${esc(n.name)}" title="${esc(n.inherited ? t("Drop it for this app (writes -{0})", n.name) : t("Remove {0}", n.name))}" ${busy ? "disabled" : ""}>×</button>`;
-    return `<span class="tag${n.inherited ? " inh" : ""}${n.removed ? " rm" : ""}" title="${esc(tip)}">${lk ? `<span class="${lk[0]}">${lk[1]}</span>` : ""}${esc(n.name)}${btn}</span>`;
-  }).join("")}</div>`;
+// gateNames is the lists of the panel as one: each name once, with the
+// list that decides (local wins; a shim goes to the host at every level,
+// forward not), then the global names the app dropped.
+function gateNames(p) {
+  const m = new Map();
+  for (const list of ["local", "shims", "forward"]) for (const n of p[list] || []) if (!n.removed && !m.has(n.name)) m.set(n.name, { ...n, list });
+  for (const list of ["local", "shims"]) for (const n of p[list] || []) if (n.removed && !m.has(n.name)) m.set(n.name, { ...n, list });
+  return [...m.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+// gateCommands is that list, a row for each command: its place to pick,
+// and × (a global one is dropped for the app) or, dropped, putting it back.
+function gateCommands(p, edit) {
+  const lists = p.app ? ["local", "forward", "shims"] : ["local", "shims"]; // forward is per app
+  const dis = edit ? "" : "disabled";
+  const rows = gateNames(p).map((n) => {
+    const place = (list, inner, attr) => `<button data-gateop="place" data-list="${list}" data-name="${esc(n.name)}" ${attr}>${inner}</button>`;
+    const notes = [];
+    if (n.removed) notes.push(esc(t("Not used for this app")));
+    else {
+      if (n.inherited) notes.push(esc(t("From the global settings")));
+      if (n.list === "forward" && p.forward_unused) notes.push(`<span class="note warn">${esc(t("Not used with \"{0}\"", levelName(p.level)))}</span>`);
+      if (n.lookup === "found" && n.path !== n.name) notes.push(`<code>${esc(n.path)}</code>`);
+      if (n.lookup === "missing") notes.push(`<span class="err">${esc(t("Not found on the host"))}</span>`);
+    }
+    const path = n.name.includes("/"); // only forward takes paths
+    const ctl = n.removed ? place(n.list, esc(t("Put back")), `class="btn small" ${dis}`)
+      : `<div class="seg" role="group">${lists.map((l) => place(l, esc(PLACES[l]()), `aria-pressed="${l === n.list}" ${edit && !(path && l !== "forward") ? "" : "disabled"}`)).join("")}</div>
+      ${place("", "×", `class="gx" title="${esc(t("Remove {0}", n.name))}" aria-label="${esc(t("Remove {0}", n.name))}" ${dis}`)}`;
+    return `<div class="gcmd${n.removed ? " rm" : ""}"><code>${esc(n.name)}</code><span class="note">${notes.join(" · ")}</span>${ctl}</div>`;
+  }).join("");
+  return `<div class="pad"><div class="ghead"><b>${esc(t("Single commands"))}</b></div>
+    <div class="note">${esc(t("The others follow the level. Shim: on the host too, also for processes gate cannot follow, such as VS Code extensions."))}</div>
+    ${rows ? `<div class="gcmds">${rows}</div>` : ""}
+    ${edit ? `<form class="add" data-gateadd><input placeholder="${esc(t("Command name"))}" spellcheck="false"><button class="btn small">${esc(t("Add"))}</button></form>` : ""}</div>`;
+}
+
+// addCommand adds a name where it goes to the host: Host, or Shim where
+// Host has no effect (the global page, level explicit).
+function addCommand(name) {
+  const p = detail.gate;
+  if (gateNames(p).some((n) => n.name === name && !n.removed)) return toast(t("{0} is in the list already", name), true);
+  const host = p.app && (!p.forward_unused || name.includes("/"));
+  return gateSet({ op: "place", list: host ? "forward" : "shims", name });
 }
 
 // gateProblems: the file cannot be used (the panel is then read-only),
@@ -1619,8 +1651,8 @@ function levelCards(p, current, edit) {
 function gateSuggestion(p) {
   const s = p.suggested;
   if (!s) return "";
-  const lists = [["forward", s.forward], ["local", s.local], ["shims", s.shims]].filter(([, v]) => v && v.length)
-    .map(([k, v]) => `<b>${k}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
+  const lists = [["local", s.local], ["forward", s.forward], ["shims", s.shims]].filter(([, v]) => v && v.length)
+    .map(([k, v]) => `<b>${esc(PLACES[k]())}</b> ${v.map((n) => `<code>${esc(n)}</code>`).join(" ")}`).join(" · ");
   const note = L(s.note);
   return `<div class="suggest"><div><span class="badge sug">${esc(t("Packager's suggestion"))}</span>${s.level ? ` ${esc(t("Level"))} <b>${esc(levelName(s.level))}</b>` : ""}${lists ? " · " + lists : ""}</div>
     ${note ? `<div class="note">${esc(note)}</div>` : ""}${(s.problems || []).map((x) => `<div class="note warn">${esc(x)}</div>`).join("")}</div>`;
@@ -1642,7 +1674,7 @@ function gateSwitch(p) {
     : p.on ? t("On")
     : p.newest ? t("Off") : t("Off; this Parkland carries no gate and none is deployed on this machine, so it cannot be switched on.");
   return `<div class="gatesw"><label class="switch"><input type="checkbox" data-gatesw ${p.on ? "checked" : ""} ${can ? "" : "disabled"}><span></span></label>
-    <div class="grow"><b>${esc(state)}</b><div class="note">${esc(GATE_RISK())}</div>
+    <div class="grow"><b>${esc(state)}</b>${p.on ? gateStatus(p) : ""}<div class="note">${esc(GATE_RISK())}</div>
     ${p.self ? "" : `<div class="note warn">${GATE_EXPERIMENTAL()}</div>`}</div></div>`;
 }
 
@@ -1681,8 +1713,7 @@ function gateCard(p, a) {
     : `<span class="note">${esc(t("Follows the global settings"))}</span>`}</div>
     ${levelCards(p, p.level, edit)}</div>`;
 
-  h += `<div class="pad">${gateList(p, "forward", edit)}${gateList(p, "local", edit)}${gateList(p, "shims", edit)}
-    ${[p.forward, p.local, p.shims].some((l) => (l || []).some((n) => n.lookup || n.inherited)) ? `<div class="legend">${esc(t("✓ found on host · ✗ not found · ? not run yet · dashed: inherited from the global list"))}</div>` : ""}</div>`;
+  h += gateCommands(p, edit);
 
   const sel = (name, opts) => `<select name="${name}">${opts.map(([v, l]) => `<option value="${v}" ${routeQ[name] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   let route = `<form class="route" data-route><input class="cmdline" name="command" placeholder="git status" value="${esc(routeQ.command)}" spellcheck="false"><button class="btn small">${esc(t("Preview"))}</button>
@@ -1697,13 +1728,6 @@ function gateCard(p, a) {
   }
   h += gateFold("route", t("Where a command goes"), route, !!routeRes);
 
-  const added = (p.fs || []).map((x) => "--filesystem=" + x);
-  if (p.talk_added) added.push("--talk-name=org.freedesktop.Flatpak");
-  h += gateFold("status", t("Status"), `<div class="kv">
-    <span>payload</span><span><code>${esc(p.version)}</code></span>
-    <span>${esc(t("Host side"))}</span><span class="note">${st(p.status)}</span>
-    <span>${esc(t("Automatic shims"))}</span><span class="note">${p.auto_shims >= 0 ? esc(t("{0}", p.auto_shims)) : esc(t("None yet"))}</span>
-    ${added.length ? `<span>${esc(t("Permissions added"))}</span><span>${added.map((x) => `<code>${esc(x)}</code>`).join("<br>")}</span>` : ""}</div>`, !!(p.status.error || p.status.config_error));
   return tabCard("gate", "Gate", h, doc);
 }
 
@@ -1713,30 +1737,17 @@ function gateFold(id, title, body, open) {
   return `<details class="pad gfold" data-gfold="${id}" ${open || gateOpen.has(id) ? "open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
 }
 
-// GATE_LISTS: what the lists of config.yaml are for.
-const GATE_LISTS = {
-  forward: [() => t("Always on the host"), () => ""],
-  local: [() => t("Always in the sandbox"), () => t("Wins over the other settings.")],
-  shims: [() => t("Shims"), () => t("First in the app's PATH, for processes gate cannot follow, such as VS Code extensions.")],
-};
-function gateList(p, kind, edit) {
-  const [name, what] = GATE_LISTS[kind].map((f) => f());
-  const list = p[kind] || [];
-  return `<div class="glist"><div><b>${esc(name)}</b> <code>${kind}</code>${what ? ` <span class="note">${esc(what)}</span>` : ""}</div>
-    ${kind === "forward" && p.forward_unused ? `<div class="note warn">${esc(t("Not used with \"{0}\".", levelName(p.level)))}</div>` : ""}
-    <div class="gnames">${list.length || !edit ? tags(list, kind, p, edit) : ""}${edit ? addGate(kind) : ""}</div></div>`;
-}
-
-// st is the host side's status file in a line.
-function st(s) {
-  if (s.error) return esc(s.error);
-  const x = s.exists ? esc(t("Host side last ran: {0} (gate {1}, level {2})", s.updated, s.version, levelName(s.level)))
-    : esc(t("The host side has not run for this app yet (no status file), so lookups are unknown."));
-  return x + (s.config_error ? ` · <span class="err">${esc(s.config_error)}</span>` : "");
-}
-
-function addGate(kind) {
-  return `<form class="add" data-gateadd="${kind}"><input placeholder="${esc(t("name"))}" spellcheck="false" ${busy ? "disabled" : ""}><button class="btn small" ${busy ? "disabled" : ""}>${esc(t("Add"))}</button></form>`;
+// gateStatus is the state of a switched-on app, below its switch.
+function gateStatus(p) {
+  const s = p.status;
+  const parts = [`payload ${esc(p.version)}`];
+  if (!s.error) parts.push(esc(s.exists ? t("last ran {0}", s.updated) : t("not run yet")));
+  if (p.auto_shims >= 0) parts.push(esc(t("{0} automatic shims", p.auto_shims)));
+  const added = (p.fs || []).map((x) => "--filesystem=" + x);
+  if (p.talk_added) added.push("--talk-name=org.freedesktop.Flatpak");
+  return `<div class="note">${parts.join(" · ")}</div>
+    ${added.length ? `<div class="note">${esc(t("Permissions added"))}: ${added.map((x) => `<code>${esc(x)}</code>`).join(" ")}</div>` : ""}
+    ${[s.error, s.config_error].filter(Boolean).map((x) => `<div class="note err">${esc(x)}</div>`).join("")}`;
 }
 
 // LEFTOVER words a leftover deploy.Check found, with its repair.
@@ -1771,7 +1782,7 @@ function gateGlobalCard(p) {
   h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>${esc(t("What runs on the host"))}</b> <code>default</code> · ${esc(t("For apps switched on without a level of their own"))}</div>
     ${p.default === "off" ? `<div class="note warn" style="margin-bottom:8px">${esc(t("config.yaml says default: off — switching on an app without a level of its own writes the packager's level or fallback for it. Pick a level to change default."))}</div>` : ""}
     ${levelCards(p, p.default, edit)}</div>
-    <div class="pad">${gateList(p, "local", edit)}${gateList(p, "shims", edit)}</div>
+    ${gateCommands(p, edit)}
     <div class="pad"><div class="kv">
     <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
     <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
@@ -2825,7 +2836,7 @@ function askGate(name, pv, p) {
   const s = p.suggested || {};
   const have = new Set([...(p.forward || []), ...(p.local || []), ...(p.shims || [])].filter((n) => !n.removed).map((n) => n.name));
   const names = [];
-  for (const list of ["forward", "local", "shims"]) for (const n of s[list] || []) if (!have.has(n)) names.push([list, n]);
+  for (const list of ["local", "shims", "forward"]) for (const n of s[list] || []) if (!have.has(n)) { have.add(n); names.push([list, n]); }
   return new Promise((resolve) => {
     const d = $("#dlg");
     const opts = p.levels.map((l) => `<option value="${l.id}" ${l.id === pv.level ? "selected" : ""}>${esc(levelName(l.id))}${l.id === s.level ? " · " + t("suggested") : ""}</option>`).join("");
@@ -2841,7 +2852,7 @@ function askGate(name, pv, p) {
       <p class="note" data-dlgexp>${esc(exposes(pv.level))}</p>
       <p class="note warn" data-dlgfull ${pv.level === "full" ? "" : "hidden"}>${esc(full())}</p>
       ${s.note ? `<p class="note">${esc(t("Packager's suggestion"))}: ${esc(L(s.note))}</p>` : ""}
-      ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("Also add the suggested names: {0}", names.map(([l, n]) => l + " " + n).join(", ")))}</span></label>` : ""}
+      ${names.length ? `<label class="check"><input type="checkbox" data-dlgnames checked><span>${esc(t("Also add the suggested names: {0}", names.map(([l, n]) => `${n} (${PLACES[l]()})`).join(listSeparator())))}</span></label>` : ""}
       <p class="note">${esc(t("Takes effect when {0} restarts.", name))}</p>
       <div class="row"><button class="btn" data-ans="no">${esc(t("Cancel"))}</button><button class="btn primary" data-ans="yes">${esc(t("Switch on"))}</button></div>`;
     const sel = d.querySelector("[data-dlglevel]"), yes = d.querySelector('[data-ans="yes"]');
@@ -2929,7 +2940,7 @@ async function gateSet(e) {
   }
   // The packager's suggested names, when the confirmation asked for them.
   for (const [list, n] of r.error ? [] : extra) {
-    try { r = await call("SetGate", key, { op: "add", list, name: n, stamp: r.detail.gate.stamp, revision: r.detail.revision || "" }); } catch { break; }
+    try { r = await call("SetGate", key, { op: "place", list, name: n, stamp: r.detail.gate.stamp, revision: r.detail.revision || "" }); } catch { break; }
     if (r.detail && sel === key) detail = r.detail;
     if (r.error) { toast(t("Not changed: {0}", r.error), true); break; }
   }
@@ -3094,6 +3105,7 @@ document.addEventListener("click", async (ev) => {
   if (d.unpark) return apply({ op: "unpark", entry: d.unpark, name: d.name });
   if (d.forget) return apply({ op: "forget", entry: d.forget, name: d.name });
   if (d.gatelevel) return gateSet({ op: "level", level: d.gatelevel });
+  if (d.gateop && el.ariaPressed === "true") return; // where the command is already
   if (d.gateop && el.tagName === "BUTTON") return gateSet({ op: d.gateop, list: d.list || "", name: d.name || "" });
 });
 
@@ -3298,9 +3310,7 @@ document.addEventListener("submit", (ev) => {
   const input = f.querySelector("input");
   const v = input.value;
   if (!v.trim()) return;
-  if (f.dataset.gateadd && detail && detail.gate) {
-    return gateSet({ op: "add", list: f.dataset.gateadd, name: v.trim() });
-  }
+  if (f.dataset.gateadd !== undefined && detail && detail.gate) return addCommand(v.trim());
   if (f.dataset.add && detail && detail.global) {
     // The global page writes its layer as is: an entry to allow, or a
     // deny (asked first, with which apps lose it).

@@ -674,3 +674,58 @@ func TestGateStartupOldName(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// place: a command is in one list only, whatever it was in before.
+func TestGatePlace(t *testing.T) {
+	f := newFixture(t)
+	f.writeConfig(t, `default: fallback
+shims: [rg]
+local: [python3]
+apps:
+  org.example.Switched:
+    forward: [git, nvim]
+    shims: [nvim]
+`)
+	f.switchOn(t, gateKey, "")
+	names := func(list []GateName) string {
+		var out []string
+		for _, n := range list {
+			if n.Removed {
+				out = append(out, "-"+n.Name)
+			} else {
+				out = append(out, n.Name)
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct{ name, list, forward, local, shims string }{
+		{"git", "local", "nvim", "git python3", "nvim rg"},
+		{"nvim", "shims", "", "git python3", "nvim rg"},
+		{"git", "forward", "git", "python3", "nvim rg"},
+		// Global names: the app's own place, and back to the global one.
+		{"python3", "forward", "git python3", "-python3", "nvim rg"},
+		{"python3", "local", "git", "python3", "nvim rg"},
+		{"rg", "", "git", "python3", "-rg nvim"},
+		{"rg", "shims", "git", "python3", "nvim rg"},
+		{"/usr/bin/node", "forward", "/usr/bin/node git", "python3", "nvim rg"},
+		{"/usr/bin/node", "", "git", "python3", "nvim rg"},
+		{"nvim", "", "git", "python3", "rg"},
+		{"git", "", "", "python3", "rg"}, // the last: apps.<id> goes
+	} {
+		d, _ := f.gateSet(t, gateKey, GateEdit{Op: "place", List: c.list, Name: c.name})
+		if g := d.Gate; names(g.Forward) != c.forward || names(g.Local) != c.local || names(g.Shims) != c.shims {
+			t.Errorf("%s to %q: forward %q, local %q, shims %q; want %+v", c.name, c.list, names(g.Forward), names(g.Local), names(g.Shims), c)
+		}
+	}
+	g, _ := f.gateSet(t, GlobalKey, GateEdit{Op: "place", List: "shims", Name: "python3"})
+	if names(g.Gate.Local) != "" || names(g.Gate.Shims) != "python3 rg" {
+		t.Errorf("global: local %+v, shims %+v", g.Gate.Local, g.Gate.Shims)
+	}
+	for _, e := range []GateEdit{{Op: "place", List: "forward", Name: "git"}, {Op: "place", List: "nope", Name: "git"}} {
+		e.Stamp = g.Gate.Stamp
+		if _, _, err := f.p.SetGate(GlobalKey, e); err == nil {
+			t.Errorf("global %+v: no error", e)
+		}
+	}
+}

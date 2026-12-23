@@ -86,8 +86,8 @@ type LevelInfo struct {
 // configurable reach). What the app's code can do is the same at every
 // level, said once by the switch: run any command on the host as you.
 var Levels = []LevelInfo{
-	{"explicit", "Shims, and commands called through gate or host-spawn."},
-	{"listed", "The above, and the commands under forward."},
+	{"explicit", "Commands set to Shim, and those called through gate or host-spawn."},
+	{"listed", "The above, and the commands set to Host."},
 	{"fallback", "The above, and every command the sandbox lacks."},
 	{"full", "The host's commands first, with access to your home directory and /tmp."},
 }
