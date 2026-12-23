@@ -296,7 +296,7 @@ function termsFor(q) {
 // not negated, all to match; the rest are "advanced" and shown there as
 // a count.
 const FIELDS = { remote: "Remote", runtime: "Runtime", status: "Status", perm: "Permissions" };
-const fieldName = (f) => (f === "remote" || f === "runtime" ? FIELDS[f] : t(FIELDS[f]));
+const fieldName = (f) => t(FIELDS[f]);
 function condMatch(a, c) {
   if (!c.values.length) return true;
   let m;
@@ -867,7 +867,7 @@ function renderFilters() {
     const top = filter.any && n
       ? `<div class="fadv note">${esc(t("The conditions are set to match any; change them in Advanced filter & edit."))} <button class="linkbtn" data-adv>${esc(t("Edit"))}</button></div>`
       : na ? `<div class="fadv note">${esc(t("{0} more advanced conditions", na))} <button class="linkbtn" data-adv>${esc(t("Edit"))}</button></div>` : "";
-    pop = `<div class="fpop" role="dialog">${top}${group("Remote", "remote")}${group("Runtime", "runtime")}${group(t("Status"), "status")}
+    pop = `<div class="fpop" role="dialog">${top}${group(t("Remote"), "remote")}${group(t("Runtime"), "runtime")}${group(t("Status"), "status")}
       <div class="fnote note">${esc(t("Any choice within a group matches; every group must match."))}</div>
       <button class="fmore" data-adv><b>${esc(t("Advanced filter & edit"))}</b><span class="arr">›</span></button></div>`;
   }
@@ -892,7 +892,7 @@ async function select(key) {
   if (key === SETTINGS) {
     detail = null;
     renderSettings();
-    try { mgmt = await call("Management"); } catch { /* keep */ }
+    [mgmt, about] = await Promise.all([call("Management").catch(() => mgmt), call("About").catch(() => about)]);
     if (sel === SETTINGS) renderSettings();
     return;
   }
@@ -900,6 +900,7 @@ async function select(key) {
     detail = await call("Detail", key);
   } catch (e) {
     detail = null;
+    setTop("", "");
     $("#main").innerHTML = `<div class="page"><div class="banner err">${esc(String(e.message || e))}</div></div>`;
     return;
   }
@@ -924,9 +925,9 @@ function renderDetail() {
   const scroll = main.scrollTop;
   main.innerHTML = d.global ? globalPage(d) : appPage(d);
   main.scrollTop = scroll;
-  setTopTitle(d.global
-    ? `${GLOBAL_TILE("gtile small")}<b>${esc(t("Global settings"))}</b>`
-    : `${iconHTML(d.app.key, "ico small")}<b>${esc(d.app.name)}</b><span class="marks">${appMarks(d.app)}${originBadge(d.app)}</span>`);
+  if (d.global) {
+    setTop(GLOBAL_TILE(), t("Global settings"), "", `<button class="btn small" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("Restore defaults"))}</button>`);
+  } else appTop(d);
   loadIcons();
 }
 
@@ -978,20 +979,27 @@ function fmtBytes(n) {
 
 const kindLabel = (k) => (k === "user" ? t("user installation") : t("system installation"));
 
-function appHead(d) {
+// setTop fills the bar over the content: the page's icon and name, its
+// marks and its buttons. The bar does not scroll, so they stay in reach.
+function setTop(icon, title, marks = "", actions = "") {
+  $("#top-page").innerHTML = title ? `${icon}<h1 title="${esc(title)}">${esc(title)}</h1><span class="marks">${marks}</span>${actions ? `<div class="actions">${actions}</div>` : ""}` : "";
+}
+
+function appTop(d) {
   const a = d.app;
   const self = a.id === "org.flatpark.Parkland";
+  setTop(iconHTML(a.key), a.name, appMarks(a), `
+      <button class="btn small" data-act="launch" ${self || !(mgmt && mgmt.active) ? "disabled" : ""}${self ? "" : offTitle(mgmt)}>${esc(t("Run"))}</button>
+      <button class="btn small" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("Delete this app's user override"))}">${esc(t("Restore defaults"))}</button>
+      <button class="btn small danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("Parkland does not uninstall itself; use a software centre or flatpak uninstall.") : t("Remove this app from this computer"))}">${esc(t("Uninstall"))}</button>`);
+}
+
+// appFacts is the first line under the bar.
+function appFacts(d) {
+  const a = d.app;
   const ver = [a.version, a.branch].filter(Boolean).join(" · ");
-  return `<div class="head">${iconHTML(a.key)}
-    <div class="grow"><h1>${esc(a.name)}</h1>
-    <div class="meta">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${originBadge(a)}
-      ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span>
-      ${d.has_override || a.has_parked ? `<span class="badge mod" title="${esc(modTitle({ has_override: d.has_override }))}">${esc(t("configured"))}</span>` : ""}</div></div>
-    <div class="actions">
-      <button class="btn" data-act="launch" ${self || !(mgmt && mgmt.active) ? "disabled" : ""}${self ? "" : offTitle(mgmt)}>${esc(t("Run"))}</button>
-      <button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"} title="${esc(t("Delete this app's user override"))}">${esc(t("Restore defaults"))}</button>
-      <button class="btn danger" data-act="uninstall" ${self ? "disabled" : ""} title="${esc(self ? t("Parkland does not uninstall itself; use a software centre or flatpak uninstall.") : t("Remove this app from this computer"))}">${esc(t("Uninstall"))}</button>
-    </div></div>`;
+  return `<div class="meta facts">${a.developer ? `<span>${esc(a.developer)}</span>` : ""}<code>${esc(a.id)}</code>${originBadge(a)}
+      ${ver ? `<span>${esc(ver)}</span>` : ""}<span>${esc(kindLabel(a.install_kind))}${a.installation !== "user" && a.installation !== "system" ? ` (${esc(a.installation)})` : ""}</span></div>`;
 }
 
 // restartAppBtn is the restart button of the "takes effect on restart"
@@ -1014,7 +1022,7 @@ function restartBanner(d) {
 
 function appPage(d) {
   const a = d.app;
-  let h = `<div class="page">` + appHead(d);
+  let h = `<div class="page">` + appFacts(d);
   // flatpark-spawn has a tab of its own on every app but Parkland.
   const spawnTab = d.spawn && !d.spawn.self;
   if (tab === "spawn" && !spawnTab) tab = "perm";
@@ -1039,10 +1047,8 @@ function appPage(d) {
 }
 
 function globalPage(d) {
-  let h = `<div class="page"><div class="head">${GLOBAL_TILE("gtile big")}<div class="grow"><h1>${esc(t("Global settings"))}</h1>
-    <div class="meta">${esc(t("Your global override, for every app; an app's own settings win over it."))} <code>${esc(d.override_path)}</code></div></div>
-    <div class="actions"><button class="btn" data-act="reset" ${d.has_override ? "" : "disabled"}>${esc(t("Restore defaults"))}</button></div></div>`;
-  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ["runtime", "Runtime"], ["remote", t("Remotes")]];
+  let h = `<div class="page"><div class="meta facts">${esc(t("Your global override, for every app; an app's own settings win over it."))} <code>${esc(d.override_path)}</code></div>`;
+  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ["runtime", t("Runtime")], ["remote", t("Remotes")]];
   if (d.spawn) tabs.push(["spawn", "flatpark-spawn"]);
   tabs.push(["export", t("Export")]);
 
@@ -2505,10 +2511,10 @@ async function pinRuntime(path, on) {
 // ---------- intro ----------
 
 function renderIntro() {
-  setTopTitle(`<b>${esc(t("Welcome to Parkland"))}</b>`);
-  const btn = introBack ? `<button class="btn primary" data-act="intro-back">${esc(introBack === SETTINGS ? t("Back to settings") : t("Back"))}</button>`
-    : `<button class="btn primary" data-act="intro-done">${esc(t("Start"))}</button>`;
-  $("#main").innerHTML = `<div class="page intro"><div class="ihead"><h1>${esc(t("Welcome to Parkland"))}</h1>${btn}</div>
+  const btn = introBack ? `<button class="btn small primary" data-act="intro-back">${esc(introBack === SETTINGS ? t("Back to settings") : t("Back"))}</button>`
+    : `<button class="btn small primary" data-act="intro-done">${esc(t("Start"))}</button>`;
+  setTop(`<img class="ico" src="logo.svg" alt="">`, t("Welcome to Parkland"), "", btn);
+  $("#main").innerHTML = `<div class="page intro">
   <p>${esc(t("Manages the permissions of every installed app, from any source (Flathub, FlatPark, other remotes, local bundles). Changes go straight into your user override, as flatpak override writes them, and apply when the app next starts."))}</p>
   <h2>${esc(t("The spectrum of permissions"))}</h2>
   <div class="spectrum">
@@ -2540,27 +2546,45 @@ function renderIntro() {
 }
 
 // ---------- settings ----------
+// One card (language, dark theme, management mode, help) and one about
+// Parkland, which can be copied.
 // Parkland's own settings: language, theme, the management mode, help and
 // what Parkland is. Language and theme are kept in settings.json
 // (gui.Prefs); the management mode in Parkland's own override.
 
-function prefSeg(name, cur, opts) {
-  return `<div class="seg" role="group">${opts.map(([v, label]) =>
-    `<button data-pref="${name}" data-value="${v}" aria-pressed="${cur === v}">${esc(label)}</button>`).join("")}</div>`;
+// The dark theme is a switch. Without a choice the theme follows the
+// system; switching to what the system has goes back to following it.
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => { const th = (env.prefs || {}).theme; return th ? th === "dark" : systemDark.matches; };
+systemDark.addEventListener("change", () => { if (sel === SETTINGS) renderSettings(); });
+
+// aboutRows are the About card's facts, [label, value]; aboutText is what
+// its button copies (labels in English, for a bug report).
+const ABOUT_NAMES = new Set(["flatpak", "flatpark-spawn", "Go"]); // not translated
+let about = null; // gui.About, read when the settings open
+function aboutRows() {
+  const a = about || { version: env.version, flatpak: env.flatpak_version };
+  return [
+    ["Version", a.version],
+    ["Install method", a.install === "flatpak" ? "Flatpak" : a.install ? t("Outside Flatpak") : ""],
+    ["Settings directory", a.config_dir],
+    ["flatpak", a.flatpak], ["flatpark-spawn", a.flatpark_spawn],
+    ["Operating system", a.os], ...(a.install === "host" ? [] : [["Flatpak runtime", a.runtime]]),
+    ["Kernel", [a.kernel, a.arch].filter(Boolean).join(" · ")],
+    ["Desktop environment", a.desktop], ["Locale", a.locale], ["Go", a.go], ["License", "MIT"],
+  ];
 }
+const aboutText = () => "Parkland\n" + aboutRows().map(([k, v]) => `${k}: ${(k === "Install method" && about && about.install) || v || "unknown"}`).join("\n");
 const setItem = (label, desc, ctl = "") => `<div class="item"><div class="txt"><div class="label">${esc(label)}</div>${desc ? `<div class="desc">${desc}</div>` : ""}</div>${ctl ? `<div class="ctl">${ctl}</div>` : ""}</div>`;
-const setCard = (title, body) => `<section class="card"><h2>${esc(title)}</h2><div class="body">${body}</div></section>`;
 
 function renderSettings() {
-  setTopTitle(`<img class="ico small" src="logo.svg" alt=""><b>${esc(t("Parkland settings"))}</b>`);
+  setTop(`<img class="ico" src="logo.svg" alt="">`, t("Parkland settings"));
   const p = env.prefs || {};
-  let h = `<div class="page settings"><div class="head"><img class="ico" src="logo.svg" alt=""><div class="grow"><h1>${esc(t("Parkland settings"))}</h1>
-    <div class="meta">${esc(t("Parkland's own settings; they change no app's permissions."))}</div></div></div>`;
+  let h = `<div class="page settings"><div class="meta facts">${esc(t("Parkland's own settings; they change no app's permissions."))}</div>`;
 
-  h += setCard(t("Appearance"),
-    setItem(t("Language"), "", `<select data-prefsel="lang">${[["", t("Follow system")], ...(env.languages || []).map((l) => [l.code, l.name])].map(([v, label]) =>
+  let rows = setItem(t("Language"), "", `<select data-prefsel="lang">${[["", t("Follow system")], ...(env.languages || []).map((l) => [l.code, l.name])].map(([v, label]) =>
       `<option value="${v}" ${(p.lang || "") === v ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`) +
-    setItem(t("Theme"), "", prefSeg("theme", p.theme || "", [["", t("Follow system")], ["light", t("Light")], ["dark", t("Dark")]])));
+    setItem(t("Dark theme"), p.theme ? "" : esc(t("Follows the system until you change it.")), `<label class="switch"><input type="checkbox" data-darksw ${isDark() ? "checked" : ""}><span></span></label>`);
 
   const m = mgmt;
   let mg;
@@ -2573,19 +2597,17 @@ function renderSettings() {
     const sw = `<label class="switch"><input type="checkbox" data-mgmtsw ${m && m.requested ? "checked" : ""} ${m ? "" : "disabled"}><span></span></label>`;
     mg = setItem(t("Management mode"), desc, sw);
   }
-  h += setCard(t("Advanced"), mg);
+  rows += mg;
 
-  const doc = (k, label) => `<button class="btn small" data-open="${k}">${esc(label)}</button>`;
-  h += setCard(t("Help"),
-    setItem(t("Guide"), esc(t("Levels of permissions, which ones leave the sandbox, and how to use Parkland.")), `<button class="btn small" data-act="intro">${esc(t("Open"))}</button>`) +
-    setItem(t("Documentation"), `<div class="btnrow">${doc("override", t("flatpak override and common cases"))}${doc("store", t("Portal permissions (permission store)"))}${doc("spawn", t("flatpark-spawn's levels"))}${doc("trust", t("Trust and security"))}</div>`));
+  const doc = (k, label) => `<a data-open="${k}">${esc(label)}</a>`;
+  rows += setItem(t("Help"), `<div class="links"><a data-act="intro">${esc(t("Guide"))}</a>${doc("override", t("flatpak override and common cases"))}${doc("store", t("Portal permissions (permission store)"))}${doc("spawn", t("flatpark-spawn's levels"))}${doc("trust", t("Trust and security"))}</div>`);
+  h += `<section class="card"><div class="body">${rows}</div></section>`;
 
-  const kv = [[t("Version"), `<code>${esc(env.version)}</code>`], ["flatpak", `<code>${esc(env.flatpak_version || "?")}</code>`], [t("License"), "<code>MIT</code>"]];
   const site = SITE[getLang()] || SITE.en;
-  h += setCard(t("About"), `<div class="pad"><div class="kv">${kv.map(([k, v]) => `<span>${esc(k)}</span><span>${v}</span>`).join("")}</div>
-    <div class="btnrow"><button class="btn small" data-url="${esc(site)}" title="${esc(site)}">${esc(t("Website"))}</button>
-    <button class="btn small" data-url="${REPO}" title="${REPO}">${esc(t("Source code"))}</button>
-    <button class="btn small" data-url="${REPO}/issues" title="${REPO}/issues">${esc(t("Report a problem"))}</button></div></div>`);
+  const link = (url, label) => `<a data-url="${esc(url)}" title="${esc(url)}">${esc(label)}</a>`;
+  h += `<section class="card"><h2><span class="grow">${esc(t("About"))}</span><button class="btn small" data-act="about-copy">${esc(t("Copy"))}</button></h2><div class="body"><div class="pad">
+    <div class="kv">${aboutRows().map(([k, v]) => `<span>${esc(ABOUT_NAMES.has(k) ? k : t(k))}</span><span>${esc(v || t("Unknown"))}${k === "Version" ? ` · ${link(REPO, REPO.replace("https://", ""))}` : ""}</span>`).join("")}</div>
+    <div class="links">${link(site, t("Website"))}${link(REPO + "/issues", t("Report a problem"))}</div></div></div></section>`;
   const main = $("#main"), scroll = main.scrollTop;
   main.innerHTML = h + `</div>`;
   main.scrollTop = scroll;
@@ -2602,7 +2624,7 @@ function applyTheme() {
 async function setPref(name, value) {
   const prefs = { ...(env.prefs || {}), [name]: value };
   let e;
-  try { e = await call("SetPrefs", prefs); } catch (err) { toast(String(err.message || err), true); return; }
+  try { e = await call("SetPrefs", prefs); } catch (err) { toast(String(err.message || err), true); if (sel === SETTINGS) renderSettings(); return; }
   env.prefs = e.prefs; env.lang = e.lang; env.system_lang = e.system_lang;
   applyTheme();
   if (getLang() !== env.lang) {
@@ -2936,6 +2958,7 @@ async function refocus() {
     toast(t("This app was uninstalled"));
     sel = null;
     detail = null;
+    setTop("", "");
     $("#main").innerHTML = "";
   }
   renderList();
@@ -2944,7 +2967,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-pref],[data-exptool],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-spawnlevel],[data-spawnop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-exptool],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -2959,9 +2982,10 @@ document.addEventListener("click", async (ev) => {
   if (d.tab) {
     if (detail && detail.global) gtab = d.tab; else tab = d.tab;
     renderDetail();
+    $("#main").scrollTop = 0; // the tabs are pinned: a tab opens at its top
     if (diskShown()) loadDisk(true);
     if (currentTab() === "export") loadExport();
-  if (currentTab() === "remote") loadRemotes();
+    if (currentTab() === "remote") loadRemotes();
     return;
   }
   if (d.exptool) {
@@ -2996,8 +3020,8 @@ document.addEventListener("click", async (ev) => {
   if (el.id === "global-btn") return select("global");
   if (el.id === "reload-btn") return reload();
   if (el.id === "settings-btn") return select(SETTINGS);
-  if (d.pref && el.getAttribute("aria-pressed") !== "true") return setPref(d.pref, d.value);
   if (d.act === "intro") return select(INTRO);
+  if (d.act === "about-copy") return call("Copy", aboutText()).then(() => toast(t("Copied")), (e) => toast(String(e.message || e), true));
   if (d.act === "restart") return restart();
   if (d.key) { if (d.tabto) tab = d.tabto; return select(d.key); }
   if (d.fold) { folded.has(d.fold) ? folded.delete(d.fold) : folded.add(d.fold); renderDetail(); return; }
@@ -3230,6 +3254,7 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.spawnsw !== undefined) { const on = el.checked; el.checked = !on; return spawnSet({ op: on ? "on" : "off" }); }
   if (el.dataset.expopt) { expOpts[el.dataset.expopt] = el.checked; return loadExport(); }
   if (el.dataset.prefsel) return setPref(el.dataset.prefsel, el.value);
+  if (el.dataset.darksw !== undefined) return setPref("theme", el.checked === systemDark.matches ? "" : el.checked ? "dark" : "light");
   if (el.dataset.mgmtsw !== undefined) { const on = el.checked; el.checked = !on; return setMgmt(on); }
   if (el.dataset.toggle) return apply({ op: "toggle", entry: el.dataset.toggle, on: el.checked });
   if (el.dataset.set) return apply({ op: "set", entry: el.dataset.set, name: el.dataset.name, value: el.value });
@@ -3270,28 +3295,118 @@ document.addEventListener("submit", (ev) => {
   }
 });
 
+// ---------- select lists ----------
+// openPop shows a select's options as a list of the page's own, in the
+// theme's colours. The select stays what it is: it keeps the focus and the
+// value, and fires input and change when an option is picked.
+// Cellar's (../cellar/internal/gui/assets/index.html).
+let pop = null; // { sel, el, at }
+function closePop() {
+  if (!pop) return;
+  pop.sel.removeAttribute("aria-expanded");
+  pop.el.remove();
+  pop = null;
+}
+function openPop(sel) {
+  closePop();
+  const el = document.createElement("div");
+  el.className = "pop"; el.setAttribute("role", "listbox");
+  el.innerHTML = [...sel.options].map((o, i) => `<div class="popt${o.selected ? " cur" : ""}${o.disabled ? " off" : ""}" role="option" aria-selected="${o.selected}" data-i="${i}"><span>${esc(o.text)}</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>`).join("");
+  // What is outside an open modal dialog cannot be clicked: the list goes
+  // into the dialog its select is in.
+  (sel.closest("dialog") || document.body).append(el);
+  pop = { sel, el, at: -1 };
+  sel.setAttribute("aria-expanded", "true");
+  // Below the select, or above it when there is more room there.
+  const b = sel.getBoundingClientRect(), gap = 4, edge = 8;
+  const below = innerHeight - b.bottom - gap - edge, above = b.top - gap - edge;
+  el.style.minWidth = b.width + "px"; el.style.maxWidth = innerWidth - 2 * edge + "px";
+  const up = el.offsetHeight > below && above > below;
+  el.style.maxHeight = Math.min(340, up ? above : below) + "px";
+  el.style.left = Math.max(edge, Math.min(b.left, innerWidth - el.offsetWidth - edge)) + "px";
+  el.style.top = (up ? b.top - gap - el.offsetHeight : b.bottom + gap) + "px";
+  popAt(sel.selectedIndex);
+  el.onmousemove = (ev) => { const o = ev.target.closest(".popt"); if (o) popAt(+o.dataset.i, false); };
+  el.onclick = (ev) => { const o = ev.target.closest(".popt"); if (o) popPick(+o.dataset.i); };
+}
+function popAt(i, scroll = true) {
+  const o = pop.sel.options[i];
+  if (!o || o.disabled) return;
+  pop.at = i;
+  pop.el.querySelectorAll(".popt").forEach((e, k) => e.classList.toggle("on", k === i));
+  if (scroll) pop.el.children[i].scrollIntoView({ block: "nearest" });
+}
+function popPick(i) {
+  const { sel } = pop, o = sel.options[i];
+  if (o && o.disabled) return;
+  closePop();
+  if (!o || !sel.isConnected || sel.selectedIndex === i) return;
+  sel.selectedIndex = i;
+  for (const type of ["input", "change"]) sel.dispatchEvent(new Event(type, { bubbles: true }));
+}
+document.addEventListener("mousedown", (ev) => {
+  // In the list: keep the focus on the select.
+  if (pop && pop.el.contains(ev.target)) { ev.preventDefault(); return; }
+  const was = pop && pop.sel, sel = ev.target.closest("select");
+  closePop();
+  if (!sel || sel.disabled || ev.button !== 0) return;
+  ev.preventDefault(); // the toolkit's popup
+  sel.focus({ preventScroll: true });
+  if (sel !== was) openPop(sel);
+}, true);
+document.addEventListener("keydown", (ev) => {
+  if (pop && !pop.sel.isConnected) closePop(); // its dialog was drawn again
+  if (!pop) {
+    const sel = ev.target.closest && ev.target.closest("select");
+    if (sel && !sel.disabled && ["ArrowDown", "ArrowUp", "Enter", " "].includes(ev.key)) { ev.preventDefault(); openPop(sel); }
+    return;
+  }
+  if (ev.key === "Tab") { closePop(); return; }
+  const opts = [...pop.sel.options], step = (from, d) => {
+    for (let i = from; i >= 0 && i < opts.length; i += d) if (!opts[i].disabled) return popAt(i);
+  };
+  if (ev.key === "ArrowDown") step(pop.at + 1, 1);
+  else if (ev.key === "ArrowUp") step(pop.at < 0 ? opts.length - 1 : pop.at - 1, -1);
+  else if (ev.key === "Home") step(0, 1);
+  else if (ev.key === "End") step(opts.length - 1, -1);
+  else if (ev.key === "Enter" || ev.key === " ") { if (pop.at >= 0) popPick(pop.at); }
+  else if (ev.key === "Escape") closePop();
+  else if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    // A letter goes to the next option starting with it.
+    const n = opts.length, c = ev.key.toLowerCase();
+    for (let k = 1; k <= n; k++) {
+      const i = (pop.at + k + n) % n;
+      if (!opts[i].disabled && opts[i].text.trim().toLowerCase().startsWith(c)) { popAt(i); break; }
+    }
+  } else return;
+  ev.preventDefault(); ev.stopPropagation();
+}, true);
+// The list does not follow its select: whatever moves that closes it.
+document.addEventListener("scroll", (ev) => { if (pop && !pop.el.contains(ev.target)) closePop(); }, true);
+window.addEventListener("resize", closePop);
+window.addEventListener("blur", closePop);
+
 // ---------- title bar ----------
 // GTK's title bar is hidden (titlebar.go): the brand row and the bar over
 // the content drag the window (--wails-draggable), a double click on them
 // maximises it, as on a GNOME header bar (Wails does that only on macOS),
-// and the bar has the close button. The bar gets a line once the page
-// scrolls under it, and the page's name once its heading has scrolled away.
+// and the bar has the close button. Once the page scrolls the bar gets a
+// line, unless the page has tabs: those are pinned right under the bar.
 const draggable = (el) => getComputedStyle(el).getPropertyValue("--wails-draggable").trim() === "drag";
-// setTopTitle is what the bar shows once the page's heading has gone: the
-// app's icon, name and marks, so the open app stays in sight while its
-// page scrolls.
-function setTopTitle(html) {
-  $("#top-title").innerHTML = html;
-  loadIcons();
-}
 function topBar() {
-  const main = $("#main"), top = $("#top"), h1 = main.querySelector("h1");
-  top.classList.toggle("scrolled", main.scrollTop > 0);
-  const gone = !!h1 && h1.getBoundingClientRect().bottom <= main.getBoundingClientRect().top;
-  top.classList.toggle("titled", gone);
+  const main = $("#main");
+  $("#top").classList.toggle("scrolled", main.scrollTop > 0 && !main.querySelector(".tabs"));
+}
+// pinPad keeps what is jumped to clear of the pinned tabs and section bar
+// (which wraps to more lines in a narrow window).
+function pinPad() {
+  const main = $("#main");
+  const h = [...main.querySelectorAll(".tabs, .secnav")].reduce((n, e) => n + e.offsetHeight, 0);
+  main.style.scrollPaddingTop = h ? h + 12 + "px" : "";
 }
 $("#main").addEventListener("scroll", topBar, { passive: true });
-new MutationObserver(topBar).observe($("#main"), { childList: true });
+new MutationObserver(() => { topBar(); pinPad(); if (pop && !pop.sel.isConnected) closePop(); }).observe($("#main"), { childList: true });
+new ResizeObserver(pinPad).observe($("#main"));
 for (const bar of [$(".brand"), $("#top")]) {
   bar.addEventListener("dblclick", (ev) => { if (draggable(ev.target)) Window.ToggleMaximise(); });
 }

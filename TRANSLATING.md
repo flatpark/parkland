@@ -36,8 +36,10 @@ other file changes.
   English key, in any order.
 - Do not end a label in an ellipsis (`…` or `...`).
 - Do not translate technical terms and names: `override`, `manifest`,
-  `remote`, `runtime`, `flatpark-spawn`, `rpak`, permission names
+  `flatpark-spawn`, `rpak`, permission names
   (`--socket=x11`, `org.freedesktop.Flatpak`, …), and product names.
+  `remote` and `runtime` stay too unless the language has settled words
+  for them (`zh.js` has 软件源 and 运行时).
 - App data (names, summaries, descriptions from an app's metainfo) is not
   in these files: the app ships its own translations, and Parkland shows the
   one matching the UI language.
