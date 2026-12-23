@@ -188,19 +188,17 @@ type GatePanel struct {
 
 	Status GateStatus `json:"status"`
 
-	// The global page: the lists and paths of config.yaml, the apps with
-	// a section in it (Apps), ROOT, the payloads deployed below it, the
+	// The global page: the lists and paths of config.yaml, ROOT, the payloads deployed below it, the
 	// apps switched on and what is left over.
 	UseLoginShellPath bool          `json:"use_login_shell_path,omitempty"`
 	IncludePath       []string      `json:"include_path,omitempty"`
 	ExcludePath       []string      `json:"exclude_path,omitempty"`
-	Apps              []string      `json:"apps,omitempty"`
 	Root              string        `json:"root,omitempty"`
 	Deployed          []string      `json:"deployed,omitempty"`
 	Enabled           []GateApp     `json:"enabled,omitempty"`
 	Leftovers         []GateProblem `json:"leftovers,omitempty"`
-	// Unused is what gate keeps for apps no visible installation
-	// has (delete-unused).
+	// Unused is what gate keeps for apps no visible installation has or
+	// that are switched off (delete-unused).
 	Unused []GateUnused `json:"unused,omitempty"`
 }
 
@@ -348,10 +346,6 @@ func (p *Parkland) gateGlobal() *GatePanel {
 	panel.Shims = merged(nil, s.cfg.Shims, s.cfg.Shims, nil)
 	panel.Local = merged(nil, s.cfg.Local, s.cfg.Local, nil)
 	panel.Forward = []GateName{}
-	for id := range s.cfg.Apps {
-		panel.Apps = append(panel.Apps, id)
-	}
-	slices.Sort(panel.Apps)
 	panel.Deployed, _ = d.Versions()
 	keyOf := func(id string) (string, string) {
 		if a, err := p.find(id); err == nil {

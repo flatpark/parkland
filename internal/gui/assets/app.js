@@ -1786,8 +1786,7 @@ function gateGlobalCard(p) {
     <div class="pad"><div class="kv">
     <span>use_login_shell_path</span><span><code>${p.use_login_shell_path}</code></span>
     <span>include_path</span><span>${(p.include_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
-    <span>${esc(t("Apps with an entry:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(none)"))}</span></div>
+    <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span></div>
     <div class="note">${esc(t("The search paths are edited in config.yaml by hand; reopening Parkland syncs the apps switched on."))}</div></div>`;
   return card("ggate", esc(t("Gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
 }
@@ -1795,23 +1794,23 @@ function gateGlobalCard(p) {
 // gateKeptDesc words what gate keeps for an app (GateUnused).
 function gateKeptDesc(u) {
   const out = [];
-  if (u.config) out.push("config.yaml: apps." + u.id);
+  if (u.config) out.push("config.yaml: " + (u.settings || "apps." + u.id));
   if (u.dir) out.push(t("directory {0}", u.dir));
   if (u.status) out.push(t("status file {0}", u.status));
   if (u.on) out.push(t("the switch's entries in its override"));
   return out;
 }
 
-// gateUnusedCard lists what gate keeps for apps that are no
-// longer installed, to delete.
+// gateUnusedCard lists what gate keeps for apps that are no longer
+// installed or are switched off, to delete.
 function gateUnusedCard(p) {
   const un = p.unused || [];
-  let h = `<div class="pad note">${esc(t("gate settings left by apps no visible installation has: their section of config.yaml, their directory below ROOT and their status file. Deleting them affects no other app."))}</div>`;
+  let h = `<div class="pad note">${esc(t("Settings of apps that are uninstalled or have gate switched off. They do nothing now; without them, an app switched on again follows the global settings."))}</div>`;
   if (!un.length) h += `<div class="pad note">${esc(t("No unused gate settings."))}</div>`;
-  h += un.map((u) => `<div class="item"><div class="txt"><div class="label"><code>${esc(u.id)}</code></div>
+  h += un.map((u) => `<div class="item"><div class="txt"><div class="label">${u.key ? `<a data-key="${esc(u.key)}" data-tabto="gate" title="${esc(u.id)}">${esc(u.name)}</a>` : `<code>${esc(u.id)}</code>`} <span class="badge">${esc(u.name ? t("switched off") : t("uninstalled"))}</span></div>
     <div class="desc">${gateKeptDesc(u).map((x) => esc(x)).join("<br>")}</div></div>
     <div class="ctl"><button class="btn small danger" data-gateop="delete-unused" data-name="${esc(u.id)}" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete"))}</button></div></div>`).join("");
-  if (un.length > 1) h += `<div class="btnrow right"><button class="btn small danger" data-gateop="delete-unused" data-name="*" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete all"))}</button></div>`;
+  if (un.length > 1) h += `<div class="pad btnrow right"><button class="btn small danger" data-gateop="delete-unused" data-name="*" ${busy || !p.editable ? "disabled" : ""}>${esc(t("Delete all"))}</button></div>`;
   return card("ggate-unused", esc(t("Unused gate settings")), h, un.length ? `<span class="badge mod n">${un.length}</span>` : "");
 }
 
@@ -2893,7 +2892,7 @@ async function gateConfirm(e, key, name) {
     const rows = (detail.gate.unused || []).filter((u) => e.name === "*" || u.id === e.name);
     if (!rows.length) return false;
     const body = rows.map((u) => `<div><code>${esc(u.id)}</code></div><ul>${gateKeptDesc(u).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") +
-      `<p class="note">${esc(t("Installed and switched on again, these apps follow the global settings."))}</p>`;
+      `<p class="note">${esc(t("Switched on again, these apps follow the global settings."))}</p>`;
     return ask(rows.length === 1 ? t("Delete the gate settings of {0}?", rows[0].id) : t("Delete the gate settings of {0} apps?", rows.length), body, t("Delete"));
   }
   if (e.op === "off-all") {

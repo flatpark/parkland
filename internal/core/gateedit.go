@@ -47,7 +47,7 @@ import (
 //	off-all       switch every app off
 //	gc            remove what nothing uses below ROOT (gateTidy)
 //	delete-unused Name: the app id of what gate keeps for an app
-//	              no longer installed (GatePanel.Unused), "*" all of them:
+//	              no longer installed or switched off (GatePanel.Unused), "*" all of them:
 //	              its apps.<id>, ROOT/apps/<id>, status file and the
 //	              switch's entries in its override
 //	repair        Name: the app id of a leftover (deploy.Check): an app no

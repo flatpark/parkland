@@ -17,12 +17,19 @@ import (
 // its directory below ROOT (apps/<id>: policy, shims) and the host
 // agent's status file (status/<id>.json). Nothing removes them when an
 // app is uninstalled some other way; the global gate tab lists
-// them, and the uninstall dialog offers to delete them with the app.
+// them, and the uninstall dialog offers to delete them with the app. The
+// tab lists the sections of installed apps that are switched off too:
+// switching off keeps them, and the app's page does not show them.
 
-// GateUnused is what gate keeps for an app no visible
-// installation has.
+// GateUnused is what gate keeps for an app no visible installation has,
+// or for one that is switched off.
 type GateUnused struct {
 	ID string `json:"id"`
+	// Key, Name: the app's page and name while it is installed ("" not).
+	Key  string `json:"key,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Settings is what apps.<id> says, in config.yaml's words.
+	Settings string `json:"settings,omitempty"`
 	// Config: config.yaml has apps.<id>. Dir, Status: the paths that are
 	// there ("" not).
 	Config bool   `json:"config,omitempty"`
@@ -50,7 +57,8 @@ func (p *Parkland) installedIDs() map[string]bool {
 func (p *Parkland) gateKept(cfg gateconf.Config, id string) (GateUnused, bool) {
 	d := p.gateDeploy()
 	u := GateUnused{ID: id}
-	_, u.Config = cfg.Apps[id]
+	app, ok := cfg.Apps[id]
+	u.Config, u.Settings = ok, gateSettings(app)
 	if fi, err := os.Stat(d.AppDir(id)); err == nil && fi.IsDir() {
 		u.Dir = d.AppDir(id)
 	}
@@ -63,8 +71,25 @@ func (p *Parkland) gateKept(cfg gateconf.Config, id string) (GateUnused, bool) {
 	return u, u.Config || u.Dir != "" || u.Status != "" || u.On
 }
 
-// gateUnused lists what gate keeps for apps no visible
-// installation has.
+// gateSettings is an app's section of config.yaml in a line.
+func gateSettings(a gateconf.App) string {
+	var out []string
+	if a.Level != "" {
+		out = append(out, "level: "+string(a.Level))
+	}
+	for _, l := range []struct {
+		key   string
+		names []string
+	}{{gateconf.KeyForward, a.Forward}, {gateconf.KeyLocal, a.Local}, {gateconf.KeyShims, a.Shims}} {
+		if len(l.names) > 0 {
+			out = append(out, l.key+": ["+strings.Join(l.names, ", ")+"]")
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// gateUnused lists what gate keeps for apps no visible installation has,
+// and the sections of config.yaml of installed apps switched off.
 func (p *Parkland) gateUnused(cfg gateconf.Config) []GateUnused {
 	d := p.gateDeploy()
 	ids := map[string]bool{}
@@ -93,12 +118,20 @@ func (p *Parkland) gateUnused(cfg gateconf.Config) []GateUnused {
 	installed := p.installedIDs()
 	var out []GateUnused
 	for id := range ids {
-		if installed[id] || id == SelfID {
+		if id == SelfID {
 			continue
 		}
-		if u, ok := p.gateKept(cfg, id); ok {
-			out = append(out, u)
+		u, ok := p.gateKept(cfg, id)
+		if !ok || installed[id] && (u.On || !u.Config) {
+			continue
 		}
+		if installed[id] {
+			u.Name = id
+			if a, err := p.find(id); err == nil {
+				u.Key, u.Name = rowKey(a), a.Name
+			}
+		}
+		out = append(out, u)
 	}
 	slices.SortFunc(out, func(a, b GateUnused) int { return strings.Compare(a.ID, b.ID) })
 	return out
@@ -161,7 +194,7 @@ func (p *Parkland) removeGateKept(ids []string, stamp string) ([]string, error) 
 }
 
 // deleteGateUnused deletes what the global tab lists as unused, for the
-// app id name ("*": all listed); an app that is installed is refused.
+// app id name ("*": all listed); an app that is switched on is refused.
 func (p *Parkland) deleteGateUnused(name, stamp string) (*GateEffect, error) {
 	s := p.loadGate()
 	if s.err != nil {

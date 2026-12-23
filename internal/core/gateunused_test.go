@@ -33,7 +33,8 @@ func touch(t *testing.T, path string) {
 }
 
 // What gate keeps for apps that are not installed is listed on
-// the global tab and deleted there, one or all; installed apps never are.
+// the global tab and deleted there, one or all; those of installed
+// apps only while they are switched off.
 func TestGateUnused(t *testing.T) {
 	f := newFixture(t)
 	f.writeConfig(t, "# mine\napps:\n  org.example.Gone:\n    level: full\n  org.example.Plain:\n    shims: [git]\n")
@@ -43,6 +44,7 @@ func TestGateUnused(t *testing.T) {
 	touch(t, f.gate.StatusFile(plainID))
 	f.p.Rescan()
 
+	f.switchOn(t, plainKey, "")
 	if got := strings.Join(unusedIDs(t, f, f.p), " "); got != "org.example.Dir org.example.Gone org.example.Status" {
 		t.Fatalf("unused: %s", got)
 	}
@@ -65,7 +67,24 @@ func TestGateUnused(t *testing.T) {
 		t.Errorf("left: %v", ids)
 	}
 	if _, err := os.Stat(f.gate.StatusFile(plainID)); err != nil {
-		t.Error("an installed app's status file went")
+		t.Error("a switched-on app's status file went")
+	}
+
+	// Switched off, its section stays and is listed.
+	f.gateSet(t, plainKey, GateEdit{Op: "off"})
+	g, _ := f.p.Detail(GlobalKey)
+	if u := g.Gate.Unused; len(u) != 1 || u[0].ID != plainID || u[0].Key == "" || u[0].Name == "" || !strings.Contains(u[0].Settings, "shims: [git]") {
+		t.Fatalf("switched off: %+v", u)
+	}
+	f.gateSet(t, GlobalKey, GateEdit{Op: "delete-unused", Name: plainID})
+	if ids := unusedIDs(t, f, f.p); len(ids) != 0 || strings.Contains(f.read(t, f.gate.Config), plainID) {
+		t.Errorf("switched off, deleted: %v", ids)
+	}
+	// Without a section there is nothing to list.
+	f.switchOn(t, plainKey, "")
+	f.gateSet(t, plainKey, GateEdit{Op: "off"})
+	if ids := unusedIDs(t, f, f.p); strings.Contains(f.read(t, f.gate.Config), plainID) != (len(ids) == 1) {
+		t.Errorf("no section: %v", ids)
 	}
 }
 
