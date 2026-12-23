@@ -308,13 +308,39 @@ func (p *Parkland) rewriteSwitch(id string, md deploy.Metadata, version string, 
 }
 
 // switchOff removes the switch's entries from the app's override and its
-// directory below ROOT; config.yaml keeps its settings.
+// directory below ROOT (config.yaml: dropLevels).
 func (p *Parkland) switchOff(id string, md deploy.Metadata, revision *string) (bool, error) {
 	changed, err := p.writeSwitch(id, revision, nil, true, func(d *deploy.Deploy) error { return d.RemoveOverride(id, md) })
 	if err != nil {
 		return changed, err
 	}
 	return changed, p.gateDeploy().RemoveAppDir(id)
+}
+
+// dropLevels deletes the sections of config.yaml that only set a level, of
+// apps just switched off: switching on asks for the level again. A
+// section with commands of its own is kept whole. A file with errors is
+// left alone. kept: some app has a section still.
+func (p *Parkland) dropLevels(ids ...string) (kept bool, err error) {
+	s := p.loadGate()
+	if s.err != nil {
+		return false, nil
+	}
+	var ops []gateconf.Op
+	for _, id := range ids {
+		a, ok := s.cfg.Apps[id]
+		switch {
+		case !ok:
+		case len(a.Forward)+len(a.Local)+len(a.Shims) > 0:
+			kept = true
+		default:
+			ops = append(ops, gateconf.DeleteApp(id))
+		}
+	}
+	if len(ops) > 0 {
+		_, err = p.editConfig("", GateEdit{Stamp: s.stamp}, false, ops...)
+	}
+	return kept, err
 }
 
 // metadataOf is an installed app's metadata, Metadata{} for one that is

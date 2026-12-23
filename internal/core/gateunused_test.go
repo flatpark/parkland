@@ -83,7 +83,7 @@ func TestGateUnused(t *testing.T) {
 	// Without a section there is nothing to list.
 	f.switchOn(t, plainKey, "")
 	f.gateSet(t, plainKey, GateEdit{Op: "off"})
-	if ids := unusedIDs(t, f, f.p); strings.Contains(f.read(t, f.gate.Config), plainID) != (len(ids) == 1) {
+	if ids := unusedIDs(t, f, f.p); len(ids) != 0 {
 		t.Errorf("no section: %v", ids)
 	}
 }

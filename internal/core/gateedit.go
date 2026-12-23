@@ -27,7 +27,8 @@ import (
 //	              effective one, or the packager's or fallback when that
 //	              is off)
 //	off           switch off: the switch's entries and ROOT/apps/<id> go,
-//	              config.yaml keeps the app's settings
+//	              config.yaml keeps the app's section only when it names
+//	              commands (dropLevels)
 //	level         Level for the app
 //	clear-level   drop the app's own level (it inherits default:)
 //	add, remove   Name in List (forward, local, shims); removing a name the
@@ -85,7 +86,9 @@ type GateEffect struct {
 	// host's files of full): a restart.
 	SwitchedOn  bool `json:"switched_on,omitempty"`
 	SwitchedOff bool `json:"switched_off,omitempty"`
-	Rewrote     bool `json:"rewrote,omitempty"`
+	// Kept: switched off, config.yaml still has the commands set for it.
+	Kept    bool `json:"kept,omitempty"`
+	Rewrote bool `json:"rewrote,omitempty"`
 	// Level the app runs at now (on), Version the payload.
 	Level   string `json:"level,omitempty"`
 	Version string `json:"version,omitempty"`
@@ -388,7 +391,11 @@ func (p *Parkland) setGateApp(a *installs.App, e GateEdit) (*GateEffect, error) 
 		if _, err := p.switchOff(a.ID, md, &rev); err != nil {
 			return nil, err
 		}
-		return &GateEffect{SwitchedOff: true, Restart: true}, nil
+		eff := &GateEffect{SwitchedOff: true, Restart: true}
+		if eff.Kept, err = p.dropLevels(a.ID); err != nil {
+			eff.Errors = append(eff.Errors, err.Error())
+		}
+		return eff, nil
 	case "upgrade", "repair":
 		if !sw.On {
 			return nil, fmt.Errorf("%s: %w", a.ID, deploy.ErrNotOn)
@@ -473,12 +480,17 @@ func (p *Parkland) setGateGlobal(e GateEdit) (*GateEffect, error) {
 			return nil, err
 		}
 		eff := &GateEffect{Global: true, SwitchedOff: true, Restart: true}
+		var off []string
 		for _, a := range apps {
 			if _, err := p.switchOff(a.App, p.metadataOf(a.App), nil); err != nil {
 				eff.Errors = append(eff.Errors, fmt.Sprintf("%s: %v", a.App, err))
 				continue
 			}
 			eff.Apps++
+			off = append(off, a.App)
+		}
+		if eff.Kept, err = p.dropLevels(off...); err != nil {
+			eff.Errors = append(eff.Errors, err.Error())
 		}
 		return eff, nil
 	case "gc":

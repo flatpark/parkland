@@ -1777,7 +1777,7 @@ function gateGlobalCard(p) {
     <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>`).join(" ") || none}
       <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
     <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
-    ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Removes the switch's entries from every app's override; config.yaml stays."))}</span></div>` : ""}</div>`;
+    ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Removes the switch's entries from every app's override; settings for single commands are kept."))}</span></div>` : ""}</div>`;
   h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${gateProblems(p)}</div>`;
   h += `<div class="pad"><div class="note" style="margin-bottom:8px"><b>${esc(t("What runs on the host"))}</b> <code>default</code> · ${esc(t("For apps switched on without a level of their own"))}</div>
     ${p.default === "off" ? `<div class="note warn" style="margin-bottom:8px">${esc(t("config.yaml says default: off — switching on an app without a level of its own writes the packager's level or fallback for it. Pick a level to change default."))}</div>` : ""}
@@ -1826,8 +1826,11 @@ function gateMessage() {
 function effectLines(eff, name) {
   const out = [];
   if (eff.switched_on) out.push({ text: t("gate is on for {0}: {1}. Takes effect on restart.", name, levelName(eff.level)) });
-  else if (eff.switched_off && eff.global) out.push({ text: t("gate is off for {0} apps; takes effect when they restart. config.yaml stays.", eff.apps || 0) });
-  else if (eff.switched_off) out.push({ text: t("gate is off for {0}; takes effect on restart. Its settings in config.yaml stay.", name) });
+  else if (eff.switched_off && eff.global) out.push({ text: t("gate is off for {0} apps; takes effect when they restart.", eff.apps || 0) });
+  else if (eff.switched_off) {
+    out.push({ text: t("gate is off for {0}; takes effect on restart.", name) });
+    if (eff.kept) out.push({ text: t("Its settings for single commands are kept.") });
+  }
   else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
   else if (eff.removed) out.push({ text: eff.removed.length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
   else if (eff.rewrote && !eff.changed) out.push({ text: t("The override's entries were updated (payload {0}); takes effect when {1} restarts.", eff.version || "", name || t("these apps")) });
@@ -2897,7 +2900,7 @@ async function gateConfirm(e, key, name) {
   }
   if (e.op === "off-all") {
     const n = (detail.gate.enabled || []).length;
-    return ask(t("Switch gate off for all {0} apps?", n), `<p>${esc(t("Removes the switch's entries from these apps' overrides and their directories below ROOT; their settings in config.yaml stay for when they are switched on again. Takes effect when they restart."))}</p>`, t("Switch all off"));
+    return ask(t("Switch gate off for all {0} apps?", n), `<p>${esc(t("Removes the switch's entries from these apps' overrides and their directories below ROOT; settings for single commands are kept for when they are switched on again. Takes effect when they restart."))}</p>`, t("Switch all off"));
   }
   return true;
 }

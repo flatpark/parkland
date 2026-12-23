@@ -83,7 +83,7 @@ func (f *fixture) deploy() *deploy.Deploy { return f.p.gateDeploy() }
 
 // On, a level, full and back, off: the override is what it was, byte for
 // byte, with the user's own entries in it; ROOT/apps/<id> goes,
-// config.yaml stays.
+// config.yaml keeps the commands set for the app.
 func TestGateSwitchRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	over := f.fp.OverridePath(plainID, false)
@@ -147,7 +147,7 @@ func TestGateSwitchRoundTrip(t *testing.T) {
 	cfg := f.read(t, f.gate.Config)
 
 	d, eff = f.gateSet(t, plainKey, GateEdit{Op: "off"})
-	if !eff.SwitchedOff || d.Gate.On || d.App.Gate {
+	if !eff.SwitchedOff || !eff.Kept || d.Gate.On || d.App.Gate {
 		t.Errorf("off: %+v %+v", eff, d.Gate)
 	}
 	if got := f.read(t, over); got != string(orig) {
@@ -165,6 +165,23 @@ func TestGateSwitchRoundTrip(t *testing.T) {
 	f.switchOn(t, plainKey, "explicit")
 	if d, _ = f.gateSet(t, plainKey, GateEdit{Op: "off"}); d.HasOverride || f.exists(t, over) {
 		t.Errorf("an override is left: %q", f.read(t, over))
+	}
+
+	// A section with nothing but the level goes with the switch.
+	f.writeConfig(t, "# mine\ndefault: listed\napps:\n  org.example.Other:\n    level: full\n")
+	f.switchOn(t, plainKey, "full")
+	if !strings.Contains(f.read(t, f.gate.Config), plainID) {
+		t.Fatal("switching on wrote no level")
+	}
+	_, eff = f.gateSet(t, plainKey, GateEdit{Op: "off"})
+	if cfg := f.read(t, f.gate.Config); eff.Kept || len(eff.Errors) != 0 || strings.Contains(cfg, plainID) || !strings.Contains(cfg, "org.example.Other") || !strings.Contains(cfg, "# mine") {
+		t.Errorf("off, level only: %+v\n%s", eff, cfg)
+	}
+	// A file with errors does not keep the switch on.
+	f.switchOn(t, plainKey, "")
+	f.writeConfig(t, "default: nope\n")
+	if d, eff = f.gateSet(t, plainKey, GateEdit{Op: "off"}); d.Gate.On || len(eff.Errors) != 0 {
+		t.Errorf("off with a broken config.yaml: %+v", eff)
 	}
 }
 
@@ -264,7 +281,7 @@ func TestGateOffAll(t *testing.T) {
 	f.switchOn(t, plainKey, "")
 	f.switchOn(t, gateKey, "full")
 	g, eff := f.gateSet(t, GlobalKey, GateEdit{Op: "off-all"})
-	if eff.Apps != 2 || len(eff.Errors) != 0 || len(g.Gate.Enabled) != 0 {
+	if eff.Apps != 2 || len(eff.Errors) != 0 || len(g.Gate.Enabled) != 0 || len(g.Gate.Unused) != 0 {
 		t.Errorf("off-all: %+v %+v", eff, g.Gate.Enabled)
 	}
 	if got := f.read(t, f.fp.OverridePath(plainID, false)); got != string(orig) {

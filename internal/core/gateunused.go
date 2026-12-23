@@ -19,7 +19,8 @@ import (
 // app is uninstalled some other way; the global gate tab lists
 // them, and the uninstall dialog offers to delete them with the app. The
 // tab lists the sections of installed apps that are switched off too:
-// switching off keeps them, and the app's page does not show them.
+// switching off keeps those that name commands, and the app's page does
+// not show them.
 
 // GateUnused is what gate keeps for an app no visible installation has,
 // or for one that is switched off.
