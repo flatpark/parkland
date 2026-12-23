@@ -778,16 +778,18 @@ const warnText = (a, w) => (w === "gate-blocked" && a.gate_talk_reason === "glob
   : t(WARN[w] || w));
 const warnTitle = (a) => a.warnings.map((w) => warnText(a, w)).join("\n");
 
-// appMarks are an app's state marks as badges: running, ⚠, gate level,
+// appMarks are an app's state marks as badges: running, ⚠, gate,
 // configured; the pinned title uses them (a list row has listStates). The remote has its own badge
 // (originBadge), styled the same for every remote.
 const modTitle = (a) => a.has_override ? t("Has a user override") : t("Only turned-off entries");
 const originBadge = (a) => `<span class="badge origin">${esc(remoteOf(a))}</span>`;
+// gateTitle: the mark itself only says gate; a level's name means nothing there.
+const gateTitle = (a) => (a.gate_active ? t("Runs commands on the host through gate (level {0})", a.gate_level) : t("gate blocked"));
 function appMarks(a) {
   const marks = [];
   if (a.running) marks.push(`<span class="dot" title="${esc(t("Running"))}"></span>`);
   if (a.warnings && a.warnings.length) marks.push(`<span class="badge warn" title="${esc(warnTitle(a))}">⚠</span>`);
-  if (a.gate) marks.push(`<span class="badge gate${a.gate_active ? " live" : ""}" title="gate">${esc(a.gate_active ? a.gate_level : t("gate blocked"))}</span>`);
+  if (a.gate) marks.push(`<span class="badge gate${a.gate_active ? " live" : ""}" title="${esc(gateTitle(a))}">${esc(a.gate_active ? "gate" : t("gate blocked"))}</span>`);
   if (a.has_override || a.has_parked) marks.push(`<span class="badge mod" title="${esc(modTitle(a))}">${esc(t("configured"))}</span>`);
   if (a.patch) marks.push(`<span class="badge patch" title="${esc(patchTitle(a.patch))}">${esc(t("rpak patch"))}</span>`);
   return marks.join("");
@@ -801,7 +803,7 @@ function listStates(a) {
   if (a.running) out.push(st("run", t("running"), t("Running")));
   if (a.warnings && a.warnings.length) out.push(st("warn", t("warning"), warnTitle(a)));
   if (a.global_denied) out.push(st("gdeny", t("denied globally"), t("The global settings take some of this app's permissions away")));
-  if (a.gate) out.push(st(a.gate_active ? "gate" : "gate off", a.gate_active ? a.gate_level : t("gate blocked"), "gate"));
+  if (a.gate) out.push(st(a.gate_active ? "gate" : "gate off", a.gate_active ? "gate" : t("gate blocked"), gateTitle(a)));
   if (a.has_override || a.has_parked) out.push(st("mod", t("configured"), modTitle(a)));
   if (a.patch) out.push(st("patch", t("rpak patch"), patchTitle(a.patch)));
   return out.join("");
@@ -826,7 +828,7 @@ function fitStates() {
 }
 
 // A list row is the name with the remote at the right end and, below it when
-// there is any, the states (running, ⚠, gate level, configured) and, when
+// there is any, the states (running, ⚠, gate, configured) and, when
 // the same id is installed twice, the installation; a row with no second
 // line has its name centred beside the icon.
 function renderList() {
@@ -1027,7 +1029,7 @@ function appPage(d) {
   const gateTab = d.gate && !d.gate.self;
   if (tab === "gate" && !gateTab) tab = "perm";
   const tabs = [["perm", t("Permissions")]];
-  if (gateTab) tabs.push(["gate", "gate"]);
+  if (gateTab) tabs.push(["gate", "Gate"]);
   tabs.push(["disk", t("Disk")], ["about", t("About")]);
   h += tabsBar(tabs, tab);
   if (tab === "disk") return h + diskTab(d) + `</div>`;
@@ -1049,7 +1051,7 @@ function appPage(d) {
 function globalPage(d) {
   let h = `<div class="page"><div class="meta facts">${esc(t("Your global override, for every app; an app's own settings win over it."))} <code>${esc(d.override_path)}</code></div>`;
   const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ["runtime", t("Runtime")], ["remote", t("Remotes")]];
-  if (d.gate) tabs.push(["gate", "gate"]);
+  if (d.gate) tabs.push(["gate", "Gate"]);
   tabs.push(["export", t("Export")]);
 
   h += tabsBar(tabs, gtab);
@@ -1660,7 +1662,7 @@ function gateCard(p, a) {
   let h = `<div class="pad">${gateSwitch(p)}${gateMessage()}`;
   if (!p.on) {
     h += gateSuggestion(p) + `</div>`;
-    return tabCard("gate", "gate", h, doc);
+    return tabCard("gate", "Gate", h, doc);
   }
   h += gateBanners(p, edit) + gateProblems(p);
   const extra = [];
@@ -1696,7 +1698,7 @@ function gateCard(p, a) {
       <div class="note">${esc(t("Level {0}; assuming the sandbox {1} it and the host {2} it.", r.level, r.sandbox_has ? t("has") : t("lacks"), r.host_has ? t("has") : t("lacks")))}${r.asked_host ? " " + esc(t("This step asks the host.")) : ""}</div>`}</div>`;
   }
   h += `</div>`;
-  return tabCard("gate", "gate", h, doc);
+  return tabCard("gate", "Gate", h, doc);
 }
 
 // st is the host side's status file in a line.
@@ -1752,7 +1754,7 @@ function gateGlobalCard(p) {
     <span>exclude_path</span><span>${(p.exclude_path || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || none}</span>
     <span>${esc(t("Apps with an entry:"))}</span><span>${(p.apps || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || esc(t("(none)"))}</span></div>
     <div class="note">${esc(t("The search paths are edited in config.yaml by hand; reopening Parkland syncs the apps switched on."))}</div></div>`;
-  return card("ggate", esc(t("gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
+  return card("ggate", esc(t("Gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
 }
 
 // gateKeptDesc words what gate keeps for an app (GateUnused).
