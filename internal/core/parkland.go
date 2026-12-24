@@ -97,6 +97,8 @@ type Parkland struct {
 	remotes  map[string]map[string]string      // installation path → remote → url
 	patches  map[string]map[string]patches.App // installation path → ref → rpak's record
 	seen     map[string]string                 // watched file → fingerprint
+	// miseJobs are the apps' last changes of their mise tools, by app id.
+	miseJobs map[string]*miseJob
 	// undo is what the last global layer edit's files were (global.go).
 	undo []fileSnap
 
@@ -300,6 +302,8 @@ type AppRow struct {
 	// GlobalDenied: the user global override takes something away from
 	// the app (Detail.GlobalDenied says what).
 	GlobalDenied bool `json:"global_denied,omitempty"`
+	// Mise: the app declares org.flatpark.Mise.
+	Mise bool `json:"mise,omitempty"`
 	// Patch is what rpak patch changed about the app (nil: nothing).
 	Patch *PatchInfo `json:"patch,omitempty"`
 }
@@ -376,6 +380,7 @@ func (p *Parkland) row(a *installs.App, remotes map[string]map[string]string, ru
 			r.GateTalkReason = gateTalkReason(st, talk)
 		}
 	}
+	r.Mise = usesMise(a)
 	denied, _, _ := globalDenied(st)
 	r.GlobalDenied = len(denied) > 0
 	if r.Patch = p.patchOf(a); r.Patch != nil && r.Patch.Lost {

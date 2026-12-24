@@ -28,6 +28,8 @@ type Detail struct {
 	SystemOverride bool         `json:"system_override,omitempty"`
 	Portals        *PortalPanel `json:"portals,omitempty"`
 	Gate           *GatePanel   `json:"gate,omitempty"`
+	// Mise is the mise tab (apps that declare org.flatpark.Mise).
+	Mise *MisePanel `json:"mise,omitempty"`
 	// About is the app's About tab; Options its FlatPark suggestions
 	// (flatpark::option::*, none for most apps).
 	About   *About      `json:"about,omitempty"`

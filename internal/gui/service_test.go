@@ -765,7 +765,7 @@ func TestServiceDiskAndUninstall(t *testing.T) {
 	if err := s.OpenDir(data); err != nil || len(opened) != 1 || opened[0] != data {
 		t.Errorf("open %v %v", err, opened)
 	}
-	for _, bad := range []string{"/etc", fp.Home, filepath.Join(data, "config")} {
+	for _, bad := range []string{"/etc", fp.Home, filepath.Join(data, "nope")} {
 		if err := s.OpenDir(bad); err == nil {
 			t.Errorf("opened %s", bad)
 		}

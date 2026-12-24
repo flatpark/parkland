@@ -690,14 +690,22 @@ func (p *Parkland) DiskRefresh(key string) error {
 }
 
 // OpenablePath checks a directory the page offers to open: an app's data
-// directory or another directory of ~/.var/app.
+// directory, or a directory in one (the mise tab's), that is in
+// ~/.var/app also once links are followed.
 func (p *Parkland) OpenablePath(path string) (string, error) {
 	clean := filepath.Clean(path)
 	va := p.varApp()
-	if filepath.Dir(clean) != va {
+	if !isAncestor(va, clean) || clean == va {
 		return "", ErrNotListed
 	}
-	fi, err := os.Lstat(clean)
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return "", err
+	}
+	if rva, err := filepath.EvalSymlinks(va); err != nil || !isAncestor(rva, real) {
+		return "", ErrNotListed
+	}
+	fi, err := os.Stat(real)
 	if err != nil {
 		return "", err
 	}

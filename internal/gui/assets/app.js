@@ -30,6 +30,7 @@ const DOCS = {
   store: { zh: "https://flatpark.org/zh-Hans/docs/users/permission-store/", en: "https://flatpark.org/docs/users/permission-store/" },
   trust: { zh: "https://flatpark.org/zh-Hans/docs/project/trust/", en: "https://flatpark.org/docs/project/trust/" },
   gate: { zh: "https://github.com/flatpark/gate#levels", en: "https://github.com/flatpark/gate#levels" },
+  mise: { zh: "https://flatpark.org/zh-Hans/docs/users/mise/", en: "https://flatpark.org/docs/users/mise/" },
 };
 
 let env = {};
@@ -171,6 +172,8 @@ const STATUS = {
   // gate switched on (the app's override has the switch).
   gate: { label: "gate on", test: (a) => a.gate },
   patch: { label: "rpak patch", test: (a) => !!a.patch },
+  // apps that declare org.flatpark.Mise.
+  mise: { label: "uses mise", test: (a) => a.mise },
   options: { label: "has FlatPark suggestions", test: (a) => a.has_options },
   warn: { label: "has ⚠", test: (a) => (a.warnings || []).length > 0 },
   gdeny: { label: "affected by a global deny", test: (a) => a.global_denied },
@@ -406,7 +409,7 @@ function choices(field) {
   if (field === "remote") return counts(remoteOf, (r) => (isFlatParkRemote(r) ? 1 : 0)).map(([r, c]) => [r, r, c]);
   if (field === "runtime") return counts(runtimeKey).map(([r, c]) => [r, r, c]);
   return Object.entries(STATUS).map(([k, x]) => [k, t(x.label), apps.filter(x.test).length])
-    .filter(([k, , c]) => (k !== "gate" && k !== "patch") || c > 0);
+    .filter(([k, , c]) => !["gate", "patch", "mise"].includes(k) || c > 0);
 }
 function advTerms(c, i) {
   const list = termsFor(adv.q);
@@ -1030,12 +1033,14 @@ function appPage(d) {
   // gate has a tab of its own on every app but Parkland.
   const gateTab = d.gate && !d.gate.self;
   if (tab === "gate" && !gateTab) tab = "perm";
-  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ...(gateTab ? [["gate", "Gate"]] : []), ["about", t("About")]];
+  if (tab === "mise" && !d.mise) tab = "perm";
+  const tabs = [["perm", t("Permissions")], ["disk", t("Disk")], ...(gateTab ? [["gate", "Gate"]] : []), ...(d.mise ? [["mise", "mise"]] : []), ["about", t("About")]];
   h += tabsBar(tabs, tab);
   if (tab === "disk") return h + diskTab(d) + `</div>`;
   if (tab === "about") return h + aboutTab(d) + `</div>`;
   h += restartBanner(d);
   if (tab === "gate") return h + gateCard(d.gate, a) + `</div>`;
+  if (tab === "mise") return h + miseCard(d.mise, a) + `</div>`;
   for (const e of d.errors || []) h += `<div class="banner err">${esc(t("flatpak cannot read this file, and the app will not start:"))} <code>${esc(e)}</code></div>`;
   if (d.system_override) h += `<div class="banner info">${esc(t("This app also has a system override (set by an administrator, read-only here); your settings win over it."))}</div>`;
   h += globalDeniedBanner(d);
@@ -1558,6 +1563,205 @@ function portalsCard(p) {
 function effectiveCard(d) {
   return card("effective", `${esc(t("Effective permissions"))} <span class="note">${esc(d.global ? t("The global override's content") : t("the same as flatpak info --show-permissions prints"))}</span>`,
     `<pre class="effective">${esc(d.effective || t("(none)"))}</pre>`);
+}
+
+// ---------- mise ----------
+
+// miseCard is an app's mise tab: the switch (FLATPARK_MISE in the
+// override), the tools the app's own global config asks for, and what the
+// app's own mise does to them in management mode, with its output while
+// it runs.
+function miseCard(m, a) {
+  const doc = `<a data-open="mise">${esc(t("Documentation"))}</a>`;
+  const job = m.job, running = !!(job && job.running);
+  const act = mgmt && mgmt.active, run = act && m.on && !busy && !running;
+  const dis = (ok) => (ok ? "" : `disabled${act ? "" : offTitle(mgmt)}`);
+  const below = !m.on && m.source && m.source !== "user-app";
+  // A config file, by its name in the config directory or its path; paths
+  // in the home directory are written with ~.
+  const home = m.data_dir.split("/.var/app/")[0];
+  const conf = (name, path) => `<a data-miseconf="${esc(path || m.config_dir + "/" + name)}" title="${esc(t("Show the file"))}">${esc(name || (path.startsWith(home + "/") ? "~" + path.slice(home.length) : path))}</a>`;
+  let h = `<div class="pad"><div class="gatesw"><label class="switch"><input type="checkbox" data-misesw ${m.on ? "checked" : ""} ${busy ? "disabled" : ""}><span></span></label>
+    <div class="grow"><b>${esc(m.on ? t("On") : t("Off"))}</b>
+    <div class="note">${esc(m.on ? t("Tools installed with mise come first in the app's PATH.") : t("The app runs as if mise were not there; the installed tools are kept."))}</div>
+    ${below ? `<div class="note">${esc(t("FLATPARK_MISE={0} comes from {1}; switching on unsets it in this app's override.", m.value, srcName(m.source)))}</div>` : ""}
+    <div class="note">${esc(t("Each app has its own tools, in its own folder; other apps do not see them."))}</div></div></div>`;
+  if (!m.extension) h += `<div class="banner">${esc(t("org.flatpark.Mise is not installed: flatpak installs it with the app; update or reinstall {0} to get it.", a.name))}</div>`;
+  for (const e of m.errors || []) h += `<div class="banner err"><code>${esc(e)}</code></div>`;
+  if (!m.seeded && (m.suggested || []).length) h += `<div class="banner info">${esc(t("The package suggests {0}; they are added to the app's mise config the first time mise runs in it. Install them with Install missing tools.", m.suggested.join(listSeparator())))}</div>`;
+  h += `</div>`;
+  const tools = m.tools || [];
+  if (!tools.length) h += `<div class="pad note">${esc(t("The app's global mise config has no tools."))}</div>`;
+  h += tools.map((x) => {
+    const vs = x.versions.map((v) => `<span class="mver"><code>${esc(v.version)}</code>${(v.aliases || []).length ? ` <span class="note">${esc(v.aliases.join(", "))}</span>` : ""}
+      <button class="gx" data-miseop="uninstall" data-tool="${esc(x.name)}" data-ver="${esc(v.version)}" title="${esc(t("Uninstall {0}", x.name + "@" + v.version))}" aria-label="${esc(t("Uninstall {0}", x.name + "@" + v.version))}" ${dis(run)}>×</button></span>`).join(" ");
+    return `<div class="item"><div class="txt"><div class="label"><code>${esc(x.name)}</code>${x.full && x.full !== x.name ? ` <span class="note">${esc(x.full)}</span>` : ""}
+      ${x.versions.length ? "" : ` <span class="badge warn">${esc(t("not installed"))}</span>`}</div>
+      <div class="desc">${esc(t("Global config asks for {0}", x.requested || "latest"))} <span class="note">(${conf(x.config)})</span></div>${vs ? `<div class="desc">${vs}</div>` : ""}</div>
+      <div class="ctl"><button class="btn small" data-miseop="unuse" data-tool="${esc(x.name)}" ${dis(run)}>${esc(t("Remove"))}</button></div></div>`;
+  }).join("");
+  if (m.others) h += `<div class="pad note">${esc(t("{0} more tools come from other mise configs:", m.others))} ${(m.other_configs || []).map((p) => conf("", p)).join(" · ") || esc(t("(none found)"))}</div>`;
+  h += `<div class="pad"><form class="add" data-miseuse><input placeholder="${esc(t("Tool, such as node@24 or aqua:cli/cli"))}" spellcheck="false" ${dis(run)}><button class="btn small" ${dis(run)}>${esc(t("Install"))}</button></form>
+    <div class="note">${esc(t("Runs mise use -g in the app: installs the tool and adds it to the app's global config."))} <a data-url="${MISE_REGISTRY}" title="${MISE_REGISTRY}">${esc(t("Tools you can install"))}</a></div></div>`;
+  h += `<div class="pad btnrow"><button class="btn small" data-miseop="install" ${dis(run && m.missing > 0)}>${esc(m.missing ? t("Install missing tools ({0})", m.missing) : t("Install missing tools"))}</button>
+    <button class="btn small" data-miseop="prune" ${dis(run)}>${esc(t("Remove unused versions"))}</button>
+    <button class="btn small danger" data-miseop="delete" ${dis(act && !busy && !running)}>${esc(t("Delete all mise data"))}</button>${act ? "" : mgmtNote(mgmt)}</div>`;
+  if (act && !m.on) h += `<div class="pad note">${esc(t("mise is off for this app: switch it on to install or remove tools."))}</div>`;
+  h += `<div class="pad" id="misejob">${miseJobHTML(job)}</div>`;
+  // A folder mise has not made yet cannot be opened.
+  const opn = (p, ok) => `<button class="btn small" data-opendir="${esc(p)}" ${ok ? "" : `disabled title="${esc(t("Not created yet"))}"`}>${esc(t("Open"))}</button>`;
+  const none = (ok) => (ok ? "" : ` <span class="note">(${esc(t("not created yet"))})</span>`);
+  h += `<div class="pad mdirs"><span>${esc(t("Data"))}</span><span><code class="path">${esc(m.data_dir)}</code>${none(m.data_exists)}</span>${opn(m.data_dir, m.data_exists)}
+    <span>${esc(t("Config"))}</span><span><code class="path">${esc(m.config_dir)}</code>${none(m.config_exists)}${(m.configs || []).length ? `<div class="note">${m.configs.map((c) => conf(c.name)).join(" · ")}</div>` : ""}</span>${opn(m.config_dir, m.config_exists)}</div>`;
+  if (running) misePoll(detail.key);
+  return tabCard("mise", "mise", h, doc);
+}
+
+const MISE_REGISTRY = "https://mise.jdx.dev/registry.html";
+
+// miseHidden are the apps whose finished job the user closed.
+const miseHidden = new Set();
+// misePolling are the apps whose job is being followed.
+const misePolling = new Set();
+
+// miseLog is mise's output as a terminal would leave it: escape codes
+// out, a line rewritten after \r shows its last state.
+function miseLog(s) {
+  return (s || "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split("\n").map((l) => l.split("\r").filter((x) => x !== "").pop() || "").join("\n");
+}
+
+// miseJobHTML is the job's state: while it runs a progress bar and the
+// output as it comes; when done, how it ended with the output.
+function miseJobHTML(j) {
+  if (!j || (!j.running && miseHidden.has(detail && detail.key))) return "";
+  // The command as the user would type it in the app: mise and its
+  // arguments (they follow --cwd=/ and the app id); delete's rm as it is.
+  const c = j.command || [], i = c.indexOf("--cwd=/");
+  const shown = i >= 0 ? "mise " + c.slice(i + 2).join(" ") : c.filter((x) => x !== "flatpak-spawn" && x !== "--host").join(" ");
+  const r = j.result || {};
+  const head = j.running ? `<span class="spin"></span>${esc(t("Running"))}: <code>${esc(shown)}</code>`
+    : `<b class="${r.ok ? "" : "err"}">${esc(r.ok ? t("Done") : t("mise failed"))}</b> <code>${esc(shown)}</code>${r.ok ? "" : ` <span class="note">${esc(r.error || "")}</span>`}
+      <button class="btn small" data-act="mise-job-close">${esc(t("Close"))}</button>`;
+  const log = miseLog(j.output).trim();
+  return `<div class="mjob">${head}${j.running ? `<div class="mprog"><span></span></div>` : ""}${log ? `<pre class="output">${esc(log)}</pre>` : ""}</div>`;
+}
+
+// misePoll follows an app's job until it is done, drawing its part of
+// the tab in place (the rest of the page is left as it is); then reads
+// the page again.
+async function misePoll(key) {
+  if (misePolling.has(key)) return;
+  misePolling.add(key);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 400));
+      let j;
+      try { j = await call("MiseJob", key); } catch (e) { break; }
+      if (detail && detail.key === key && detail.mise) {
+        detail.mise.job = j;
+        const el = document.getElementById("misejob");
+        if (el && j && j.running) {
+          const pre = el.querySelector("pre");
+          const atEnd = !pre || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+          el.innerHTML = miseJobHTML(j);
+          const np = el.querySelector("pre");
+          if (np && atEnd) np.scrollTop = np.scrollHeight;
+        }
+      }
+      if (!j || !j.running) {
+        if (j && j.result) j.result.ok ? toast(t("Done")) : toast(t("mise failed"), true);
+        break;
+      }
+    }
+  } finally {
+    misePolling.delete(key);
+  }
+  if (detail && detail.key === key) {
+    try { detail = await call("Detail", key); } catch (e) { /* keep the page */ }
+    patchRow();
+    renderDetail();
+    const pre = document.querySelector("#misejob pre");
+    if (pre) pre.scrollTop = pre.scrollHeight;
+  }
+}
+
+// miseConf shows one of the app's mise config files: its own are in
+// the page; a tracked one is read when asked (on the host in management
+// mode, when the sandbox cannot see it).
+async function miseConf(path) {
+  if (!detail || !detail.mise) return;
+  const m = detail.mise, key = detail.key;
+  const own = (m.configs || []).find((x) => x.path === path);
+  let content = own ? own.content : null, err = "";
+  if (!own) {
+    try {
+      const r = await call("MiseConfigFile", key, path);
+      if (r.error) err = r.code === "management" ? t("The sandbox cannot read this file; with management mode Parkland reads it on the host.") : r.error;
+      else content = r.content;
+    } catch (e) { err = String(e.message || e); }
+  }
+  const d = $("#dlg");
+  d.innerHTML = `<h2>${esc(path.split("/").pop())}</h2><div><code class="path">${esc(path)}</code></div>
+    ${err ? `<div class="banner">${esc(err)}</div>` : `<pre class="output tall">${esc(content || t("(empty file)"))}</pre>`}
+    <div class="row">${own ? `<button class="btn" data-opendir="${esc(m.config_dir)}">${esc(t("Open folder"))}</button>` : ""}<button class="btn primary" data-ans="ok">${esc(t("Close"))}</button></div>`;
+  d.querySelector('[data-ans="ok"]').onclick = () => d.close();
+  d.oncancel = null;
+  d.showModal();
+}
+
+// srcName is a layer's name in words.
+function srcName(s) {
+  return ({ manifest: t("the manifest"), "system-global": t("the system global override"), "system-app": t("the system override"),
+    "user-global": t("the global override"), "user-app": t("the app's override") })[s] || s;
+}
+
+// setMise switches mise on or off for the shown app.
+async function setMise(on) {
+  if (!detail || busy) return;
+  busy = true;
+  try {
+    const r = await call("SetMise", detail.key, on, detail.revision);
+    if (r.detail) detail = r.detail;
+    if (!r.error) edited.add(detail.key);
+    if (r.conflict) toast(t("The file changed outside; reloaded from disk, this change was not written."), true);
+    else if (r.error) toast(t("Not changed: {0}", r.error), true);
+  } catch (e) {
+    toast(String(e.message || e), true);
+  } finally {
+    busy = false;
+  }
+  patchRow();
+  renderDetail();
+}
+
+// miseRun starts a change of the app's tools in its own mise (management
+// mode), after asking for what cannot be undone; the tab then shows its
+// output until it is done.
+async function miseRun(op, tool, version) {
+  if (!detail || !detail.mise || busy) return;
+  const m = detail.mise, name = detail.app.name, key = detail.key;
+  const spec = version ? `${tool}@${version}` : tool;
+  const confirm = {
+    uninstall: [t("Uninstall {0}?", spec), t("The version is deleted from {0}; the global config is left as it is.", name), t("Uninstall")],
+    unuse: [t("Remove {0}?", tool), t("{0} is taken out of the app's global config, and its versions that no config uses any more are uninstalled.", tool), t("Remove")],
+    prune: [t("Remove unused versions?"), t("mise uninstalls the versions that no config it knows of uses (the global config and the projects it has seen)."), t("Remove")],
+    delete: [t("Delete all mise data of {0}?", name), `${t("Everything mise installed and configured in the app is deleted, the package's suggested tools included; they come back the next time mise runs in it.")} ${t("If it is running, quit it first.")}`, t("Delete")],
+  }[op];
+  if (confirm) {
+    const paths = op === "delete" ? `<p><code class="path">${esc(m.data_dir)}</code><br><code class="path">${esc(m.config_dir)}</code></p>` : "";
+    if (!(await ask(confirm[0], `${paths}<p class="note">${esc(confirm[1])}</p>`, confirm[2]))) return;
+  }
+  let r;
+  try { r = await call("MiseStart", key, { op, tool: tool || "", version: version || "" }); } catch (e) { r = { error: String(e.message || e) }; }
+  if (r.error) {
+    toast(r.code === "management" ? t("needs management mode") : r.code === "busy" ? t("mise is still running for this app") : r.error, true);
+    return;
+  }
+  miseHidden.delete(key);
+  if (detail && detail.key === key && detail.mise) detail.mise.job = r.job;
+  renderDetail();
+  const el = document.getElementById("misejob");
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 // ---------- gate ----------
@@ -3011,7 +3215,7 @@ async function refocus() {
 // ---------- events ----------
 
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-gatelevel],[data-gateop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-exptool],#global-btn,#reload-btn,#settings-btn");
+  const el = ev.target.closest("[data-key],[data-act],[data-open],[data-portal],[data-revert],[data-revoke],[data-park],[data-unpark],[data-forget],[data-gatelevel],[data-gateop],[data-fold],[data-nav],[data-only],[data-tab],[data-fopen],[data-fclear],[data-uncond],[data-adv],[data-fbatch],[data-pfilter],[data-help],[data-measure],[data-opendir],[data-url],[data-diskapp],[data-mgmt],[data-diskdel],[data-ovdel],[data-rtdel],[data-rtpin],[data-rmdel],[data-rmon],[data-rminfo],[data-ans],[data-layer],[data-exempt],[data-exptool],[data-miseop],[data-miseconf],#global-btn,#reload-btn,#settings-btn");
   if (!el) return;
   const d = el.dataset;
   if (d.ans !== undefined) {
@@ -3112,6 +3316,9 @@ document.addEventListener("click", async (ev) => {
   if (d.unpark) return apply({ op: "unpark", entry: d.unpark, name: d.name });
   if (d.forget) return apply({ op: "forget", entry: d.forget, name: d.name });
   if (d.gatelevel) return gateSet({ op: "level", level: d.gatelevel });
+  if (d.miseop && el.tagName === "BUTTON") return miseRun(d.miseop, d.tool, d.ver);
+  if (d.miseconf) return miseConf(d.miseconf);
+  if (d.act === "mise-job-close" && detail) { miseHidden.add(detail.key); const el2 = document.getElementById("misejob"); if (el2) el2.innerHTML = ""; return; }
   if (d.gateop && el.tagName === "BUTTON") return gateSet({ op: d.gateop, list: d.list || "", name: d.name || "" });
 });
 
@@ -3295,6 +3502,7 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.option) return setOption(el.dataset.option, el.checked);
   // The gate switch: back as it was until the change is made
   // (switching on asks first).
+  if (el.dataset.misesw !== undefined) { const on = el.checked; el.checked = !on; return setMise(on); }
   if (el.dataset.gatesw !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: on ? "on" : "off" }); }
   if (el.dataset.gatelogin !== undefined) { const on = el.checked; el.checked = !on; return gateSet({ op: "use-login", on }); }
   if (el.dataset.gateplace) return gateSet({ op: "place", list: el.value, name: el.dataset.gateplace });
@@ -3323,6 +3531,7 @@ document.addEventListener("submit", (ev) => {
     return gateSet({ op: "place", list: "include_path", name: v.trim() });
   }
   if (f.dataset.gateadd !== undefined && detail && detail.gate) return addCommand(v.trim());
+  if (f.dataset.miseuse !== undefined && detail && detail.mise) { input.value = ""; return miseRun("use", v.trim()); }
   if (f.dataset.add && detail && detail.global) {
     // The global page writes its layer as is: an entry to allow, or a
     // deny (asked first, with which apps lose it).

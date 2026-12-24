@@ -46,6 +46,7 @@ func (p *Parkland) Detail(key string) (*Detail, error) {
 	}
 	d.Portals = p.portalPanel(a.ID)
 	d.Gate = p.gatePanel(a, st, cfg)
+	d.Mise = p.misePanel(a, st)
 	d.About = p.about(a)
 	if info, err := p.metainfo(a); err == nil {
 		d.Options = optionRows(info, st)
