@@ -433,7 +433,7 @@ func TestLang(t *testing.T) {
 		"LANG=zh_CN.UTF-8":                 "zh",
 		"LANG=en_US.UTF-8":                 "en",
 		"LANGUAGE=zh_TW:en":                "zh",
-		"LC_ALL=de_DE.UTF-8 LANG=zh_CN":    "en",
+		"LC_ALL=ja_JP.UTF-8 LANG=zh_CN":    "en",
 		"":                                 "en",
 		"FPM_LANG=zh LANG=en_US.UTF-8":     "zh",
 		"LC_MESSAGES=zh_CN.UTF-8 LANG=C":   "zh",

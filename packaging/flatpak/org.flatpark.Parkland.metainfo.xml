@@ -5,6 +5,14 @@
   <name xml:lang="zh-Hans">Parkland</name>
   <summary>Flatpak permissions and apps, in one place</summary>
   <summary xml:lang="zh-Hans">Flatpak 应用的权限与管理，集中在一处</summary>
+  <summary xml:lang="de">Flatpak-Berechtigungen und Apps an einem Ort</summary>
+  <summary xml:lang="es">Permisos y apps de Flatpak en un solo lugar</summary>
+  <summary xml:lang="fr">Autorisations et applications Flatpak, au même endroit</summary>
+  <summary xml:lang="id">Izin dan aplikasi Flatpak di satu tempat</summary>
+  <summary xml:lang="nl">Flatpak-machtigingen en -apps op één plek</summary>
+  <summary xml:lang="it">Permessi e app Flatpak in un unico posto</summary>
+  <summary xml:lang="pl">Uprawnienia i aplikacje Flatpak w jednym miejscu</summary>
+  <summary xml:lang="pt-BR">Permissões e apps Flatpak em um só lugar</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="org.flatpark">
@@ -47,6 +55,24 @@
     <keyword xml:lang="zh-Hans">权限</keyword>
     <keyword xml:lang="zh-Hans">沙盒</keyword>
     <keyword xml:lang="zh-Hans">沙箱</keyword>
+    <keyword xml:lang="de">Berechtigungen</keyword>
+    <keyword xml:lang="de">Deinstallieren</keyword>
+    <keyword xml:lang="es">Permisos</keyword>
+    <keyword xml:lang="es">Desinstalar</keyword>
+    <keyword xml:lang="fr">Autorisations</keyword>
+    <keyword xml:lang="fr">Bac à sable</keyword>
+    <keyword xml:lang="fr">Désinstaller</keyword>
+    <keyword xml:lang="id">Izin</keyword>
+    <keyword xml:lang="id">Copot pemasangan</keyword>
+    <keyword xml:lang="nl">Machtigingen</keyword>
+    <keyword xml:lang="nl">Deïnstalleren</keyword>
+    <keyword xml:lang="it">Permessi</keyword>
+    <keyword xml:lang="it">Disinstalla</keyword>
+    <keyword xml:lang="pl">Uprawnienia</keyword>
+    <keyword xml:lang="pl">Piaskownica</keyword>
+    <keyword xml:lang="pl">Odinstaluj</keyword>
+    <keyword xml:lang="pt-BR">Permissões</keyword>
+    <keyword xml:lang="pt-BR">Desinstalar</keyword>
   </keywords>
   <recommends>
     <control>keyboard</control>
