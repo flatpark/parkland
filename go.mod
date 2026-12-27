@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/flatpark/gate v0.1.1
+	github.com/flatpark/gate v0.1.2
 	github.com/flatpark/rpak v0.5.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/wailsapp/wails/v3 v3.0.0-beta.28

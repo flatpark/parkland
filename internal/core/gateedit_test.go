@@ -328,11 +328,23 @@ func TestGateOnlyUp(t *testing.T) {
 	if d = f.switchOn(t, gateKey, ""); d.Gate.Version != "0.5.0" {
 		t.Errorf("new app on %s", d.Gate.Version)
 	}
-	// GC keeps both (in use, and the newest two).
+	// GC: 0.4.0, carried, is on no override and nothing running names it.
 	g, eff := f.gateSet(t, GlobalKey, GateEdit{Op: "gc"})
-	if len(eff.Removed) != 0 || !reflect.DeepEqual(g.Gate.Deployed, []string{"0.4.0", "0.5.0"}) {
+	if !eff.Tidied || !slices.Contains(eff.Removed, f.deploy().PayloadDir("0.4.0")) || !reflect.DeepEqual(g.Gate.Deployed, []string{"0.5.0"}) {
 		t.Errorf("gc: %+v %v", eff, g.Gate.Deployed)
 	}
+	// A sandbox started on 0.4.0 still runs: it stays.
+	if _, err := f.deploy().Install(gatepayload.Fake("0.4.0")); err != nil {
+		t.Fatal(err)
+	}
+	inst := filepath.Join(f.fp.RunDir, ".flatpak", "17")
+	os.MkdirAll(inst, 0o755)
+	os.WriteFile(filepath.Join(inst, ".ref"), nil, 0o644)
+	os.WriteFile(filepath.Join(inst, "info"), []byte("[Environment]\nLD_PRELOAD="+f.deploy().PayloadDir("0.4.0")+"/lib/libgate.so\n"), 0o644)
+	if g, eff = f.gateSet(t, GlobalKey, GateEdit{Op: "gc"}); len(eff.Removed) != 0 || !reflect.DeepEqual(g.Gate.Deployed, []string{"0.4.0", "0.5.0"}) {
+		t.Errorf("gc with 0.4.0 running: %+v %v", eff, g.Gate.Deployed)
+	}
+	os.RemoveAll(inst)
 	if _, err := f.deploy().Install(gatepayload.Fake("0.6.0")); err != nil {
 		t.Fatal(err)
 	}

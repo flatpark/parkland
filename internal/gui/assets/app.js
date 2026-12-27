@@ -1974,7 +1974,7 @@ function gateGlobalCard(p) {
   h += `<div class="kv">
     <span>ROOT</span><span><code>${esc(p.root)}</code></span>
     <span>${esc(t("Carried by Parkland"))}</span><span>${p.carried ? `<code>${esc(p.carried)}</code>` : `<span class="note">${esc(t("None (this build carries no payload)"))}</span>`}</span>
-    <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>`).join(" ") || none}
+    <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>${en.some((a) => a.version === v) ? "" : ` <span class="note">${esc(t("unused"))}</span>`}`).join(" ") || none}
       <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
     <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
     ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Command rules are kept."))}</span></div>` : ""}</div>`;
@@ -2044,7 +2044,7 @@ function effectLines(eff, name) {
     if (eff.kept) out.push({ text: t("Its command rules are kept.") });
   }
   else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
-  else if (eff.removed) out.push({ text: eff.removed.length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
+  else if (eff.tidied) out.push({ text: (eff.removed || []).length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
   else if (eff.rewrote && !eff.changed) out.push({ text: t("The override's entries were updated (payload {0}); takes effect when {1} restarts.", eff.version || "", name || t("these apps")) });
   else if (eff.changed) {
     const who = eff.global ? t("the apps switched on") : name;

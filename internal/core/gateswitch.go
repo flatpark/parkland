@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/flatpark/gate/deploy"
 	"github.com/flatpark/gate/gateconf"
@@ -418,17 +420,19 @@ func (p *Parkland) GateStartup() []error {
 // gateTidy clears out below ROOT what nothing uses any more (DESIGN,
 // gate 开关): the directories of apps no override switches on
 // (an app switched off by hand, or by an older gate), the
-// development builds (0.3.2-18-gHASH, 0.4.0-dev) no override names that a
-// release at least as new is deployed or carried for, and then what
-// deploy.GC removes (payloads nothing names but the newest two, their
-// shims, dead temporaries). It runs when the window starts and for the global page's
-// gc. It returns what it removed.
+// development builds (0.3.2-18-gHASH, 0.4.0-dev) no override and no
+// running sandbox names that a release at least as new is deployed or
+// carried for, and then what deploy.GC removes (payloads nothing names
+// but the newest, or the newest two when what runs is not known; their
+// shims; dead temporaries). It runs when the window starts and for the
+// global page's gc. It returns what it removed.
 func (p *Parkland) gateTidy() ([]string, error) {
 	d := p.gateDeploy()
 	apps, err := d.Enabled()
 	if err != nil {
 		return nil, err
 	}
+	running := p.gateRunning()
 	on, used := map[string]bool{}, map[string]bool{}
 	for _, a := range apps {
 		on[a.App], used[a.Version] = true, true
@@ -454,14 +458,38 @@ func (p *Parkland) gateTidy() ([]string, error) {
 		}
 	}
 	for _, v := range versions {
-		if release != "" && !used[v] && !isRelease(v) && deploy.CompareVersions(v, release) < 0 {
+		if release != "" && !used[v] && !running.Names(d, v) && !isRelease(v) && deploy.CompareVersions(v, release) < 0 {
 			if os.RemoveAll(d.PayloadDir(v)) == nil {
 				removed = append(removed, d.PayloadDir(v))
 			}
 		}
 	}
-	gc, err := d.GC()
+	gc, err := d.GC(running)
 	return append(removed, gc...), err
+}
+
+// gateRunning is what the running sandboxes were started with, for
+// gateTidy: read from $XDG_RUNTIME_DIR/.flatpak outside a sandbox,
+// through the host in the management mode (a sandbox sees only its own
+// instance there), and nil, not known, otherwise or when that fails.
+func (p *Parkland) gateRunning() *deploy.Running {
+	if !p.env.InSandbox {
+		r, err := deploy.ReadRunning(p.env.RuntimeDir())
+		if err != nil {
+			return nil
+		}
+		return r
+	}
+	if !p.Management().Active {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res := p.runHost(ctx, p.hostCommand("sh", "-c", deploy.RunningScript))
+	if !res.OK {
+		return nil
+	}
+	return deploy.ParseRunning([]byte(res.Output))
 }
 
 // isRelease: a version a release was made of, MAJOR.MINOR.PATCH and
