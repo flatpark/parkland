@@ -13,6 +13,11 @@
   <summary xml:lang="it">Permessi e app Flatpak in un unico posto</summary>
   <summary xml:lang="pl">Uprawnienia i aplikacje Flatpak w jednym miejscu</summary>
   <summary xml:lang="pt-BR">Permissões e apps Flatpak em um só lugar</summary>
+  <summary xml:lang="ja">Flatpak アプリとその権限をまとめて管理</summary>
+  <summary xml:lang="ru">Приложения Flatpak и их разрешения в одном месте</summary>
+  <summary xml:lang="cs">Aplikace Flatpak a jejich oprávnění na jednom místě</summary>
+  <summary xml:lang="uk">Застосунки Flatpak та їхні дозволи в одному місці</summary>
+  <summary xml:lang="sv">Flatpak-appar och deras behörigheter på ett ställe</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="org.flatpark">
@@ -73,6 +78,21 @@
     <keyword xml:lang="pl">Odinstaluj</keyword>
     <keyword xml:lang="pt-BR">Permissões</keyword>
     <keyword xml:lang="pt-BR">Desinstalar</keyword>
+    <keyword xml:lang="ja">権限</keyword>
+    <keyword xml:lang="ja">サンドボックス</keyword>
+    <keyword xml:lang="ja">アンインストール</keyword>
+    <keyword xml:lang="ru">Разрешения</keyword>
+    <keyword xml:lang="ru">Песочница</keyword>
+    <keyword xml:lang="ru">Удаление</keyword>
+    <keyword xml:lang="cs">Oprávnění</keyword>
+    <keyword xml:lang="cs">Izolované prostředí</keyword>
+    <keyword xml:lang="cs">Odinstalace</keyword>
+    <keyword xml:lang="uk">Дозволи</keyword>
+    <keyword xml:lang="uk">Пісочниця</keyword>
+    <keyword xml:lang="uk">Видалення</keyword>
+    <keyword xml:lang="sv">Behörigheter</keyword>
+    <keyword xml:lang="sv">Sandlåda</keyword>
+    <keyword xml:lang="sv">Avinstallation</keyword>
   </keywords>
   <recommends>
     <control>keyboard</control>
