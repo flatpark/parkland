@@ -324,6 +324,16 @@ func TestCleanupStaysInApp(t *testing.T) {
 	if r := run("org.example.Alias", "cache"); r.OK {
 		t.Error("cache cleanup accepted a redirected app directory")
 	}
+	cache := filepath.Join(app, "cache")
+	if err := os.Symlink(filepath.Join(outside, "cache"), cache); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(miseID, "cache"); !r.OK {
+		t.Fatalf("cache link cleanup: %+v", r)
+	}
+	if _, err := os.Lstat(cache); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("cache link should be gone: %v", err)
+	}
 	if err := os.Rename(filepath.Join(app, "data"), filepath.Join(app, "old-data")); err != nil {
 		t.Fatal(err)
 	}

@@ -180,6 +180,17 @@ func isDir(path string) bool {
 	return err == nil && fi.IsDir()
 }
 
+// openMiseRoot anchors the app directory lookup in ~/.var/app so an
+// app-directory link cannot point the reader outside the app data tree.
+func (p *Parkland) openMiseRoot(id string) (*os.Root, error) {
+	root, err := os.OpenRoot(p.varApp())
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.OpenRoot(id)
+}
+
 // misePanel reads an app's mise tab (nil: it does not declare mise).
 func (p *Parkland) misePanel(a *installs.App, st *perms.Stack) *MisePanel {
 	if !usesMise(a) {
@@ -200,14 +211,14 @@ func (p *Parkland) misePanel(a *installs.App, st *perms.Stack) *MisePanel {
 		}
 	}
 	app := filepath.Join(p.varApp(), a.ID)
-	root, err := os.OpenRoot(app)
+	root, err := p.openMiseRoot(a.ID)
 	if err != nil {
 		return m
 	}
 	defer root.Close()
 	const data, config = "data/mise", "config/mise"
 	m.DataExists, m.ConfigExists = miseIsDir(root, data), miseIsDir(root, config)
-	_, err = root.Stat(filepath.Join(data, ".flatpark-seeded"))
+	_, err = root.Stat(miseLocalPath(root, filepath.Join(data, ".flatpark-seeded")))
 	m.Seeded = err == nil
 	installed, err := readMiseInstalls(root, filepath.Join(data, "installs"))
 	if err != nil {
@@ -216,7 +227,7 @@ func (p *Parkland) misePanel(a *installs.App, st *perms.Stack) *MisePanel {
 	var tools []MiseTool
 	used := map[int]bool{}
 	for _, f := range miseConfigFiles(root, config) {
-		b, err := readMiseFile(root, f)
+		b, err := readMiseFile(root, miseLocalPath(root, f))
 		if err != nil {
 			m.Errors = append(m.Errors, err.Error())
 			continue
@@ -271,7 +282,7 @@ func miseConfigFiles(root *os.Root, dir string) []string {
 			out = append(out, f)
 		}
 	}
-	ds, _ := fs.ReadDir(root.FS(), filepath.Join(dir, "conf.d"))
+	ds, _ := fs.ReadDir(root.FS(), miseLocalPath(root, filepath.Join(dir, "conf.d")))
 	for _, d := range ds {
 		if strings.HasSuffix(d.Name(), ".toml") && !d.IsDir() {
 			out = append(out, filepath.Join(dir, "conf.d", d.Name()))
@@ -280,13 +291,42 @@ func miseConfigFiles(root *os.Root, dir string) []string {
 	return out
 }
 
+// miseLocalPath preserves absolute links that name a path inside the app.
+// Resolve only their app-relative spelling. Every lookup and the final
+// open still use root, including when a link changes during resolution.
+func miseLocalPath(root *os.Root, path string) string {
+	original := path
+	for range 40 {
+		if _, err := root.Stat(path); err == nil {
+			return path
+		}
+		replaced := false
+		for prefix := path; prefix != "."; prefix = filepath.Dir(prefix) {
+			target, err := root.Readlink(prefix)
+			if err != nil {
+				continue
+			}
+			rel, inside := strings.CutPrefix(target, root.Name()+"/")
+			if inside && fs.ValidPath(rel) {
+				path = rel + path[len(prefix):]
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			return path
+		}
+	}
+	return original
+}
+
 func miseIsDir(root *os.Root, path string) bool {
-	fi, err := root.Stat(path)
+	fi, err := root.Stat(miseLocalPath(root, path))
 	return err == nil && fi.IsDir()
 }
 
 func miseIsRegular(root *os.Root, path string) bool {
-	fi, err := root.Stat(path)
+	fi, err := root.Stat(miseLocalPath(root, path))
 	return err == nil && fi.Mode().IsRegular()
 }
 
@@ -360,6 +400,7 @@ type miseInstall struct {
 // version and links to them (latest, 24); .mise-installs.toml (and each
 // tool's .mise.backend.toml) names the tool and its backend.
 func readMiseInstalls(root *os.Root, dir string) ([]miseInstall, error) {
+	dir = miseLocalPath(root, dir)
 	ents, err := fs.ReadDir(root.FS(), dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -690,7 +731,7 @@ func (p *Parkland) streamHost(ctx context.Context, argv []string, w io.Writer) H
 // of its state directory's tracked-configs (XDG_STATE_HOME is
 // ~/.var/app/<id>/.local/state), outside the app's own global config.
 func miseTracked(root *os.Root, configDir string) []string {
-	dir := filepath.Join(".local", "state", "mise", "tracked-configs")
+	dir := miseLocalPath(root, filepath.Join(".local", "state", "mise", "tracked-configs"))
 	ents, _ := fs.ReadDir(root.FS(), dir)
 	var out []string
 	for _, e := range ents {
@@ -718,7 +759,7 @@ func miseOtherConfigs(root *os.Root, app, configDir string, others []miseInstall
 			out = append(out, path)
 			continue
 		}
-		b, err := readMiseFile(root, rel)
+		b, err := readMiseFile(root, miseLocalPath(root, rel))
 		if err != nil {
 			continue
 		}
@@ -752,7 +793,7 @@ func (p *Parkland) MiseConfigFile(key, path string) (string, error) {
 	if !usesMise(a) || err != nil || !filepath.IsLocal(rel) {
 		return "", ErrMiseConfig
 	}
-	root, err := os.OpenRoot(app)
+	root, err := p.openMiseRoot(a.ID)
 	if err != nil {
 		return "", err
 	}
@@ -762,6 +803,6 @@ func (p *Parkland) MiseConfigFile(key, path string) (string, error) {
 		!slices.Contains(miseTracked(root, filepath.Join(app, config)), path) {
 		return "", ErrMiseConfig
 	}
-	b, err := readMiseFile(root, rel)
+	b, err := readMiseFile(root, miseLocalPath(root, rel))
 	return string(b[:min(len(b), miseOutputMax)]), err
 }

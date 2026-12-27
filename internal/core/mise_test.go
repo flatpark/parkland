@@ -297,8 +297,9 @@ func miseRun(t *testing.T, p *Parkland, key string, op MiseOp) (*HostResult, err
 	if err != nil {
 		return nil, err
 	}
+	// A fast job can finish before MiseStart returns its snapshot.
 	if !j.Running {
-		t.Errorf("%+v: not running when started", op)
+		return j.Result, nil
 	}
 	for range 500 {
 		if j = p.MiseJobOf(key); !j.Running {
@@ -434,5 +435,67 @@ func TestMiseConfigStaysInApp(t *testing.T) {
 	}
 	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
 		t.Error("external config was read")
+	}
+}
+
+func TestMisePreviewThroughAbsoluteAppLinks(t *testing.T) {
+	f := miseFixture(t)
+	app := filepath.Join(f.p.varApp(), miseID)
+	if err := os.Rename(filepath.Join(app, "config"), filepath.Join(app, "local-config")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(app, "local-config"), filepath.Join(app, "config")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, app, map[string]string{"project.toml": "[tools]\nuv = \"latest\"\n"})
+	link := filepath.Join(app, "config/mise/conf.d/project.toml")
+	if err := os.Symlink(filepath.Join(app, "project.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.p.Detail(miseKey)
+	if err != nil || !d.Mise.ConfigExists {
+		t.Fatalf("app-local config: %+v, %v", d, err)
+	}
+	if !slices.ContainsFunc(d.Mise.Configs, func(c MiseConfig) bool {
+		return c.Path == link && strings.Contains(c.Content, "uv")
+	}) {
+		t.Errorf("app-local preview missing: %+v", d.Mise.Configs)
+	}
+	if content, err := f.p.MiseConfigFile(miseKey, link); err != nil || !strings.Contains(content, "uv") {
+		t.Errorf("app-local preview: %q, %v", content, err)
+	}
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"project.toml": "[tools]\nexternal = \"1\"\n"})
+	target := filepath.Join(app, "project.toml")
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "project.toml"), target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
+		t.Error("app-local alias to an external config was accepted")
+	}
+}
+
+func TestMiseRootStaysInAppDataTree(t *testing.T) {
+	f := miseFixture(t)
+	app := filepath.Join(f.p.varApp(), miseID)
+	outside := filepath.Join(t.TempDir(), "relocated")
+	if err := os.Rename(app, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, app); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.p.Detail(miseKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Mise.ConfigExists || len(d.Mise.Configs) != 0 {
+		t.Errorf("config found through external app directory link: %+v", d.Mise)
+	}
+	if _, err := f.p.MiseConfigFile(miseKey, filepath.Join(app, "config/mise/config.toml")); err == nil {
+		t.Error("preview opened a file through an external app directory link")
 	}
 }
