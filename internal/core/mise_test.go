@@ -176,6 +176,10 @@ func TestMisePanel(t *testing.T) {
 	if d, _ := ps.Detail(miseKey); !reflect.DeepEqual(d.Mise.OtherConfigs, []string{filepath.Join(f.fp.Home, "gone", "mise.toml"), filepath.Join(proj, "mise.toml")}) {
 		t.Errorf("sandbox, no mode: %v", d.Mise.OtherConfigs)
 	}
+	hidden := filepath.Join(f.fp.Home, "gone", "mise.toml")
+	if _, err := ps.MiseConfigFile(miseKey, hidden); !errors.Is(err, ErrNoManagement) {
+		t.Errorf("host-only preview without management: %v", err)
+	}
 	var hostRan [][]string
 	pm := sandboxedRun(t, f, infoWith, func(ctx context.Context, argv []string) (string, int, error) {
 		hostRan = append(hostRan, argv)
@@ -187,6 +191,19 @@ func TestMisePanel(t *testing.T) {
 	}
 	if len(hostRan) != 1 || hostRan[0][0] != "flatpak-spawn" {
 		t.Errorf("host ran %q", hostRan)
+	}
+
+	// Simulate a project config visible only on the host.
+	const hostContent = "[tools]\nnode = \"24\"\n"
+	pm = sandboxedRun(t, f, infoWith, func(_ context.Context, argv []string) (string, int, error) {
+		want := []string{"flatpak-spawn", "--host", "cat", "--", hidden}
+		if !slices.Equal(argv, want) {
+			t.Errorf("host preview ran %q, want %q", argv, want)
+		}
+		return hostContent, 0, nil
+	})
+	if content, err := pm.MiseConfigFile(miseKey, hidden); err != nil || content != hostContent {
+		t.Errorf("host-only preview: %q, %v", content, err)
 	}
 
 	// The tab's folders open; a link out of ~/.var/app does not.
@@ -297,8 +314,9 @@ func miseRun(t *testing.T, p *Parkland, key string, op MiseOp) (*HostResult, err
 	if err != nil {
 		return nil, err
 	}
+	// A fast job can finish before MiseStart returns its snapshot.
 	if !j.Running {
-		t.Errorf("%+v: not running when started", op)
+		return j.Result, nil
 	}
 	for range 500 {
 		if j = p.MiseJobOf(key); !j.Running {
@@ -361,12 +379,11 @@ func TestMiseRun(t *testing.T) {
 	if _, err := p.MiseStart(miseKey, MiseOp{Op: "install"}); !errors.Is(err, ErrMiseOff) {
 		t.Errorf("off: %v", err)
 	}
-	app := filepath.Join(f.fp.Home, ".var", "app", miseID)
 	if _, err := miseRun(t, p, miseKey, MiseOp{Op: "delete"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flatpak-spawn", "--host", "rm", "-rf", "--one-file-system", "--", filepath.Join(app, "data", "mise"), filepath.Join(app, "config", "mise")}
-	if len(*ran) != 1 || !reflect.DeepEqual((*ran)[0], want) {
+	if len(*ran) != 1 || !slices.Equal((*ran)[0][:3], []string{"flatpak-spawn", "--host", "sh"}) ||
+		!slices.Equal((*ran)[0][5:], []string{"sh", p.varApp(), miseID}) {
 		t.Errorf("delete ran %q", *ran)
 	}
 
@@ -412,5 +429,50 @@ func TestTailBuffer(t *testing.T) {
 	b.Write([]byte("bc"))
 	if s := b.String(); len(s) != miseOutputMax || !strings.HasSuffix(s, "abc") {
 		t.Errorf("len %d suffix %q", len(s), s[len(s)-3:])
+	}
+}
+
+func TestMiseConfigStaysInApp(t *testing.T) {
+	f := miseFixture(t)
+	app := filepath.Join(f.p.varApp(), miseID)
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"project.toml": "[tools]\nexternal = \"1\"\n"})
+	link := filepath.Join(app, "config", "mise", "conf.d", "external.toml")
+	if err := os.Symlink(filepath.Join(outside, "project.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.p.Detail(miseKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range d.Mise.Configs {
+		if c.Path == link {
+			t.Errorf("external config appeared in preview: %q", c.Path)
+		}
+	}
+	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
+		t.Error("external config was read")
+	}
+}
+
+func TestMiseRootStaysInAppDataTree(t *testing.T) {
+	f := miseFixture(t)
+	app := filepath.Join(f.p.varApp(), miseID)
+	outside := filepath.Join(t.TempDir(), "relocated")
+	if err := os.Rename(app, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, app); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.p.Detail(miseKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Mise.ConfigExists || len(d.Mise.Configs) != 0 {
+		t.Errorf("config found through external app directory link: %+v", d.Mise)
+	}
+	if _, err := f.p.MiseConfigFile(miseKey, filepath.Join(app, "config/mise/config.toml")); err == nil {
+		t.Error("preview opened a file through an external app directory link")
 	}
 }

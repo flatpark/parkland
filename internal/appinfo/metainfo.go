@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/flatpark/parkland/locales"
@@ -98,16 +99,6 @@ func Candidates(deployDir, id string) []string {
 	return out
 }
 
-// Find returns the metainfo file of the app deployed in deployDir ("" none).
-func Find(deployDir, id string) string {
-	for _, p := range Candidates(deployDir, id) {
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-			return p
-		}
-	}
-	return ""
-}
-
 // ErrNoMetainfo: the app ships no metainfo file.
 var ErrNoMetainfo = errors.New("no metainfo file")
 
@@ -129,14 +120,29 @@ func fileStamp(fi os.FileInfo) string {
 // Load reads the metainfo of the app deployed in deployDir, cached by
 // path, modification time and size. The result is shared: do not change it.
 func Load(deployDir, id string) (*Info, error) {
-	p := Find(deployDir, id)
-	if p == "" {
+	root, err := os.OpenRoot(deployDir)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNoMetainfo
 	}
-	fi, err := os.Stat(p)
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
+	for _, name := range Candidates(".", id) {
+		if fi, err := root.Stat(name); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		f, fi, err := openRegular(root, name)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return loadMetainfo(filepath.Join(deployDir, name), f, fi)
+	}
+	return nil, ErrNoMetainfo
+}
+
+func loadMetainfo(p string, f *os.File, fi os.FileInfo) (*Info, error) {
 	st := fileStamp(fi)
 	cacheMu.Lock()
 	c, ok := cache[p]
@@ -144,24 +150,30 @@ func Load(deployDir, id string) (*Info, error) {
 	if ok && c.stamp == st {
 		return c.info, c.err
 	}
-	info, err := ParseFile(p)
+	info, err := parseMetainfo(p, f, fi)
 	cacheMu.Lock()
 	cache[p] = cached{st, info, err}
 	cacheMu.Unlock()
 	return info, err
 }
 
-// ParseFile parses one metainfo file.
-func ParseFile(path string) (*Info, error) {
-	f, err := os.Open(path)
+func openRegular(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer f.Close()
 	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
+	if err == nil && fi.Mode().IsRegular() {
+		return f, fi, nil
 	}
+	f.Close()
+	if err == nil {
+		err = fmt.Errorf("%s: expected a regular file", name)
+	}
+	return nil, nil, err
+}
+
+func parseMetainfo(path string, f *os.File, fi os.FileInfo) (*Info, error) {
 	if fi.Size() > 8<<20 {
 		return nil, fmt.Errorf("%s: too large", path)
 	}

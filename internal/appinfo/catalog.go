@@ -26,11 +26,16 @@ func CatalogPath(installation, remote, arch string) string {
 	if remote == "" || strings.ContainsAny(remote, "/\x00") || remote == "." || remote == ".." {
 		return ""
 	}
-	dir := filepath.Join(installation, "appstream", remote, arch, "active")
+	dir := filepath.Join(installation, "appstream", remote, arch)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
 	for _, name := range []string{"appstream.xml", "appstream.xml.gz"} {
-		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-			return p
+		rel := filepath.Join("active", name)
+		if fi, err := root.Stat(rel); err == nil && fi.Mode().IsRegular() {
+			return filepath.Join(dir, rel)
 		}
 	}
 	return ""
@@ -60,13 +65,19 @@ type catalogSlot struct {
 	err   error
 }
 
-// OpenCatalog returns the index of a catalogue file, reading it when it is
-// new or changed. Concurrent callers of one file wait for one reading.
+// OpenCatalog indexes the file selected by CatalogPath when new or changed.
+// Concurrent callers of one file wait for one reading.
 func OpenCatalog(path string) (*Catalog, error) {
-	fi, err := os.Stat(path)
+	root, err := os.OpenRoot(filepath.Dir(filepath.Dir(path)))
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
+	f, fi, err := openRegular(root, filepath.Join("active", filepath.Base(path)))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	st := fileStamp(fi)
 	catMu.Lock()
 	slot := catalogs[path]
@@ -80,17 +91,12 @@ func OpenCatalog(path string) (*Catalog, error) {
 	if slot.stamp == st && (slot.cat != nil || slot.err != nil) {
 		return slot.cat, slot.err
 	}
-	slot.cat, slot.err = readCatalog(path)
+	slot.cat, slot.err = readCatalog(path, f)
 	slot.stamp = st
 	return slot.cat, slot.err
 }
 
-func readCatalog(path string) (*Catalog, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+func readCatalog(path string, f *os.File) (*Catalog, error) {
 	var r io.Reader = f
 	if strings.HasSuffix(path, ".gz") {
 		gz, err := gzip.NewReader(bufio.NewReaderSize(f, 1<<16))
@@ -101,7 +107,7 @@ func readCatalog(path string) (*Catalog, error) {
 		r = gz
 	}
 	c := &Catalog{Path: path, apps: map[string][]catEntry{}}
-	err = splitComponents(r, func(comp []byte) {
+	err := splitComponents(r, func(comp []byte) {
 		c.Components++
 		c.add(comp)
 	})

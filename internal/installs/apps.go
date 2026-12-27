@@ -183,22 +183,32 @@ func readDesktop(app *App, opts Options) *Problem {
 
 var iconSizes = []string{"scalable", "512x512", "256x256", "192x192", "128x128", "96x96", "64x64", "48x48", "32x32", "24x24", "16x16"}
 
-// findIcon resolves an Icon= value to a file in the app's exported hicolor
-// theme (export/share/icons), largest first. Absolute paths are used as
-// they are when they exist.
+// findIcon resolves an Icon= value within the deployment, preferring
+// the largest exported icon for a theme name.
 func findIcon(deployDir, icon string) string {
+	root, err := os.OpenRoot(deployDir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
 	if filepath.IsAbs(icon) {
-		if _, err := os.Stat(icon); err == nil {
-			return icon
+		rel, err := filepath.Rel(deployDir, icon)
+		if err == nil && filepath.IsLocal(rel) {
+			if fi, err := root.Stat(rel); err == nil && fi.Mode().IsRegular() {
+				return filepath.Join(deployDir, rel)
+			}
 		}
 		return ""
 	}
-	base := filepath.Join(deployDir, "export", "share", "icons", "hicolor")
+	if filepath.Base(icon) != icon {
+		return ""
+	}
+	base := filepath.Join("export", "share", "icons", "hicolor")
 	for _, size := range iconSizes {
 		for _, ext := range []string{".svg", ".png"} {
 			p := filepath.Join(base, size, "apps", icon+ext)
-			if _, err := os.Stat(p); err == nil {
-				return p
+			if fi, err := root.Stat(p); err == nil && fi.Mode().IsRegular() {
+				return filepath.Join(deployDir, p)
 			}
 		}
 	}

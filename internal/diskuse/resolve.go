@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // Where a filesystem permission points: flatpak's names
@@ -169,18 +171,21 @@ func (h Host) Resolve(name string) Target {
 
 // Readable reports whether this process can list (or read) path.
 func Readable(path string) bool {
-	f, err := os.Open(path)
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if fi.Mode().IsRegular() {
+		return unix.Faccessat(unix.AT_FDCWD, path, unix.R_OK, unix.AT_EACCESS) == nil
+	}
+	if !fi.IsDir() {
+		return false
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	if fi.IsDir() {
-		_, err = f.ReadDir(1)
-		return err == nil || errors.Is(err, io.EOF)
-	}
-	return true
+	_, err = f.ReadDir(1)
+	return err == nil || errors.Is(err, io.EOF)
 }

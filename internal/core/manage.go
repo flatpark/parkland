@@ -84,6 +84,40 @@ func (p *Parkland) dataDir(path string) (string, error) {
 	return clean, nil
 }
 
+// miseDeleteCommand enters and verifies each parent on the host.
+// Relative rm operands keep using the checked directory even if its name
+// is replaced after cd. rm removes symlink operands themselves.
+func (p *Parkland) miseDeleteCommand(id string) []string {
+	const script = `
+refuse() {
+    printf 'Cannot enter cleanup directory: %s\n' "$expected" >&2
+    exit 1
+}
+enter() {
+    expected=${PWD%/}/$1
+    if [ ! -e "./$1" ] && [ ! -L "./$1" ]; then
+        exit 0
+    fi
+    cd -P "./$1" || refuse
+}
+cd -P "$1" || exit 1
+enter "$2"
+[ "$PWD" = "$expected" ] || refuse
+app=$PWD
+status=0
+for parent in data config; do
+    (
+        enter "$parent"
+        case "$PWD" in
+            "$app"/*) exec rm -rf --one-file-system -- mise ;;
+            *) refuse ;;
+        esac
+    ) || status=1
+done
+exit "$status"`
+	return p.hostCommand("sh", "-c", script, "sh", p.varApp(), id)
+}
+
 // DeleteData deletes an app's data directory in ~/.var/app (installed or
 // left over), or with cacheOnly only its cache directory, which flatpak
 // makes again when the app next starts.

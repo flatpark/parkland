@@ -324,3 +324,36 @@ func TestIsValidName(t *testing.T) {
 		}
 	}
 }
+
+func TestIconStaysInDeployment(t *testing.T) {
+	deploy := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "icon.svg")
+	if err := os.WriteFile(outside, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := findIcon(deploy, outside); got != "" {
+		t.Errorf("external absolute icon selected: %q", got)
+	}
+	const icon = "org.example.Icon"
+	path := filepath.Join(deploy, "export/share/icons/hicolor/scalable/apps", icon+".svg")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatal(err)
+	}
+	if got := findIcon(deploy, icon); got != "" {
+		t.Errorf("external icon link selected: %q", got)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{icon, path} {
+		if got := findIcon(deploy, name); got != path {
+			t.Errorf("deployment icon %q resolved to %q", name, got)
+		}
+	}
+}

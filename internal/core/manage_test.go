@@ -12,6 +12,7 @@ import (
 
 	"github.com/flatpark/parkland/internal/diskuse"
 	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 // managed is a sandboxed Parkland over the disk fixture whose host
@@ -305,5 +306,49 @@ func TestDiskMeasureOnHost(t *testing.T) {
 	}
 	if s := p.disk.Get(target); s.State != diskuse.StateDone || s.Bytes != 4096 {
 		t.Errorf("status %+v", s)
+	}
+}
+
+func TestMiseCleanupStaysInApp(t *testing.T) {
+	p := &Parkland{env: installs.Env{Home: t.TempDir()}}
+	app := filepath.Join(p.varApp(), miseID)
+	put(t, app, map[string]string{"data/mise/tool": "local", "config/mise/config.toml": "local"})
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"mise/keep": "external"})
+	run := func(id string) HostResult {
+		t.Helper()
+		return p.runHost(context.Background(), p.miseDeleteCommand(id))
+	}
+	if err := os.Symlink(outside, filepath.Join(p.varApp(), "org.example.Alias")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("org.example.Alias"); r.OK {
+		t.Error("mise cleanup accepted a redirected app directory")
+	}
+	if err := os.Rename(filepath.Join(app, "data"), filepath.Join(app, "old-data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(miseID); r.OK {
+		t.Error("mise cleanup accepted a redirected data directory")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "mise", "keep")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("old-data", filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(miseID); !r.OK {
+		t.Fatalf("app-local cleanup: %+v", r)
+	}
+	for _, name := range []string{"old-data/mise", "config/mise"} {
+		if _, err := os.Stat(filepath.Join(app, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be gone: %v", name, err)
+		}
 	}
 }

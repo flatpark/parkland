@@ -338,3 +338,63 @@ func TestTextVariants(t *testing.T) {
 		t.Errorf("missing translation: %+v", got)
 	}
 }
+
+func TestMetainfoStaysInDeployment(t *testing.T) {
+	deploy, outside := t.TempDir(), t.TempDir()
+	const id = "org.example.Fixture"
+	const content = "<component><id>" + id + "</id><name>Fixture</name></component>"
+	name := "files/share/metainfo/" + id + ".metainfo.xml"
+	writeMeta(t, outside, name, content)
+	link := filepath.Join(deploy, name)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, name), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(deploy, id); err != ErrNoMetainfo {
+		t.Fatalf("external metainfo: %v", err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	writeMeta(t, deploy, "files/share/local.xml", content)
+	if err := os.Symlink("../local.xml", link); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := Load(deploy, id); err != nil || info.Name["en"] != "Fixture" {
+		t.Fatalf("deployment-local metainfo: %+v, %v", info, err)
+	}
+}
+
+func TestCatalogStaysInCheckout(t *testing.T) {
+	inst, outside := t.TempDir(), t.TempDir()
+	dir := filepath.Join(inst, "appstream", "test", "x86_64")
+	writeMeta(t, dir, "checkout/unused.xml", catalogXML)
+	writeMeta(t, outside, "appstream.xml", catalogXML)
+	if err := os.Symlink("checkout", filepath.Join(dir, "active")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "appstream.xml"), filepath.Join(dir, "checkout", "appstream.xml")); err != nil {
+		t.Fatal(err)
+	}
+	if path := CatalogPath(inst, "test", "x86_64"); path != "" {
+		t.Errorf("external catalogue selected: %q", path)
+	}
+	path := filepath.Join(dir, "active", "appstream.xml")
+	if _, err := OpenCatalog(path); err == nil {
+		t.Error("external catalogue opened")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "checkout", "unused.xml"), path); err != nil {
+		t.Fatal(err)
+	}
+	if got := CatalogPath(inst, "test", "x86_64"); got != path {
+		t.Errorf("active catalogue: %q, want %q", got, path)
+	}
+	if cat, err := OpenCatalog(path); err != nil || cat.Components != 3 {
+		t.Fatalf("active catalogue: %+v, %v", cat, err)
+	}
+}

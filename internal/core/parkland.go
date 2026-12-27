@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/flatpark/gate/deploy"
 	"github.com/flatpark/gate/gateconf"
@@ -430,13 +432,36 @@ func (p *Parkland) Resolve(idOrKey string) string {
 	return rowKey(a)
 }
 
-// IconPath is the icon file of an app row ("" none).
-func (p *Parkland) IconPath(key string) string {
+// Icon reads the image selected from the app's deployment (empty when unavailable).
+func (p *Parkland) Icon(key string) (string, []byte) {
 	a, err := p.find(key)
-	if err != nil {
-		return ""
+	if err != nil || a.Icon == "" {
+		return "", nil
 	}
-	return a.Icon
+	rel, err := filepath.Rel(a.DeployDir, a.Icon)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", nil
+	}
+	root, err := os.OpenRoot(a.DeployDir)
+	if err != nil {
+		return "", nil
+	}
+	defer root.Close()
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", nil
+	}
+	defer f.Close()
+	const maxIconSize = 1 << 20
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxIconSize {
+		return "", nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxIconSize+1))
+	if err != nil || len(data) > maxIconSize {
+		return "", nil
+	}
+	return a.Icon, data
 }
 
 func (p *Parkland) stack(a *installs.App) *perms.Stack {

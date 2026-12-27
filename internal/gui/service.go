@@ -440,16 +440,8 @@ func (s *Service) Focus(key string) Refresh {
 
 // Icon is an app's icon as a data: URL ("" none).
 func (s *Service) Icon(key string) string {
-	p := s.p.IconPath(key)
+	p, data := s.p.Icon(key)
 	if p == "" {
-		return ""
-	}
-	fi, err := os.Stat(p)
-	if err != nil || fi.Size() > 1<<20 {
-		return ""
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
 		return ""
 	}
 	mime := "image/png"
