@@ -84,6 +84,34 @@ func (p *Parkland) dataDir(path string) (string, error) {
 	return clean, nil
 }
 
+// removeAppChildrenCommand enters and verifies each parent on the host.
+// Relative rm operands keep using the checked directory even if its name
+// is replaced after cd. rm removes symlink operands themselves.
+func (p *Parkland) removeAppChildrenCommand(id, kind string) []string {
+	const script = `
+enter() {
+    expected=${PWD%/}/$1
+    if [ ! -e "./$1" ] && [ ! -L "./$1" ]; then
+        exit 0
+    fi
+    if ! cd -P "./$1" || [ "$PWD" != "$expected" ]; then
+        printf 'Cannot enter cleanup directory: %s\n' "$expected" >&2
+        exit 1
+    fi
+}
+cd -P "$1" || exit 1
+enter "$2"
+if [ "$3" = cache ]; then
+    exec rm -rf --one-file-system -- cache
+fi
+status=0
+for parent in data config; do
+    (enter "$parent"; exec rm -rf --one-file-system -- mise) || status=1
+done
+exit "$status"`
+	return p.hostCommand("sh", "-c", script, "sh", p.varApp(), id, kind)
+}
+
 // DeleteData deletes an app's data directory in ~/.var/app (installed or
 // left over), or with cacheOnly only its cache directory, which flatpak
 // makes again when the app next starts.
@@ -95,16 +123,17 @@ func (p *Parkland) DeleteData(ctx context.Context, path string, cacheOnly bool) 
 	if !p.Management().Active {
 		return nil, ErrNoManagement
 	}
-	target := dir
+	argv := p.hostCommand("rm", "-rf", "--one-file-system", "--", dir)
 	if cacheOnly {
-		target = filepath.Join(dir, "cache")
+		target := filepath.Join(dir, "cache")
 		if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
 			return &HostResult{OK: true}, nil
 		}
+		argv = p.removeAppChildrenCommand(filepath.Base(dir), "cache")
 	}
 	// rm does not follow links inside; --one-file-system leaves alone what
 	// is mounted below.
-	r := p.runHost(ctx, p.hostCommand("rm", "-rf", "--one-file-system", "--", target))
+	r := p.runHost(ctx, argv)
 	p.disk.Forget(dir, p.varApp())
 	return &r, nil
 }

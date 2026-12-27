@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -126,8 +125,8 @@ func TestMisePanel(t *testing.T) {
 
 	// The configs mise tracked: the project's that asks for github-cli
 	// is listed; one asking for nothing installed and a gone one are not.
-	proj := filepath.Join(f.fp.Home, "proj")
-	other := filepath.Join(f.fp.Home, "other")
+	proj := filepath.Join(app, "proj")
+	other := filepath.Join(app, "other")
 	tracked := filepath.Join(app, ".local", "state", "mise", "tracked-configs")
 	for _, x := range []struct{ dir, content string }{
 		{proj, "[tools]\n\"aqua:cli/cli\" = \"2\"\n"},
@@ -144,7 +143,7 @@ func TestMisePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, to := range map[string]string{"a": filepath.Join(proj, "mise.toml"), "b": filepath.Join(other, "mise.toml"),
-		"c": filepath.Join(f.fp.Home, "gone", "mise.toml"), "d": filepath.Join(app, "config", "mise", "config.toml")} {
+		"c": filepath.Join(app, "gone", "mise.toml"), "d": filepath.Join(app, "config", "mise", "config.toml")} {
 		if err := os.Symlink(to, filepath.Join(tracked, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -168,25 +167,26 @@ func TestMisePanel(t *testing.T) {
 		t.Errorf("configs %+v", d.Mise.Configs)
 	}
 
-	// In the sandbox, which cannot see the home directory: without
-	// management mode a tracked config outside ~/.var/app it cannot read
-	// is listed (here the gone one; the test's files are readable); with
-	// it the host reads them, and only the project's is.
-	ps, _ := sandboxed(t, f, infoWithout, 0)
-	if d, _ := ps.Detail(miseKey); !reflect.DeepEqual(d.Mise.OtherConfigs, []string{filepath.Join(f.fp.Home, "gone", "mise.toml"), filepath.Join(proj, "mise.toml")}) {
-		t.Errorf("sandbox, no mode: %v", d.Mise.OtherConfigs)
+	// A tracked path outside the app is a reference in either mode.
+	outside := filepath.Join(f.fp.Home, "external", "mise.toml")
+	put(t, f.fp.Home, map[string]string{"external/mise.toml": "[tools]\nruby = \"3\"\n"})
+	if err := os.Symlink(outside, filepath.Join(tracked, "external")); err != nil {
+		t.Fatal(err)
 	}
-	var hostRan [][]string
-	pm := sandboxedRun(t, f, infoWith, func(ctx context.Context, argv []string) (string, int, error) {
-		hostRan = append(hostRan, argv)
-		out, err := exec.CommandContext(ctx, argv[2], argv[3:]...).Output()
-		return string(out), 0, err
-	})
-	if d, _ := pm.Detail(miseKey); !reflect.DeepEqual(d.Mise.OtherConfigs, []string{filepath.Join(proj, "mise.toml")}) {
-		t.Errorf("sandbox, host read: %v", d.Mise.OtherConfigs)
-	}
-	if len(hostRan) != 1 || hostRan[0][0] != "flatpak-spawn" {
-		t.Errorf("host ran %q", hostRan)
+	for _, info := range []string{infoWithout, infoWith} {
+		ps, ran := sandboxed(t, f, info, 0)
+		d, err := ps.Detail(miseKey)
+		want := []string{outside, filepath.Join(proj, "mise.toml")}
+		slices.Sort(want)
+		if err != nil || !reflect.DeepEqual(d.Mise.OtherConfigs, want) {
+			t.Fatalf("tracked configs: %+v, %v", d, err)
+		}
+		if _, err := ps.MiseConfigFile(miseKey, outside); !errors.Is(err, ErrMiseConfig) {
+			t.Errorf("external preview: %v", err)
+		}
+		if len(*ran) != 0 {
+			t.Errorf("tracked paths ran host commands: %q", *ran)
+		}
 	}
 
 	// The tab's folders open; a link out of ~/.var/app does not.
@@ -195,7 +195,7 @@ func TestMisePanel(t *testing.T) {
 			t.Errorf("open %s: %v", dir, err)
 		}
 	}
-	if err := os.Symlink(proj, filepath.Join(app, "out")); err != nil {
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(app, "out")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.p.OpenablePath(filepath.Join(app, "out")); err == nil {
@@ -361,12 +361,11 @@ func TestMiseRun(t *testing.T) {
 	if _, err := p.MiseStart(miseKey, MiseOp{Op: "install"}); !errors.Is(err, ErrMiseOff) {
 		t.Errorf("off: %v", err)
 	}
-	app := filepath.Join(f.fp.Home, ".var", "app", miseID)
 	if _, err := miseRun(t, p, miseKey, MiseOp{Op: "delete"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flatpak-spawn", "--host", "rm", "-rf", "--one-file-system", "--", filepath.Join(app, "data", "mise"), filepath.Join(app, "config", "mise")}
-	if len(*ran) != 1 || !reflect.DeepEqual((*ran)[0], want) {
+	if len(*ran) != 1 || !slices.Equal((*ran)[0][:3], []string{"flatpak-spawn", "--host", "sh"}) ||
+		!slices.Equal((*ran)[0][5:], []string{"sh", p.varApp(), miseID, "mise"}) {
 		t.Errorf("delete ran %q", *ran)
 	}
 
@@ -412,5 +411,28 @@ func TestTailBuffer(t *testing.T) {
 	b.Write([]byte("bc"))
 	if s := b.String(); len(s) != miseOutputMax || !strings.HasSuffix(s, "abc") {
 		t.Errorf("len %d suffix %q", len(s), s[len(s)-3:])
+	}
+}
+
+func TestMiseConfigStaysInApp(t *testing.T) {
+	f := miseFixture(t)
+	app := filepath.Join(f.p.varApp(), miseID)
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"project.toml": "[tools]\nexternal = \"1\"\n"})
+	link := filepath.Join(app, "config", "mise", "conf.d", "external.toml")
+	if err := os.Symlink(filepath.Join(outside, "project.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.p.Detail(miseKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range d.Mise.Configs {
+		if c.Path == link {
+			t.Errorf("external config appeared in preview: %q", c.Path)
+		}
+	}
+	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
+		t.Error("external config was read")
 	}
 }

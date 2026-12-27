@@ -6,12 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/flatpark/parkland/internal/diskuse"
 	"github.com/flatpark/parkland/internal/flatpaktest"
+	"github.com/flatpark/parkland/internal/installs"
 )
 
 // managed is a sandboxed Parkland over the disk fixture whose host
@@ -45,11 +47,9 @@ func TestDeleteData(t *testing.T) {
 	if err != nil || !r.OK {
 		t.Fatalf("leftover: %+v %v", r, err)
 	}
-	want := [][]string{
-		{"flatpak-spawn", "--host", "rm", "-rf", "--one-file-system", "--", filepath.Join(plain, "cache")},
-		{"flatpak-spawn", "--host", "rm", "-rf", "--one-file-system", "--", filepath.Join(va, "org.example.Gone")},
-	}
-	if !reflect.DeepEqual(*ran, want) {
+	if len(*ran) != 2 || !slices.Equal((*ran)[0][:3], []string{"flatpak-spawn", "--host", "sh"}) ||
+		!slices.Equal((*ran)[0][5:], []string{"sh", va, filepath.Base(plain), "cache"}) ||
+		!slices.Equal((*ran)[1], []string{"flatpak-spawn", "--host", "rm", "-rf", "--one-file-system", "--", filepath.Join(va, "org.example.Gone")}) {
 		t.Errorf("ran %v", *ran)
 	}
 
@@ -305,5 +305,51 @@ func TestDiskMeasureOnHost(t *testing.T) {
 	}
 	if s := p.disk.Get(target); s.State != diskuse.StateDone || s.Bytes != 4096 {
 		t.Errorf("status %+v", s)
+	}
+}
+
+func TestCleanupStaysInApp(t *testing.T) {
+	p := &Parkland{env: installs.Env{Home: t.TempDir()}}
+	app := filepath.Join(p.varApp(), miseID)
+	put(t, app, map[string]string{"data/mise/tool": "local", "config/mise/config.toml": "local"})
+	outside := t.TempDir()
+	put(t, outside, map[string]string{"mise/keep": "external", "cache/keep": "external"})
+	run := func(id, kind string) HostResult {
+		t.Helper()
+		return p.runHost(context.Background(), p.removeAppChildrenCommand(id, kind))
+	}
+	if err := os.Symlink(outside, filepath.Join(p.varApp(), "org.example.Alias")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("org.example.Alias", "cache"); r.OK {
+		t.Error("cache cleanup accepted a redirected app directory")
+	}
+	if err := os.Rename(filepath.Join(app, "data"), filepath.Join(app, "old-data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(miseID, "mise"); r.OK {
+		t.Error("mise cleanup accepted a redirected data directory")
+	}
+	for _, name := range []string{"mise/keep", "cache/keep"} {
+		if _, err := os.Stat(filepath.Join(outside, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(app, "old-data"), filepath.Join(app, "data")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(miseID, "mise"); !r.OK {
+		t.Fatalf("ordinary cleanup: %+v", r)
+	}
+	for _, name := range []string{"data/mise", "config/mise"} {
+		if _, err := os.Stat(filepath.Join(app, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be gone: %v", name, err)
+		}
 	}
 }

@@ -1580,7 +1580,12 @@ function miseCard(m, a) {
   // A config file, by its name in the config directory or its path; paths
   // in the home directory are written with ~.
   const home = m.data_dir.split("/.var/app/")[0];
-  const conf = (name, path) => `<a data-miseconf="${esc(path || m.config_dir + "/" + name)}" title="${esc(t("Show the file"))}">${esc(name || (path.startsWith(home + "/") ? "~" + path.slice(home.length) : path))}</a>`;
+  const app = m.data_dir.slice(0, -"/data/mise".length);
+  const conf = (name, path) => {
+    const label = esc(name || (path.startsWith(home + "/") ? "~" + path.slice(home.length) : path));
+    return path && !path.startsWith(app + "/") ? `<code>${label}</code>` :
+      `<a data-miseconf="${esc(path || m.config_dir + "/" + name)}" title="${esc(t("Show the file"))}">${label}</a>`;
+  };
   let h = `<div class="pad"><div class="gatesw"><label class="switch"><input type="checkbox" data-misesw ${m.on ? "checked" : ""} ${busy ? "disabled" : ""}><span></span></label>
     <div class="grow"><b>${esc(m.on ? t("On") : t("Off"))}</b>
     <div class="note">${esc(m.on ? t("Tools installed with mise come first in the app's PATH.") : t("The app runs as if mise were not there; the installed tools are kept."))}</div>
@@ -1686,8 +1691,7 @@ async function misePoll(key) {
 }
 
 // miseConf shows one of the app's mise config files: its own are in
-// the page; a tracked one is read when asked (on the host in management
-// mode, when the sandbox cannot see it).
+// the page; an app-local tracked config is read when asked.
 async function miseConf(path) {
   if (!detail || !detail.mise) return;
   const m = detail.mise, key = detail.key;
@@ -1696,7 +1700,7 @@ async function miseConf(path) {
   if (!own) {
     try {
       const r = await call("MiseConfigFile", key, path);
-      if (r.error) err = r.code === "management" ? t("The sandbox cannot read this file; with management mode Parkland reads it on the host.") : r.error;
+      if (r.error) err = r.error;
       else content = r.content;
     } catch (e) { err = String(e.message || e); }
   }

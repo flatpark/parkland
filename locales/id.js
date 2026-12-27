@@ -852,7 +852,6 @@ const id = {
   "{0} more tools come from other mise configs:": "{0} alat lainnya berasal dari konfigurasi mise lain:",
   "(none found)": "(tidak ada yang ditemukan)",
   "Tools you can install": "Alat yang dapat Anda pasang",
-  "The sandbox cannot read this file; with management mode Parkland reads it on the host.": "Sandbox tidak dapat membaca berkas ini; dengan mode manajemen Parkland membacanya di host.",
   "Show the file": "Tampilkan berkas",
   "Open folder": "Buka folder",
   "Not created yet": "Belum dibuat",

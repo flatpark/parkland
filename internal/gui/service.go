@@ -319,16 +319,12 @@ type MiseReply struct {
 	Code  string        `json:"code,omitempty"`
 }
 
-// MiseConfigFile reads one of an app's mise config files for the preview
-// (Code management: it is outside the sandbox's view).
+// MiseConfigFile reads an app-local mise config for the preview.
 func (s *Service) MiseConfigFile(key, path string) MiseFileReply {
 	c, err := s.p.MiseConfigFile(key, path)
 	r := MiseFileReply{Content: c}
 	if err != nil {
 		r.Error = err.Error()
-		if errors.Is(err, core.ErrNoManagement) {
-			r.Code = "management"
-		}
 	}
 	return r
 }
@@ -337,7 +333,6 @@ func (s *Service) MiseConfigFile(key, path string) MiseFileReply {
 type MiseFileReply struct {
 	Content string `json:"content"`
 	Error   string `json:"error,omitempty"`
-	Code    string `json:"code,omitempty"`
 }
 
 // MiseJob is an app's last change of its mise tools, running or done.
@@ -440,16 +435,8 @@ func (s *Service) Focus(key string) Refresh {
 
 // Icon is an app's icon as a data: URL ("" none).
 func (s *Service) Icon(key string) string {
-	p := s.p.IconPath(key)
+	p, data := s.p.Icon(key)
 	if p == "" {
-		return ""
-	}
-	fi, err := os.Stat(p)
-	if err != nil || fi.Size() > 1<<20 {
-		return ""
-	}
-	data, err := os.ReadFile(p)
-	if err != nil {
 		return ""
 	}
 	mime := "image/png"

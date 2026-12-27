@@ -197,7 +197,7 @@ func (w *walker) dir(path, child string) {
 	if w.ctx.Err() != nil {
 		return
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
 	if err != nil {
 		w.unreadable(child)
 		return

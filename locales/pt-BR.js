@@ -851,7 +851,6 @@ const ptBR = {
   "{0} more tools come from other mise configs:": "Mais {0} ferramentas vêm de outras configs do mise:",
   "(none found)": "(nenhuma encontrada)",
   "Tools you can install": "Ferramentas que você pode instalar",
-  "The sandbox cannot read this file; with management mode Parkland reads it on the host.": "O sandbox não consegue ler este arquivo; com o modo de gerenciamento, o Parkland o lê no host.",
   "Show the file": "Mostrar o arquivo",
   "Open folder": "Abrir pasta",
   "Not created yet": "Ainda não criado",

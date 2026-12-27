@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -343,5 +344,27 @@ func TestMountsUnderAndExclude(t *testing.T) {
 	r, err := Measure(context.Background(), dir, Options{Split: true, Exclude: got})
 	if err != nil || r.Bytes != 10 || r.Children["data"].Bytes != 0 || r.Children["a b"] != (Size{}) {
 		t.Errorf("measured %+v %v", r, err)
+	}
+}
+
+func TestReadableSkipsSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	mk(t, dir, map[string]string{"regular": "contents"})
+	fifo := filepath.Join(dir, "pipe")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool, 1)
+	go func() { done <- Readable(fifo) }()
+	select {
+	case readable := <-done:
+		if readable {
+			t.Error("pipe reported as readable")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("readability probe blocked on a pipe")
+	}
+	if !Readable(dir) || !Readable(filepath.Join(dir, "regular")) {
+		t.Error("readable directory or regular file was rejected")
 	}
 }

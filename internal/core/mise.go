@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -118,9 +120,8 @@ type MisePanel struct {
 	Tools  []MiseTool `json:"tools"`
 	Others int        `json:"others"`
 	// OtherConfigs are the configs mise has seen in the app (its tracked
-	// configs) that may ask for those: one Parkland can read when it
-	// names one of them; one it cannot (outside ~/.var/app, which the
-	// sandbox does not see) always.
+	// configs) that may ask for those. External paths are shown as
+	// references only.
 	OtherConfigs []string `json:"other_configs,omitempty"`
 	// Missing counts the tools the global config asks for that have no
 	// installed version (`mise install` installs them).
@@ -187,28 +188,43 @@ func (p *Parkland) misePanel(a *installs.App, st *perms.Stack) *MisePanel {
 	m := &MisePanel{Tools: []MiseTool{}, Extension: p.miseInstalled(a.Arch)}
 	m.On, m.Value, m.Source = miseState(st)
 	m.DataDir, m.ConfigDir = p.miseDirs(a.ID)
-	m.DataExists, m.ConfigExists = isDir(m.DataDir), isDir(m.ConfigDir)
-	_, err := os.Stat(filepath.Join(m.DataDir, ".flatpark-seeded"))
-	m.Seeded = err == nil
-	if names, err := miseConfigTools(filepath.Join(a.DeployDir, "files", "share", "flatpark", "mise", "config.toml")); err == nil {
-		for _, t := range names {
-			m.Suggested = append(m.Suggested, t.name)
+	m.Job = p.MiseJobOf(rowKey(a))
+	if deploy, err := os.OpenRoot(a.DeployDir); err == nil {
+		defer deploy.Close()
+		if b, err := readMiseFile(deploy, "files/share/flatpark/mise/config.toml"); err == nil {
+			if names, err := miseConfigText("config.toml", string(b)); err == nil {
+				for _, t := range names {
+					m.Suggested = append(m.Suggested, t.name)
+				}
+			}
 		}
 	}
-	installed, err := readMiseInstalls(filepath.Join(m.DataDir, "installs"))
+	app := filepath.Join(p.varApp(), a.ID)
+	root, err := os.OpenRoot(app)
+	if err != nil {
+		return m
+	}
+	defer root.Close()
+	const data, config = "data/mise", "config/mise"
+	m.DataExists, m.ConfigExists = miseIsDir(root, data), miseIsDir(root, config)
+	_, err = root.Stat(filepath.Join(data, ".flatpark-seeded"))
+	m.Seeded = err == nil
+	installed, err := readMiseInstalls(root, filepath.Join(data, "installs"))
 	if err != nil {
 		m.Errors = append(m.Errors, err.Error())
 	}
 	var tools []MiseTool
 	used := map[int]bool{}
-	for _, f := range miseConfigFiles(m.ConfigDir) {
-		rel, _ := filepath.Rel(m.ConfigDir, f)
-		c := MiseConfig{Name: rel, Path: f}
-		if b, err := os.ReadFile(f); err == nil {
-			c.Content = string(b[:min(len(b), miseOutputMax)])
+	for _, f := range miseConfigFiles(root, config) {
+		b, err := readMiseFile(root, f)
+		if err != nil {
+			m.Errors = append(m.Errors, err.Error())
+			continue
 		}
-		m.Configs = append(m.Configs, c)
-		ts, err := miseConfigTools(f)
+		rel, _ := filepath.Rel(config, f)
+		path := filepath.Join(app, f)
+		m.Configs = append(m.Configs, MiseConfig{Name: rel, Path: path, Content: string(b[:min(len(b), miseOutputMax)])})
+		ts, err := miseConfigText(path, string(b))
 		if err != nil {
 			m.Errors = append(m.Errors, err.Error())
 			continue
@@ -239,24 +255,23 @@ func (p *Parkland) misePanel(a *installs.App, st *perms.Stack) *MisePanel {
 		}
 	}
 	if len(others) > 0 {
-		m.OtherConfigs = p.miseOtherConfigs(a.ID, m.ConfigDir, others)
+		m.OtherConfigs = miseOtherConfigs(root, app, m.ConfigDir, others)
 	}
 	sort.SliceStable(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	m.Tools = append(m.Tools, tools...)
-	m.Job = p.MiseJobOf(rowKey(a))
 	return m
 }
 
 // miseConfigFiles are the global config files mise reads in the app:
 // config.toml, config.local.toml and conf.d/*.toml.
-func miseConfigFiles(dir string) []string {
+func miseConfigFiles(root *os.Root, dir string) []string {
 	var out []string
 	for _, n := range []string{"config.toml", "config.local.toml"} {
-		if f := filepath.Join(dir, n); isFile(f) {
+		if f := filepath.Join(dir, n); miseIsRegular(root, f) {
 			out = append(out, f)
 		}
 	}
-	ds, _ := os.ReadDir(filepath.Join(dir, "conf.d"))
+	ds, _ := fs.ReadDir(root.FS(), filepath.Join(dir, "conf.d"))
 	for _, d := range ds {
 		if strings.HasSuffix(d.Name(), ".toml") && !d.IsDir() {
 			out = append(out, filepath.Join(dir, "conf.d", d.Name()))
@@ -265,24 +280,36 @@ func miseConfigFiles(dir string) []string {
 	return out
 }
 
-func isFile(path string) bool {
-	fi, err := os.Stat(path)
+func miseIsDir(root *os.Root, path string) bool {
+	fi, err := root.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+func miseIsRegular(root *os.Root, path string) bool {
+	fi, err := root.Stat(path)
 	return err == nil && fi.Mode().IsRegular()
+}
+
+// readMiseFile confines symlink resolution and reads only regular files.
+func readMiseFile(root *os.Root, path string) ([]byte, error) {
+	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", path, ErrMiseConfig)
+	}
+	return io.ReadAll(f)
 }
 
 type miseConfTool struct{ name, version string }
 
-// miseConfigTools is a config file's [tools], in the file's order. A
-// tool's value is a version, a list of them, or a table with version.
-func miseConfigTools(path string) ([]miseConfTool, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return miseConfigText(path, string(b))
-}
-
-// miseConfigText is miseConfigTools of a file's content.
+// miseConfigText reads the tools and versions from a config.
 func miseConfigText(path, content string) ([]miseConfTool, error) {
 	var doc struct {
 		Tools map[string]any `toml:"tools"`
@@ -332,8 +359,8 @@ type miseInstall struct {
 // name sanitised: aqua:cli/cli is aqua-cli-cli) holding a directory per
 // version and links to them (latest, 24); .mise-installs.toml (and each
 // tool's .mise.backend.toml) names the tool and its backend.
-func readMiseInstalls(dir string) ([]miseInstall, error) {
-	ents, err := os.ReadDir(dir)
+func readMiseInstalls(root *os.Root, dir string) ([]miseInstall, error) {
+	ents, err := fs.ReadDir(root.FS(), dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -344,7 +371,9 @@ func readMiseInstalls(dir string) ([]miseInstall, error) {
 		Short string `toml:"short"`
 		Full  string `toml:"full"`
 	}
-	_, _ = toml.DecodeFile(filepath.Join(dir, ".mise-installs.toml"), &index)
+	if b, err := readMiseFile(root, filepath.Join(dir, ".mise-installs.toml")); err == nil {
+		_, _ = toml.Decode(string(b), &index)
+	}
 	var out []miseInstall
 	for _, e := range ents {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -358,17 +387,19 @@ func readMiseInstalls(dir string) ([]miseInstall, error) {
 				Short string `toml:"short"`
 				Full  string `toml:"full"`
 			}
-			if _, err := toml.DecodeFile(filepath.Join(dir, e.Name(), ".mise.backend.toml"), &b); err == nil && b.Short != "" {
-				in.short, in.full = b.Short, b.Full
+			if data, err := readMiseFile(root, filepath.Join(dir, e.Name(), ".mise.backend.toml")); err == nil {
+				if _, err := toml.Decode(string(data), &b); err == nil && b.Short != "" {
+					in.short, in.full = b.Short, b.Full
+				}
 			}
 		}
-		vs, _ := os.ReadDir(filepath.Join(dir, e.Name()))
+		vs, _ := fs.ReadDir(root.FS(), filepath.Join(dir, e.Name()))
 		aliases := map[string][]string{}
 		for _, v := range vs {
 			if v.Type()&os.ModeSymlink == 0 || strings.HasPrefix(v.Name(), ".") {
 				continue
 			}
-			t, err := os.Readlink(filepath.Join(dir, e.Name(), v.Name()))
+			t, err := root.Readlink(filepath.Join(dir, e.Name(), v.Name()))
 			if err != nil {
 				continue
 			}
@@ -541,9 +572,7 @@ func (p *Parkland) miseArgv(a *installs.App, op MiseOp) ([]string, error) {
 		}
 	}
 	if op.Op == "delete" {
-		data, conf := p.miseDirs(a.ID)
-		argv := []string{"rm", "-rf", "--one-file-system", "--", data, conf}
-		return p.hostCommand(argv...), nil
+		return p.removeAppChildrenCommand(a.ID, "mise"), nil
 	}
 	if on, _, _ := miseState(p.stack(a)); !on {
 		return nil, ErrMiseOff
@@ -660,12 +689,12 @@ func (p *Parkland) streamHost(ctx context.Context, argv []string, w io.Writer) H
 // miseTracked are the config files mise has seen in the app: the links
 // of its state directory's tracked-configs (XDG_STATE_HOME is
 // ~/.var/app/<id>/.local/state), outside the app's own global config.
-func (p *Parkland) miseTracked(id, configDir string) []string {
-	dir := filepath.Join(p.varApp(), id, ".local", "state", "mise", "tracked-configs")
-	ents, _ := os.ReadDir(dir)
+func miseTracked(root *os.Root, configDir string) []string {
+	dir := filepath.Join(".local", "state", "mise", "tracked-configs")
+	ents, _ := fs.ReadDir(root.FS(), dir)
 	var out []string
 	for _, e := range ents {
-		t, err := os.Readlink(filepath.Join(dir, e.Name()))
+		t, err := root.Readlink(filepath.Join(dir, e.Name()))
 		if err != nil || !filepath.IsAbs(t) {
 			continue
 		}
@@ -679,47 +708,28 @@ func (p *Parkland) miseTracked(id, configDir string) []string {
 	return out
 }
 
-// miseOtherConfigs are the tracked configs that ask for one of the tools
-// in others. The sandbox cannot see most of them (they are in the home
-// directory, outside ~/.var/app): in management mode they are read on the
-// host, all in one command; without it, each one the sandbox cannot see
-// is listed, as it may.
-func (p *Parkland) miseOtherConfigs(id, configDir string, others []miseInstall) []string {
-	tracked := p.miseTracked(id, configDir)
-	var hidden []string
-	for _, f := range tracked {
-		if p.env.InSandbox && !isAncestor(p.varApp(), f) {
-			hidden = append(hidden, f)
-		}
-	}
-	var host map[string]string // path → content, as the host read them
-	if len(hidden) > 0 && p.Management().Active {
-		host = p.hostReadFiles(hidden)
-	}
+// miseOtherConfigs matches app-local tracked configs to the other tools.
+// External paths come from app-writable links and are listed without opening them.
+func miseOtherConfigs(root *os.Root, app, configDir string, others []miseInstall) []string {
 	var out []string
-	for _, f := range tracked {
-		var ts []miseConfTool
-		var err error
-		if content, ok := host[f]; ok {
-			ts, err = miseConfigText(f, content)
-		} else if host != nil && slices.Contains(hidden, f) {
-			continue // the host has no such file
-		} else {
-			ts, err = miseConfigTools(f)
-		}
-		switch {
-		case errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission):
-			if host == nil && slices.Contains(hidden, f) {
-				out = append(out, f) // the sandbox only cannot see it
-			}
+	for _, path := range miseTracked(root, configDir) {
+		rel, err := filepath.Rel(app, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			out = append(out, path)
 			continue
-		case err != nil:
-			out = append(out, f) // there, but not TOML as Parkland reads it
+		}
+		b, err := readMiseFile(root, rel)
+		if err != nil {
+			continue
+		}
+		ts, err := miseConfigText(path, string(b))
+		if err != nil {
+			out = append(out, path)
 			continue
 		}
 		for _, t := range ts {
 			if matchInstall(others, t.name) >= 0 {
-				out = append(out, f)
+				out = append(out, path)
 				break
 			}
 		}
@@ -727,59 +737,31 @@ func (p *Parkland) miseOtherConfigs(id, configDir string, others []miseInstall) 
 	return out
 }
 
-// hostReadFiles reads files on the host in one command: each one there
-// as its path and content, NUL-separated (config files hold no NUL). nil
-// when the command fails.
-func (p *Parkland) hostReadFiles(paths []string) map[string]string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	script := `for f; do [ -f "$f" ] && [ -r "$f" ] || continue; printf '%s\0' "$f"; head -c 65536 -- "$f"; printf '\0'; done`
-	r := p.runHost(ctx, p.hostCommand(append([]string{"sh", "-c", script, "sh"}, paths...)...))
-	if !r.OK {
-		return nil
-	}
-	out := map[string]string{}
-	parts := strings.Split(r.Output, "\x00")
-	for i := 0; i+1 < len(parts); i += 2 {
-		out[parts[i]] = parts[i+1]
-	}
-	return out
-}
-
 // ErrMiseConfig: not one of the app's mise config files.
 var ErrMiseConfig = errors.New("not a mise config file of this app")
 
-// MiseConfigFile reads one of the app's mise config files (its own, or a
-// tracked one) for the tab's preview; one the sandbox cannot see is read
-// on the host in management mode.
+// MiseConfigFile previews an app-local global or tracked config.
 func (p *Parkland) MiseConfigFile(key, path string) (string, error) {
 	a, err := p.find(key)
 	if err != nil {
 		return "", err
 	}
-	if !usesMise(a) {
-		return "", ErrMiseConfig
-	}
+	app := filepath.Join(p.varApp(), a.ID)
 	path = filepath.Clean(path)
-	_, conf := p.miseDirs(a.ID)
-	if !slices.Contains(miseConfigFiles(conf), path) && !slices.Contains(p.miseTracked(a.ID, conf), path) {
+	rel, err := filepath.Rel(app, path)
+	if !usesMise(a) || err != nil || !filepath.IsLocal(rel) {
 		return "", ErrMiseConfig
 	}
-	b, err := os.ReadFile(path)
-	if err == nil {
-		return string(b[:min(len(b), miseOutputMax)]), nil
-	}
-	if !p.env.InSandbox || isAncestor(p.varApp(), path) {
+	root, err := os.OpenRoot(app)
+	if err != nil {
 		return "", err
 	}
-	if !p.Management().Active {
-		return "", ErrNoManagement
+	defer root.Close()
+	const config = "config/mise"
+	if !slices.Contains(miseConfigFiles(root, config), rel) &&
+		!slices.Contains(miseTracked(root, filepath.Join(app, config)), path) {
+		return "", ErrMiseConfig
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	r := p.runHost(ctx, p.hostCommand("cat", "--", path))
-	if !r.OK {
-		return "", fmt.Errorf("%s: %s", path, strings.TrimSpace(r.Output+" "+r.Error))
-	}
-	return r.Output[:min(len(r.Output), miseOutputMax)], nil
+	b, err := readMiseFile(root, rel)
+	return string(b[:min(len(b), miseOutputMax)]), err
 }
