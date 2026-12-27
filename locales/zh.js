@@ -852,6 +852,7 @@ const zh = {
   "{0} more tools come from other mise configs:": "另有 {0} 个工具来自其他 mise 配置:",
   "(none found)": "(未找到)",
   "Tools you can install": "可安装的工具",
+  "The sandbox cannot read this file; with management mode Parkland reads it on the host.": "沙箱读不到这个文件; 开启管理模式后 Parkland 会在宿主上读取。",
   "Show the file": "查看文件",
   "Open folder": "打开文件夹",
   "Not created yet": "尚未创建",

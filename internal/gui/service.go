@@ -319,12 +319,16 @@ type MiseReply struct {
 	Code  string        `json:"code,omitempty"`
 }
 
-// MiseConfigFile reads an app-local mise config for the preview.
+// MiseConfigFile reads one of an app's mise config files for the preview
+// (Code management: it is outside the sandbox's view).
 func (s *Service) MiseConfigFile(key, path string) MiseFileReply {
 	c, err := s.p.MiseConfigFile(key, path)
 	r := MiseFileReply{Content: c}
 	if err != nil {
 		r.Error = err.Error()
+		if errors.Is(err, core.ErrNoManagement) {
+			r.Code = "management"
+		}
 	}
 	return r
 }
@@ -333,6 +337,7 @@ func (s *Service) MiseConfigFile(key, path string) MiseFileReply {
 type MiseFileReply struct {
 	Content string `json:"content"`
 	Error   string `json:"error,omitempty"`
+	Code    string `json:"code,omitempty"`
 }
 
 // MiseJob is an app's last change of its mise tools, running or done.

@@ -84,10 +84,10 @@ func (p *Parkland) dataDir(path string) (string, error) {
 	return clean, nil
 }
 
-// removeAppChildrenCommand enters and verifies each parent on the host.
+// miseDeleteCommand enters and verifies each parent on the host.
 // Relative rm operands keep using the checked directory even if its name
 // is replaced after cd. rm removes symlink operands themselves.
-func (p *Parkland) removeAppChildrenCommand(id, kind string) []string {
+func (p *Parkland) miseDeleteCommand(id string) []string {
 	const script = `
 refuse() {
     printf 'Cannot enter cleanup directory: %s\n' "$expected" >&2
@@ -103,9 +103,6 @@ enter() {
 cd -P "$1" || exit 1
 enter "$2"
 [ "$PWD" = "$expected" ] || refuse
-if [ "$3" = cache ]; then
-    exec rm -rf --one-file-system -- cache
-fi
 app=$PWD
 status=0
 for parent in data config; do
@@ -118,7 +115,7 @@ for parent in data config; do
     ) || status=1
 done
 exit "$status"`
-	return p.hostCommand("sh", "-c", script, "sh", p.varApp(), id, kind)
+	return p.hostCommand("sh", "-c", script, "sh", p.varApp(), id)
 }
 
 // DeleteData deletes an app's data directory in ~/.var/app (installed or
@@ -132,17 +129,16 @@ func (p *Parkland) DeleteData(ctx context.Context, path string, cacheOnly bool) 
 	if !p.Management().Active {
 		return nil, ErrNoManagement
 	}
-	argv := p.hostCommand("rm", "-rf", "--one-file-system", "--", dir)
+	target := dir
 	if cacheOnly {
-		target := filepath.Join(dir, "cache")
+		target = filepath.Join(dir, "cache")
 		if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
 			return &HostResult{OK: true}, nil
 		}
-		argv = p.removeAppChildrenCommand(filepath.Base(dir), "cache")
 	}
 	// rm does not follow links inside; --one-file-system leaves alone what
 	// is mounted below.
-	r := p.runHost(ctx, argv)
+	r := p.runHost(ctx, p.hostCommand("rm", "-rf", "--one-file-system", "--", target))
 	p.disk.Forget(dir, p.varApp())
 	return &r, nil
 }

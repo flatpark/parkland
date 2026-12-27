@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -125,8 +126,8 @@ func TestMisePanel(t *testing.T) {
 
 	// The configs mise tracked: the project's that asks for github-cli
 	// is listed; one asking for nothing installed and a gone one are not.
-	proj := filepath.Join(app, "proj")
-	other := filepath.Join(app, "other")
+	proj := filepath.Join(f.fp.Home, "proj")
+	other := filepath.Join(f.fp.Home, "other")
 	tracked := filepath.Join(app, ".local", "state", "mise", "tracked-configs")
 	for _, x := range []struct{ dir, content string }{
 		{proj, "[tools]\n\"aqua:cli/cli\" = \"2\"\n"},
@@ -143,7 +144,7 @@ func TestMisePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, to := range map[string]string{"a": filepath.Join(proj, "mise.toml"), "b": filepath.Join(other, "mise.toml"),
-		"c": filepath.Join(app, "gone", "mise.toml"), "d": filepath.Join(app, "config", "mise", "config.toml")} {
+		"c": filepath.Join(f.fp.Home, "gone", "mise.toml"), "d": filepath.Join(app, "config", "mise", "config.toml")} {
 		if err := os.Symlink(to, filepath.Join(tracked, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -167,26 +168,42 @@ func TestMisePanel(t *testing.T) {
 		t.Errorf("configs %+v", d.Mise.Configs)
 	}
 
-	// A tracked path outside the app is a reference in either mode.
-	outside := filepath.Join(f.fp.Home, "external", "mise.toml")
-	put(t, f.fp.Home, map[string]string{"external/mise.toml": "[tools]\nruby = \"3\"\n"})
-	if err := os.Symlink(outside, filepath.Join(tracked, "external")); err != nil {
-		t.Fatal(err)
+	// In the sandbox, which cannot see the home directory: without
+	// management mode a tracked config outside ~/.var/app it cannot read
+	// is listed (here the gone one; the test's files are readable); with
+	// it the host reads them, and only the project's is.
+	ps, _ := sandboxed(t, f, infoWithout, 0)
+	if d, _ := ps.Detail(miseKey); !reflect.DeepEqual(d.Mise.OtherConfigs, []string{filepath.Join(f.fp.Home, "gone", "mise.toml"), filepath.Join(proj, "mise.toml")}) {
+		t.Errorf("sandbox, no mode: %v", d.Mise.OtherConfigs)
 	}
-	for _, info := range []string{infoWithout, infoWith} {
-		ps, ran := sandboxed(t, f, info, 0)
-		d, err := ps.Detail(miseKey)
-		want := []string{outside, filepath.Join(proj, "mise.toml")}
-		slices.Sort(want)
-		if err != nil || !reflect.DeepEqual(d.Mise.OtherConfigs, want) {
-			t.Fatalf("tracked configs: %+v, %v", d, err)
+	hidden := filepath.Join(f.fp.Home, "gone", "mise.toml")
+	if _, err := ps.MiseConfigFile(miseKey, hidden); !errors.Is(err, ErrNoManagement) {
+		t.Errorf("host-only preview without management: %v", err)
+	}
+	var hostRan [][]string
+	pm := sandboxedRun(t, f, infoWith, func(ctx context.Context, argv []string) (string, int, error) {
+		hostRan = append(hostRan, argv)
+		out, err := exec.CommandContext(ctx, argv[2], argv[3:]...).Output()
+		return string(out), 0, err
+	})
+	if d, _ := pm.Detail(miseKey); !reflect.DeepEqual(d.Mise.OtherConfigs, []string{filepath.Join(proj, "mise.toml")}) {
+		t.Errorf("sandbox, host read: %v", d.Mise.OtherConfigs)
+	}
+	if len(hostRan) != 1 || hostRan[0][0] != "flatpak-spawn" {
+		t.Errorf("host ran %q", hostRan)
+	}
+
+	// Simulate a project config visible only on the host.
+	const hostContent = "[tools]\nnode = \"24\"\n"
+	pm = sandboxedRun(t, f, infoWith, func(_ context.Context, argv []string) (string, int, error) {
+		want := []string{"flatpak-spawn", "--host", "cat", "--", hidden}
+		if !slices.Equal(argv, want) {
+			t.Errorf("host preview ran %q, want %q", argv, want)
 		}
-		if _, err := ps.MiseConfigFile(miseKey, outside); !errors.Is(err, ErrMiseConfig) {
-			t.Errorf("external preview: %v", err)
-		}
-		if len(*ran) != 0 {
-			t.Errorf("tracked paths ran host commands: %q", *ran)
-		}
+		return hostContent, 0, nil
+	})
+	if content, err := pm.MiseConfigFile(miseKey, hidden); err != nil || content != hostContent {
+		t.Errorf("host-only preview: %q, %v", content, err)
 	}
 
 	// The tab's folders open; a link out of ~/.var/app does not.
@@ -195,7 +212,7 @@ func TestMisePanel(t *testing.T) {
 			t.Errorf("open %s: %v", dir, err)
 		}
 	}
-	if err := os.Symlink(filepath.Dir(outside), filepath.Join(app, "out")); err != nil {
+	if err := os.Symlink(proj, filepath.Join(app, "out")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.p.OpenablePath(filepath.Join(app, "out")); err == nil {
@@ -366,7 +383,7 @@ func TestMiseRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(*ran) != 1 || !slices.Equal((*ran)[0][:3], []string{"flatpak-spawn", "--host", "sh"}) ||
-		!slices.Equal((*ran)[0][5:], []string{"sh", p.varApp(), miseID, "mise"}) {
+		!slices.Equal((*ran)[0][5:], []string{"sh", p.varApp(), miseID}) {
 		t.Errorf("delete ran %q", *ran)
 	}
 
@@ -435,46 +452,6 @@ func TestMiseConfigStaysInApp(t *testing.T) {
 	}
 	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
 		t.Error("external config was read")
-	}
-}
-
-func TestMisePreviewThroughAbsoluteAppLinks(t *testing.T) {
-	f := miseFixture(t)
-	app := filepath.Join(f.p.varApp(), miseID)
-	if err := os.Rename(filepath.Join(app, "config"), filepath.Join(app, "local-config")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(app, "local-config"), filepath.Join(app, "config")); err != nil {
-		t.Fatal(err)
-	}
-	put(t, app, map[string]string{"project.toml": "[tools]\nuv = \"latest\"\n"})
-	link := filepath.Join(app, "config/mise/conf.d/project.toml")
-	if err := os.Symlink(filepath.Join(app, "project.toml"), link); err != nil {
-		t.Fatal(err)
-	}
-	d, err := f.p.Detail(miseKey)
-	if err != nil || !d.Mise.ConfigExists {
-		t.Fatalf("app-local config: %+v, %v", d, err)
-	}
-	if !slices.ContainsFunc(d.Mise.Configs, func(c MiseConfig) bool {
-		return c.Path == link && strings.Contains(c.Content, "uv")
-	}) {
-		t.Errorf("app-local preview missing: %+v", d.Mise.Configs)
-	}
-	if content, err := f.p.MiseConfigFile(miseKey, link); err != nil || !strings.Contains(content, "uv") {
-		t.Errorf("app-local preview: %q, %v", content, err)
-	}
-	outside := t.TempDir()
-	put(t, outside, map[string]string{"project.toml": "[tools]\nexternal = \"1\"\n"})
-	target := filepath.Join(app, "project.toml")
-	if err := os.Remove(target); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(outside, "project.toml"), target); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.p.MiseConfigFile(miseKey, link); err == nil {
-		t.Error("app-local alias to an external config was accepted")
 	}
 }
 

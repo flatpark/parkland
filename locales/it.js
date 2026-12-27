@@ -852,6 +852,7 @@ const it = {
   "{0} more tools come from other mise configs:": "Altri {0} strumenti provengono da altre configurazioni mise:",
   "(none found)": "(nessuno trovato)",
   "Tools you can install": "Strumenti che puoi installare",
+  "The sandbox cannot read this file; with management mode Parkland reads it on the host.": "Il sandbox non può leggere questo file; con la modalità di gestione Parkland lo legge sull'host.",
   "Show the file": "Mostra il file",
   "Open folder": "Apri cartella",
   "Not created yet": "Non ancora creato",

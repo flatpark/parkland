@@ -852,6 +852,7 @@ const nl = {
   "{0} more tools come from other mise configs:": "{0} meer tools komen uit andere mise-configuraties:",
   "(none found)": "(geen gevonden)",
   "Tools you can install": "Tools die je kunt installeren",
+  "The sandbox cannot read this file; with management mode Parkland reads it on the host.": "De sandbox kan dit bestand niet lezen; met de beheermodus leest Parkland het op de host.",
   "Show the file": "Het bestand tonen",
   "Open folder": "Map openen",
   "Not created yet": "Nog niet aangemaakt",
