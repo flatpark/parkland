@@ -89,24 +89,33 @@ func (p *Parkland) dataDir(path string) (string, error) {
 // is replaced after cd. rm removes symlink operands themselves.
 func (p *Parkland) removeAppChildrenCommand(id, kind string) []string {
 	const script = `
+refuse() {
+    printf 'Cannot enter cleanup directory: %s\n' "$expected" >&2
+    exit 1
+}
 enter() {
     expected=${PWD%/}/$1
     if [ ! -e "./$1" ] && [ ! -L "./$1" ]; then
         exit 0
     fi
-    if ! cd -P "./$1" || [ "$PWD" != "$expected" ]; then
-        printf 'Cannot enter cleanup directory: %s\n' "$expected" >&2
-        exit 1
-    fi
+    cd -P "./$1" || refuse
 }
 cd -P "$1" || exit 1
 enter "$2"
+[ "$PWD" = "$expected" ] || refuse
 if [ "$3" = cache ]; then
     exec rm -rf --one-file-system -- cache
 fi
+app=$PWD
 status=0
 for parent in data config; do
-    (enter "$parent"; exec rm -rf --one-file-system -- mise) || status=1
+    (
+        enter "$parent"
+        case "$PWD" in
+            "$app"/*) exec rm -rf --one-file-system -- mise ;;
+            *) refuse ;;
+        esac
+    ) || status=1
 done
 exit "$status"`
 	return p.hostCommand("sh", "-c", script, "sh", p.varApp(), id, kind)

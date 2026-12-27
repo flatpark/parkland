@@ -341,13 +341,13 @@ func TestCleanupStaysInApp(t *testing.T) {
 	if err := os.Remove(filepath.Join(app, "data")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(app, "old-data"), filepath.Join(app, "data")); err != nil {
+	if err := os.Symlink("old-data", filepath.Join(app, "data")); err != nil {
 		t.Fatal(err)
 	}
 	if r := run(miseID, "mise"); !r.OK {
-		t.Fatalf("ordinary cleanup: %+v", r)
+		t.Fatalf("app-local cleanup: %+v", r)
 	}
-	for _, name := range []string{"data/mise", "config/mise"} {
+	for _, name := range []string{"old-data/mise", "config/mise"} {
 		if _, err := os.Stat(filepath.Join(app, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s should be gone: %v", name, err)
 		}

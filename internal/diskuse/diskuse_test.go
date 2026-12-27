@@ -368,3 +368,34 @@ func TestReadableSkipsSpecialFiles(t *testing.T) {
 		t.Error("readable directory or regular file was rejected")
 	}
 }
+
+func TestWalkSkipsReplacedDirectory(t *testing.T) {
+	rootPath, outside := t.TempDir(), t.TempDir()
+	mk(t, rootPath, map[string]string{"parent/child/local": "local"})
+	mk(t, outside, map[string]string{"child/external": "external"})
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	parent, err := root.Stat("parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := root.Stat("parent/child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Rename("parent", "moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Symlink(outside, "parent"); err != nil {
+		t.Fatal(err)
+	}
+	w := &walker{ctx: context.Background(), root: root, path: rootPath}
+	w.dir("parent", "", parent)
+	w.dir("parent/child", "", child)
+	if got := w.total(); got.Unreadable != 2 || got.Files != 0 {
+		t.Errorf("scan after a directory was replaced: %+v", got)
+	}
+}

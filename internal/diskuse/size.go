@@ -70,6 +70,8 @@ type devIno struct{ dev, ino uint64 }
 
 type walker struct {
 	ctx      context.Context
+	root     *os.Root
+	path     string
 	o        Options
 	rootDev  uint64
 	sem      chan struct{}
@@ -117,9 +119,16 @@ func Measure(ctx context.Context, path string, o Options) (Result, error) {
 	}
 	w.count(st, "")
 	if fi.IsDir() {
-		w.dir(path, "")
+		root, err := os.OpenRoot(path)
+		if err != nil {
+			w.unreadable("")
+		} else {
+			defer root.Close()
+			w.root, w.path = root, filepath.Clean(path)
+			w.dir(".", "", fi)
+			w.wg.Wait()
+		}
 	}
-	w.wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -193,17 +202,28 @@ func (w *walker) unreadable(child string) {
 
 // dir counts a directory's entries and goes down into its directories,
 // on another goroutine while there is a free worker.
-func (w *walker) dir(path, child string) {
+func (w *walker) dir(path, child string, expected fs.FileInfo) {
 	if w.ctx.Err() != nil {
 		return
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	f, err := w.root.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		w.unreadable(child)
 		return
 	}
-	var subdirs []string
-	var subchild []string
+	// A directory may have been replaced between listing and opening it.
+	// Use the original inode for both the size accounting and the walk.
+	fi, err := f.Stat()
+	if err != nil || !os.SameFile(fi, expected) {
+		f.Close()
+		w.unreadable(child)
+		return
+	}
+	type subdir struct {
+		path, child string
+		info        fs.FileInfo
+	}
+	var subdirs []subdir
 	for {
 		ents, err := f.ReadDir(512)
 		for _, e := range ents {
@@ -212,7 +232,7 @@ func (w *walker) dir(path, child string) {
 				c = e.Name()
 			}
 			p := filepath.Join(path, e.Name())
-			if w.exclude[p] {
+			if w.exclude[filepath.Join(w.path, p)] {
 				continue
 			}
 			info, err := e.Info()
@@ -230,8 +250,7 @@ func (w *walker) dir(path, child string) {
 				continue
 			}
 			if info.IsDir() && (!w.o.OneFS || uint64(st.Dev) == w.rootDev) {
-				subdirs = append(subdirs, p)
-				subchild = append(subchild, c)
+				subdirs = append(subdirs, subdir{p, c, info})
 			}
 		}
 		if err != nil || len(ents) == 0 {
@@ -242,16 +261,16 @@ func (w *walker) dir(path, child string) {
 		}
 	}
 	f.Close()
-	for i, p := range subdirs {
+	for _, dir := range subdirs {
 		select {
 		case w.sem <- struct{}{}:
 			w.wg.Add(1)
-			go func(p, c string) {
+			go func() {
 				defer func() { <-w.sem; w.wg.Done() }()
-				w.dir(p, c)
-			}(p, subchild[i])
+				w.dir(dir.path, dir.child, dir.info)
+			}()
 		default:
-			w.dir(p, subchild[i])
+			w.dir(dir.path, dir.child, dir.info)
 		}
 	}
 }
