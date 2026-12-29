@@ -102,8 +102,10 @@ type GateEffect struct {
 	Deleted int      `json:"deleted,omitempty"`
 	Removed []string `json:"removed,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
-	// Tidied: the change was gc (Removed empty when it found nothing).
-	Tidied bool `json:"tidied,omitempty"`
+	// Tidied: the change was gc (Removed empty when it found nothing);
+	// Busy: what it kept because running apps use it.
+	Tidied bool       `json:"tidied,omitempty"`
+	Busy   []GateBusy `json:"busy,omitempty"`
 }
 
 // gateOps turns a change of config.yaml into gateconf operations (none
@@ -520,7 +522,7 @@ func (p *Parkland) setGateGlobal(e GateEdit) (*GateEffect, error) {
 		return eff, nil
 	case "gc":
 		removed, err := p.gateTidy()
-		return &GateEffect{Global: true, Tidied: true, Removed: removed}, err
+		return &GateEffect{Global: true, Tidied: true, Removed: removed, Busy: p.gateBusy(p.gateUseOf(p.gateRunning()))}, err
 	case "repair":
 		return p.repairLeftover(e.Name)
 	case "delete-unused":
