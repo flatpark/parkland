@@ -790,3 +790,33 @@ func TestGateSearchPath(t *testing.T) {
 		}
 	}
 }
+
+// gateUseOf: a payload no override names that another app's running
+// sandbox uses is busy, not removable; without a running sandbox it goes.
+func TestGateUseOf(t *testing.T) {
+	f := newFixture(t)
+	dep := f.deploy()
+	f.switchOn(t, plainKey, "")
+	const old = "0.0.1"
+	if _, err := dep.Install(gatepayload.Fake(old)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dep.ShimDir(gateID, old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info := "[Application]\nname=" + gateID + "\n\n[Environment]\nLD_PRELOAD=" + dep.PayloadDir(old) +
+		"/lib/libgate.so\nFLATPARK_GATE_SHIMS=" + dep.ShimDir(gateID, old) + "\n"
+	u := f.p.gateUseOf(deploy.ParseRunning([]byte(info)))
+	if !reflect.DeepEqual(u.RunningOn, map[string][]string{old: {gateID}}) || len(u.Removable) != 0 {
+		t.Errorf("running on %s: %+v", old, u)
+	}
+	if b := f.p.gateBusy(u); len(b) != 1 || b[0].Version != old {
+		t.Errorf("busy: %+v", b)
+	}
+	if u := f.p.gateUseOf(deploy.NewRunning()); !reflect.DeepEqual(u.Removable, []string{old}) {
+		t.Errorf("nothing running: %+v", u)
+	}
+	if u := f.p.gateUseOf(nil); len(u.Removable) != 0 {
+		t.Errorf("not known: %+v", u)
+	}
+}

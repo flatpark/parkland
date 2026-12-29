@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -466,6 +467,60 @@ func (p *Parkland) gateTidy() ([]string, error) {
 	}
 	gc, err := d.GC(running)
 	return append(removed, gc...), err
+}
+
+// gateUse is what keeps the deployed payloads, as gateTidy and gate's GC
+// decide, for the global page and gc's message: Running is what runs (nil
+// not known), RunningOn the apps (ids) a running sandbox of which uses a
+// version, Removable the versions gc would remove now.
+type gateUse struct {
+	Running   *deploy.Running
+	RunningOn map[string][]string
+	Removable []string
+}
+
+// gateKeepNewest is how many of the newest payloads gate's GC keeps when
+// nothing names them: one, or deploy's keepVersions (two) when what runs
+// is not known.
+func gateKeepNewest(running *deploy.Running) int {
+	if running == nil {
+		return 2
+	}
+	return 1
+}
+
+// gateUseOf is gateUse with running (gateRunning). The apps looked at are
+// those switched on and those with a directory below ROOT (one switched
+// off may still run).
+func (p *Parkland) gateUseOf(running *deploy.Running) gateUse {
+	d := p.gateDeploy()
+	u := gateUse{Running: running, RunningOn: map[string][]string{}}
+	versions, _ := d.Versions()
+	apps, _ := d.Enabled()
+	used, ids := map[string]bool{}, map[string]bool{}
+	for _, a := range apps {
+		used[a.Version], ids[a.App] = true, true
+	}
+	if es, err := os.ReadDir(filepath.Join(d.Root, "apps")); err == nil {
+		for _, e := range es {
+			if e.IsDir() && gateconf.ValidAppID(e.Name()) {
+				ids[e.Name()] = true
+			}
+		}
+	}
+	sorted := slices.Sorted(maps.Keys(ids))
+	newest := gateKeepNewest(running)
+	for i, v := range versions {
+		for _, id := range sorted {
+			if running.NamesApp(d, id, v) {
+				u.RunningOn[v] = append(u.RunningOn[v], id)
+			}
+		}
+		if !used[v] && !running.Names(d, v) && i < len(versions)-newest {
+			u.Removable = append(u.Removable, v)
+		}
+	}
+	return u
 }
 
 // gateRunning is what the running sandboxes were started with, for

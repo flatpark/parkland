@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,6 +111,16 @@ type GateApp struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Level   string `json:"level"`
+	// Running: older payloads a running sandbox of the app still uses (it
+	// moves to Version when it restarts).
+	Running []string `json:"running,omitempty"`
+}
+
+// GateBusy is a payload no override names that running apps still use
+// (their names): gc keeps it until they restart.
+type GateBusy struct {
+	Version string   `json:"version"`
+	Apps    []string `json:"apps"`
 }
 
 // GateProblem is one leftover deploy.Check found: Kind is
@@ -190,13 +201,20 @@ type GatePanel struct {
 
 	// The global page: the lists and paths of config.yaml, ROOT, the payloads deployed below it, the
 	// apps switched on and what is left over.
-	UseLoginShellPath bool          `json:"use_login_shell_path,omitempty"`
-	IncludePath       []string      `json:"include_path,omitempty"`
-	ExcludePath       []string      `json:"exclude_path,omitempty"`
-	Root              string        `json:"root,omitempty"`
-	Deployed          []string      `json:"deployed,omitempty"`
-	Enabled           []GateApp     `json:"enabled,omitempty"`
-	Leftovers         []GateProblem `json:"leftovers,omitempty"`
+	UseLoginShellPath bool     `json:"use_login_shell_path,omitempty"`
+	IncludePath       []string `json:"include_path,omitempty"`
+	ExcludePath       []string `json:"exclude_path,omitempty"`
+	Root              string   `json:"root,omitempty"`
+	Deployed          []string `json:"deployed,omitempty"`
+	// Of Deployed: Removable, what "Remove old versions" removes now;
+	// Busy, those no override names that running apps use;
+	// RunningUnknown: what runs cannot be seen (in the sandbox without
+	// the management mode), so gc keeps the newest two.
+	Removable      []string      `json:"removable,omitempty"`
+	Busy           []GateBusy    `json:"busy,omitempty"`
+	RunningUnknown bool          `json:"running_unknown,omitempty"`
+	Enabled        []GateApp     `json:"enabled,omitempty"`
+	Leftovers      []GateProblem `json:"leftovers,omitempty"`
 	// Unused is what gate keeps for apps no visible installation has or
 	// that are switched off (delete-unused).
 	Unused []GateUnused `json:"unused,omitempty"`
@@ -333,6 +351,32 @@ func merged(global, own, eff []string, look func(*GateName)) []GateName {
 	return out
 }
 
+// gateBusy is GateBusy of use: the payloads no override names that
+// running apps use, with the apps' names.
+func (p *Parkland) gateBusy(use gateUse) []GateBusy {
+	apps, _ := p.gateDeploy().Enabled()
+	used := map[string]bool{}
+	for _, a := range apps {
+		used[a.Version] = true
+	}
+	var out []GateBusy
+	for _, v := range slices.Sorted(maps.Keys(use.RunningOn)) {
+		if used[v] {
+			continue
+		}
+		b := GateBusy{Version: v}
+		for _, id := range use.RunningOn[v] {
+			name := id
+			if a, err := p.find(id); err == nil {
+				name = a.Name
+			}
+			b.Apps = append(b.Apps, name)
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
 func (p *Parkland) gateGlobal() *GatePanel {
 	s := p.loadGate()
 	d := p.gateDeploy()
@@ -353,11 +397,20 @@ func (p *Parkland) gateGlobal() *GatePanel {
 		}
 		return "", id
 	}
+	use := p.gateUseOf(p.gateRunning())
+	panel.Removable, panel.RunningUnknown = use.Removable, use.Running == nil
+	panel.Busy = p.gateBusy(use)
 	enabled, _ := d.Enabled()
 	for _, a := range enabled {
 		key, name := keyOf(a.App)
-		panel.Enabled = append(panel.Enabled, GateApp{ID: a.App, Key: key, Name: name, Version: a.Version,
-			Level: string(gateconf.Resolve(s.cfg, a.App).Level)})
+		ga := GateApp{ID: a.App, Key: key, Name: name, Version: a.Version,
+			Level: string(gateconf.Resolve(s.cfg, a.App).Level)}
+		for _, v := range panel.Deployed {
+			if v != a.Version && slices.Contains(use.RunningOn[v], a.App) {
+				ga.Running = append(ga.Running, v)
+			}
+		}
+		panel.Enabled = append(panel.Enabled, ga)
 	}
 	probs, _ := d.Check()
 	for _, pr := range probs {

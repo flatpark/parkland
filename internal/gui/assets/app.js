@@ -1974,15 +1974,27 @@ function gateGlobalCard(p) {
   h += `<div class="kv">
     <span>ROOT</span><span><code>${esc(p.root)}</code></span>
     <span>${esc(t("Carried by Parkland"))}</span><span>${p.carried ? `<code>${esc(p.carried)}</code>` : `<span class="note">${esc(t("None (this build carries no payload)"))}</span>`}</span>
-    <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>${en.some((a) => a.version === v) ? "" : ` <span class="note">${esc(t("unused"))}</span>`}`).join(" ") || none}
+    <span>${esc(t("Deployed"))}</span><span>${(p.deployed || []).map((v) => `<code>${esc(v)}</code>${en.some((a) => a.version === v) ? "" : ` ${deployedNote(p, v)}`}`).join(" ") || none}
       <button class="btn small" data-gateop="gc" ${busy || !(p.deployed || []).length ? "disabled" : ""}>${esc(t("Remove old versions"))}</button></span>
-    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>`).join("<br>") : none}</span></div>
+    <span>${esc(t("Apps switched on"))}</span><span>${en.length ? en.map((a) => `${a.key ? `<a data-key="${esc(a.key)}" data-tabto="gate">${esc(a.name)}</a>` : `<code>${esc(a.id)}</code>`} <span class="note">${esc(levelName(a.level))} · ${esc(a.version)}</span>${(a.running || []).length ? ` <span class="note warn">${esc(t("still running on {0}; moves to {1} when it restarts", a.running.join(listSeparator()), a.version))}</span>` : ""}`).join("<br>") : none}</span></div>
     ${en.length ? `<div class="btnrow"><button class="btn small" data-gateop="off-all" ${busy ? "disabled" : ""}>${esc(t("Switch all off"))}</button><span class="note">${esc(t("Command rules are kept."))}</span></div>` : ""}</div>`;
   h += `<div class="pad"><code>${esc(p.config_path)}</code> ${p.config_exists ? "" : `<span class="note">(${esc(t("no such file, the defaults apply; created on the first change"))})</span>`}${gateProblems(p)}</div>`;
   h += `
     ${gateCommands(p, edit)}
     ${gateSearch(p, edit)}`;
   return card("ggate", esc(t("Gate global settings")), h, `<a data-open="gate">${esc(t("Documentation"))}</a>`);
+}
+
+// deployedNote says what keeps a deployed payload no override names, as
+// "Remove old versions" decides: running apps still use it, it is kept
+// (the newest, or the newest two while running apps cannot be seen), or
+// it is unused and goes.
+function deployedNote(p, v) {
+  const b = (p.busy || []).find((x) => x.version === v);
+  if (b) return `<span class="note warn">${esc(t("used by {0} until it restarts", b.apps.join(listSeparator())))}</span>`;
+  if ((p.removable || []).includes(v)) return `<span class="note">${esc(t("unused"))}</span>`;
+  const why = p.running_unknown ? t("Parkland cannot see which apps are running (the management mode is off), so the newest two versions are kept.") : t("The newest version is kept.");
+  return `<span class="note" title="${esc(why)}">${esc(t("unused, kept"))}</span>`;
 }
 
 // DIRS: what a directory of the search path is there for.
@@ -2044,7 +2056,10 @@ function effectLines(eff, name) {
     if (eff.kept) out.push({ text: t("Its command rules are kept.") });
   }
   else if (eff.deleted) out.push({ text: t("Deleted the gate settings of {0} apps.", eff.deleted) });
-  else if (eff.tidied) out.push({ text: (eff.removed || []).length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
+  else if (eff.tidied) {
+    out.push({ text: (eff.removed || []).length ? t("Removed {0} items.", eff.removed.length) : t("No old versions to remove.") });
+    for (const b of eff.busy || []) out.push({ text: t("{0} is kept: {1} still runs on it. Remove it after restarting them.", b.version, b.apps.join(listSeparator())) });
+  }
   else if (eff.rewrote && !eff.changed) out.push({ text: t("The override's entries were updated (payload {0}); takes effect when {1} restarts.", eff.version || "", name || t("these apps")) });
   else if (eff.changed) {
     const who = eff.global ? t("the apps switched on") : name;
